@@ -30,7 +30,8 @@ function ageBadge(item) {
 // The rate in use and its date: "₹742 / kg · from 20 Oct"
 function rateLine(item) {
   const r = item.row ? num(item.row.rate) : null;
-  return `${fmt.rate(r)} / kg · ${item.rateFrom ? `from ${fmt.day(item.rateFrom)}` : 'no date'}`;
+  const checked = item.checked && item.checked !== item.rateFrom ? ` · checked ${fmt.day(item.checked)}` : '';
+  return `${fmt.rate(r)} / kg · ${item.rateFrom ? `from ${fmt.day(item.rateFrom)}` : 'no date'}${checked}`;
 }
 
 // One yarn in the list, with Same rate, Other date and New rate. Phone rows and laptop rows share it.
@@ -111,7 +112,7 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
   const form = mode === 'new' ? (
     <div class="rv-new">
       <div class="rv-form">
-        <label class="rv-field"><span>₹ per kg</span><input inputmode="decimal" value={rate} placeholder={inUse !== null ? String(inUse) : ''} onInput={(e) => setRate(e.currentTarget.value)} aria-label="New rate per kg" /></label>
+        <label class="rv-field"><span>₹ per kg</span><input inputmode="decimal" value={rate} placeholder="Type the new rate" onInput={(e) => setRate(e.currentTarget.value)} aria-label="New rate per kg" /></label>
         <label class="rv-field"><span>Rate from</span><input type="date" value={rateDate} min={minDate || undefined} max={now} onInput={(e) => setRateDate(e.currentTarget.value)} aria-label="Rate from" /></label>
       </div>
       <div class="row-sub">{movesLine(item.reach)}</div>
@@ -144,7 +145,7 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
       <div class="row-main">
         <div class="rv-top"><div class="row-label strong">{yarn.name}</div><span class="badge amber">{ageBadge(item)}</span></div>
         <div class="row-sub">{rateLine(item)} · {lower(reachText(item.reach))}</div>
-        {tempBadge ? <div class="rv-temp">{tempBadge}<span class="row-sub"> on this device; the master rate is what is checked</span></div> : null}
+        {tempBadge ? <div class="rv-temp">{tempBadge}<span class="row-sub"> This phone uses {fmt.rate(temp)} for now. Same rate checks {fmt.rate(inUse)}, the master rate.</span></div> : null}
         {future ? <div class="row-sub amber-text">Dated after today. It stays here until the date is fixed.</div> : null}
         {actions}
         {other}
@@ -236,10 +237,10 @@ export function RateReview({ query }) {
           <section class="section">
             <h2 class="section-header">To review · {list.count}</h2>
             <ReviewTable items={list.toReview} days={days} allowed={allowed} onDone={onDone} />
-            <p class="section-footer">Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate.</p>
+            <p class="section-footer">Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate; one dated before today also counts as checked today.</p>
           </section>
         ) : (
-          <Section header={`To review · ${list.count}`} footer="Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate.">{rows(list.toReview)}</Section>
+          <Section header={`To review · ${list.count}`} footer="Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate; one dated before today also counts as checked today.">{rows(list.toReview)}</Section>
         )
       ) : (
         <Empty title={fabric ? `All yarn rates of ${fabric.name} were checked in the last ${days} days.` : `All yarn rates were checked in the last ${days} days.`} />
