@@ -7,6 +7,45 @@ import { emptyTables, TABLE_NAMES } from './schema.js';
 
 const DEMO_KEY = 'fm.demo.v1';
 const NAMES_KEY = 'fm.sheetNames.v1';
+const DEMO_REVIEW_KEY = 'fm.demo.reviewDays.v1';
+
+// Same checks as backend v16 (Code.gs checkSave_ / reviewer_), so the demo behaves like the Sheet.
+function localDay(offset = 0) {
+  const d = new Date(Date.now() + offset * 86400000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+export function checkRateSave(tables, ops) {
+  const limit = localDay(1);
+  const blank = (v) => v === '' || v === null || v === undefined;
+  const ids = new Set((tables.YarnRates || []).map((r) => r.id));
+  for (const op of ops) {
+    if (op.op !== 'upsert' || op.table !== 'YarnRates') continue;
+    for (const r of op.rows || []) {
+      for (const h of ['effective_date', 'reviewed_on']) {
+        const d = blank(r[h]) ? '' : String(r[h]).slice(0, 10);
+        if (/^\d{4}-\d\d-\d\d$/.test(d) && d > limit) throw new Error(`A yarn rate can't be dated after today (${d}).`);
+      }
+      if (r.id && !ids.has(r.id) && (blank(r.yarn_id) || blank(r.rate))) throw new Error('That rate no longer exists.');
+    }
+  }
+}
+function fillReviewer(tables, ops, who) {
+  const byId = new Map((tables.YarnRates || []).map((r) => [r.id, r]));
+  return ops.map((op) => {
+    if (op.op !== 'upsert' || op.table !== 'YarnRates') return op;
+    return {
+      ...op,
+      rows: op.rows.map((r) => {
+        const { reviewed_by: _ignored, ...row } = r;
+        if (!('reviewed_on' in row)) return row;
+        const cur = byId.get(row.id);
+        if (cur && String(cur.reviewed_on || '') === String(row.reviewed_on || '')) return row;
+        return { ...row, reviewed_by: row.reviewed_on ? who : '' };
+      }),
+    };
+  });
+}
 
 // Merge confirmed planning-sheet names into a list (same unit + width + text replaces).
 export function mergeNames(list, rows) {
@@ -66,12 +105,18 @@ export function demoBackend() {
       return { ok: true };
     },
     async bootstrap() {
-      return { tables: read(), meta: {} };
+      return { tables: read(), meta: { backend: 16, reviewDays: Number(local.get(DEMO_REVIEW_KEY)) || 30 } };
     },
     async batch(ops) {
-      const stamped = stamp(ops);
-      local.set(DEMO_KEY, applyOps(read(), stamped));
+      const t = read();
+      checkRateSave(t, ops);
+      const stamped = stamp(fillReviewer(t, ops, 'Demo'));
+      local.set(DEMO_KEY, applyOps(t, stamped));
       return stamped;
+    },
+    async setReviewDays(days) {
+      local.set(DEMO_REVIEW_KEY, days);
+      return { reviewDays: days };
     },
     async uploadPhoto({ photo, image, thumb }) {
       await blobs.set(`full:${photo.id}`, image);
@@ -109,6 +154,7 @@ export function demoBackend() {
     removePerson: notInDemo,
     reset() {
       local.remove(DEMO_KEY);
+      local.remove(DEMO_REVIEW_KEY);
     },
   };
 }
@@ -194,6 +240,10 @@ export function sheetBackend(url, key, { onWrite } = {}) {
     },
     async saveSheetNames(rows) {
       return (await call('saveSheetNames', { rows })).names || [];
+    },
+    // Owner only (backend v16): days after which a yarn rate needs review.
+    async setReviewDays(days) {
+      return call('setReviewDays', { days });
     },
     // Owner only: everyone with a key, and adding, renaming or removing a person.
     async people() {

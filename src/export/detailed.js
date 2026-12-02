@@ -2,9 +2,10 @@
 // Everything comes from the same calc the fabric page uses (calc.js); nothing is worked out differently here.
 // Cells are plain strings, or { t, v }: t is the text the PDF prints, v the value Excel stores (numbers as numbers).
 import {
-  fmt, isTpm, loomRealisationForUnit, num, productionForUnit, spindleProfit, spindlesForUnit, tfoPerSide,
+  fmt, isTpm, loomRealisationForUnit, num, productionForUnit, rateReview, reviewDays, reviewText, spindleProfit, spindlesForUnit, tfoPerSide,
   tpmDelta, unitHasTfo, unitProfit, yarnRate,
 } from '../calc.js';
+import { getState } from '../store.js';
 import { unitsOf } from '../describe.js';
 import { beamRowsOf, slotLabel } from '../machines.js';
 import { today } from '../schema.js';
@@ -29,19 +30,41 @@ export const cellText = (c) => (c && typeof c === 'object' ? c.t : c === null ||
 const pdfText = (c) => cellText(c).replace(/÷/g, '/');
 export const cellValue = (c) => (c && typeof c === 'object' ? c.v : c === null || c === undefined ? '' : c);
 
+// Yarn rate review (1.36.0): " · not checked for 43 days" after a master rate that needs review.
+// Follows the Yarn rates switch (the table and note are left out with it). Never in Basic.
+function reviewOf(yarn, idx) {
+  const r = rateReview(yarn, idx, today(), reviewDays(getState().meta));
+  return r && r.needs ? r : null;
+}
+const reviewTail = (rv) => (rv ? ` · ${reviewText(rv)}` : '');
+
 // Rate used for one yarn and where it comes from.
 function rateRow(yarn, idx) {
   const r = yarnRate(yarn, idx);
+  const rv = reviewOf(yarn, idx);
   const tpm = isTpm(yarn);
   const base = tpm ? idx.yarnsById[yarn.base_yarn_id] : null;
   if (!r) return [yarn.name, tpm ? 'TPM' : 'Base', base ? base.name : '—', '—', tpm ? R(tpmDelta(yarn)) : '—', '—', 'No rate'];
   if (tpm) {
     const ms = (v) => (v === null || v === undefined ? 'not set' : fmt.rate(v));
-    const b = r.tempBase ? `Temporary base rate (master ${ms(r.masterBaseRate)})` : `Base rate from ${fmt.date(r.date) || '—'}`;
+    const b = r.tempBase ? `Temporary base rate (master ${ms(r.masterBaseRate)})` : `Base rate from ${fmt.date(r.date) || '—'}${reviewTail(rv)}`;
     const d = r.tempDelta ? `temporary delta (master ${ms(r.masterDelta)})` : 'delta';
     return [yarn.name, 'TPM', base ? base.name : '—', R(r.baseRate), R(r.delta), R(r.rate), `${b} + ${d}`];
   }
-  return [yarn.name, 'Base', '—', R(r.rate), '—', R(r.rate), r.temp ? `Temporary (master ${r.masterRate === null ? 'not set' : fmt.rate(r.masterRate)})` : `Master, from ${fmt.date(r.date) || '—'}`];
+  return [yarn.name, 'Base', '—', R(r.rate), '—', R(r.rate), r.temp ? `Temporary (master ${r.masterRate === null ? 'not set' : fmt.rate(r.masterRate)})` : `Master, from ${fmt.date(r.date) || '—'}${reviewTail(rv)}`];
+}
+
+// One note line naming the fabric's base yarns whose rate needs review, or ''.
+function reviewNote(calc, idx) {
+  const seen = new Set();
+  const list = [];
+  for (const x of [...calc.warp, ...calc.weft]) {
+    const rv = x.yarn ? reviewOf(x.yarn, idx) : null;
+    if (!rv || !rv.base || seen.has(rv.base.id)) continue;
+    seen.add(rv.base.id);
+    list.push(`${rv.base.name} (${reviewText(rv)})`);
+  }
+  return list.length ? `Yarn rates to review (not checked in the last ${reviewDays(getState().meta)} days): ${list.join(', ')}.` : '';
 }
 
 // ₹ switches on the Detailed share (1.29.0): the four groups of the old Includes ₹ share, plus loom realisation.
@@ -366,6 +389,7 @@ export function detailedModel(fabric, calc, idx, money) {
     ...(profitNote ? [profitNote] : []),
     ...(m.units && calc.tpmLines.length ? [`TFO kg per spindle per day = TFO RPM ÷ TPM × 1440 × TFO efficiency × denier ÷ 9,000,000; the RPM is stored already × 2. kg per side = per spindle × spindles per side (252). Spindles per loom = TPM kg a loom uses per day ÷ kg per spindle per day.${m.realisation ? ' Spindle profitability = profit per pick ÷ spindles a single panna loom needs on the old TFO machines.' : ''}`] : []),
     ...(m.yarn ? ['Figures use the latest yarn rates.'] : []),
+    ...(m.yarn && reviewNote(calc, idx) ? [reviewNote(calc, idx)] : []),
     ...(tempRatesText(idx, m) ? [tempRatesText(idx, m)] : []),
   ];
 

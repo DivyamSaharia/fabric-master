@@ -42,7 +42,7 @@ const has = (all, g) => all.some((s) => MARK[g].some((re) => re.test(s)));
 const combos = [];
 for (let n = 0; n < 32; n++) combos.push(Object.fromEntries(DETAILED_GROUPS.map((g, i) => [g, !!(n & (1 << i))])));
 
-describe('Detailed with every switch on = the saved 1.31.0 copy, exactly', () => {
+describe('Detailed with every switch on = the saved 1.36.0 copy, exactly', () => {
   DETAILED_CASES.forEach(([id, t], i) => {
     it(`${id}${Object.keys(t).length ? ' with temporary rates' : ''}: PDF and Excel`, async () => {
       const o = await detailedOutputs(id, t, DETAILED_ALL);

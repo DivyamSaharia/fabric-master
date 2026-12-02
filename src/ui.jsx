@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { backendMode, getIndex, getPhoto, refresh, useStore } from './store.js';
+import { backendMode, getIndex, getPhoto, refresh, useStore , reviewInfo } from './store.js';
 import { back, go, tab } from './router.js';
 import { answerConfirm, confirmState, onConfirm } from './confirm.js';
 import { local } from './storage.js';
@@ -201,7 +201,7 @@ export function Row({ label, sub, value, valueSub, onClick, chevron, strong, acc
   );
 }
 
-export function Field({ label, hint, value, onInput, type = 'text', inputmode, prefix, suffix, placeholder, required, autofocus }) {
+export function Field({ label, hint, value, onInput, type = 'text', inputmode, prefix, suffix, placeholder, required, autofocus, max, min }) {
   const ref = useRef(null);
   useEffect(() => {
     if (autofocus && ref.current) ref.current.focus();
@@ -225,6 +225,8 @@ export function Field({ label, hint, value, onInput, type = 'text', inputmode, p
           inputmode={inputmode}
           value={value ?? ''}
           placeholder={placeholder}
+          max={max}
+          min={min}
           onInput={(e) => onInput(e.currentTarget.value)}
           aria-label={label}
         />
@@ -532,7 +534,7 @@ function syncText(st) {
 
 // Laptop navigation: replaces the bottom tab bar on wide screens.
 // search: the side-menu search (screens/search.jsx), passed in by app.jsx.
-export function Sidebar({ active, settingsOpen, search }) {
+export function Sidebar({ active, settingsOpen, search, sub }) {
   const st = useStore();
   const idx = getIndex();
   const counts = {
@@ -541,6 +543,7 @@ export function Sidebar({ active, settingsOpen, search }) {
     units: Object.keys(idx.unitsById).length,
   };
   const demo = backendMode() === 'demo';
+  const review = reviewInfo(idx).list.count;
   return (
     <aside class="sidebar" aria-label="Sections">
       <div class="sb-brand">
@@ -553,12 +556,17 @@ export function Sidebar({ active, settingsOpen, search }) {
       {search || null}
       <nav class="sb-nav">
         {TABS.map((t) => (
-          <button type="button" class={`sb-item ${active === t.id && !settingsOpen ? 'on' : ''}`} aria-current={active === t.id && !settingsOpen ? 'page' : undefined} onClick={() => tab(`/${t.id}`)}>
+          <button type="button" class={`sb-item ${active === t.id && !settingsOpen && !(sub && t.id === 'yarns') ? 'on' : ''}`} aria-current={active === t.id && !settingsOpen && !(sub && t.id === 'yarns') ? 'page' : undefined} onClick={() => tab(`/${t.id}`)}>
             <t.icon size={20} />
             <span class="sb-label">{t.label}</span>
             {counts[t.id] !== undefined ? <span class="sb-count">{counts[t.id]}</span> : null}
           </button>
-        ))}
+        )).flatMap((el, i) => (TABS[i].id === 'yarns' ? [el, (
+          <button type="button" class={`sb-item sb-sub ${sub === 'review' && !settingsOpen ? 'on' : ''}`} aria-current={sub === 'review' && !settingsOpen ? 'page' : undefined} onClick={() => tab('/yarns/review')}>
+            <span class="sb-label">Rates to review</span>
+            {review ? <span class="count-pill" aria-label={`${review} to review`}>{review}</span> : null}
+          </button>
+        )] : [el]))}
       </nav>
       <div class="sb-foot">
         <button type="button" class={`sb-item ${active === 'guide' && !settingsOpen ? 'on' : ''}`} aria-current={active === 'guide' && !settingsOpen ? 'page' : undefined} onClick={() => tab('/guide')}>
@@ -584,12 +592,15 @@ export function Sidebar({ active, settingsOpen, search }) {
 }
 
 export function TabBar({ active }) {
+  useStore();
+  const review = reviewInfo().list.count;
   return (
     <nav class="tabbar" aria-label="Tabs">
       {TABS.map((t) => (
         <button type="button" class={active === t.id ? 'on' : ''} aria-current={active === t.id ? 'page' : undefined} onClick={() => tab(`/${t.id}`)}>
           <t.icon size={26} />
           <span>{t.label}</span>
+          {t.id === 'yarns' && review ? <span class="tab-count" aria-label={`${review} yarn rates to review`}>{review}</span> : null}
         </button>
       ))}
     </nav>

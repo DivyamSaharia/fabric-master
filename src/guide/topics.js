@@ -231,7 +231,43 @@ export const TOPICS = [
       'kg per machine per day = kg per spindle × spindles per side × 2 sides. It is the same figure the spindle requirement uses.',
       'TPM yarn rate = base yarn rate + delta. The delta is ₹50 unless you change it on the yarn, so the TPM rate follows every base rate change.',
     ],
-    related: ['temp-rates', 'units'],
+    related: ['temp-rates', 'units', 'review-rates'],
+  },
+  {
+    id: 'review-rates',
+    title: 'Review yarn rates',
+    screen: 'review',
+    purpose: 'Keep yarn rates current. A rate nobody has entered or checked for 30 days gets an amber warning.',
+    shot: 'review-rates.webp',
+    steps: [
+      'Tap **Yarns** at the bottom. An amber number on the tab says how many rates to review.',
+      'Tap **Yarn rates to review** at the top of the list.',
+      'Rate still right? Tap **Same rate**. It is marked checked today.',
+      'Rate changed? Tap **New rate**, type the rate and its **Rate from** date, then **Save**.',
+      'Made a mistake? Tap **Undo** under **Done in this visit**.',
+    ],
+    tips: [
+      'Most used yarns come first. Switch to **Oldest first** to see the oldest rates first.',
+      'Tap **Other date** under Same rate if you checked the rate on an earlier day.',
+      'Same rate keeps the rate and its date. It adds nothing to the rate history.',
+      'A new rate dated before today counts as checked today.',
+      'A rate can\'t be dated after today.',
+      'A temporary rate on your phone does not count as a check. The master rate is what is checked.',
+      'A TPM yarn follows its base yarn. Check the base yarn.',
+      'On a fabric page, tap the amber **yarn rates to review** badge to see only that fabric\'s yarns.',
+      'The **Old yarn rates** filter on Fabrics shows the fabrics that use them.',
+      'On a laptop, press **g** then **r** to open the list.',
+      'The owner sets the number of days in **Settings**. Every device uses it.',
+      'Reviewing needs a connection to your Google Sheet.',
+    ],
+    how: [
+      'A rate counts as checked on its Rate from date, or on its last check if that is later.',
+      'It needs review from day 31. A rate with no date needs review too.',
+      'Yarns with no rate, and yarns used in no fabric, are listed but not counted.',
+      'Every check goes in the Change log with the name and time.',
+      'Detailed shares and the ₹ Planner files name the old rates. Basic shares never do.',
+    ],
+    related: ['yarns', 'temp-rates'],
   },
   {
     id: 'units',
@@ -372,6 +408,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.36.0', 'Yarn rate review: a yarn rate nobody has entered or checked for 30 days gets an amber warning. Open Yarns, then Yarn rates to review. Tap Same rate if it still holds, or enter a new rate. The warning shows on yarns, fabrics, Ranking, the Planner and Detailed shares, never in Basic. A yarn rate can no longer be dated after today.'],
   ['1.35.0', 'Sale rate history: every price change is now its own row, also two on the same day. Tap a rate to see its realisation at the yarn rates of its date, next to the rate in use today, with the yarns whose rates have changed since. This replaces the View at picker. Every pop-up now also closes with the phone’s back gesture or a pull down from its top.'],
   ['1.34.0', 'Each fabric now keeps a sale rate history, like yarn rates. Find it under the temporary sale rate on a fabric page. Pick an older sale rate to see the fabric at it, or delete one: delete the rate in use and the next older one comes back.'],
   ['1.33.0', 'On a yarn page, tap Used in fabrics to see each fabric, then tap one to open it. A base yarn also lists fabrics that use its TPM yarns, with the TPM yarn named. Tap a TPM yarn to open it.'],

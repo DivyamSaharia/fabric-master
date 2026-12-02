@@ -45,7 +45,7 @@ describe('Detailed share', () => {
     const rates = m.sections.find((s) => s.title === 'Yarn rates').rows;
     expect(rates.map((r) => r[0])).toEqual(['75D Polyester FDY', '75D TPM 2000 S/Z']);
     expect(cellValue(rates[1][5])).toBe(168);
-    expect(rates[1][6]).toMatch(/Base rate from 1 Oct 2026 \+ delta/);
+    expect(rates[1][6]).toMatch(/Base rate from 1 Oct 2026( · not checked for \d+ days)? \+ delta/);
     // assumptions per TFO type: RPM, efficiency, spindles per side
     const tfo = m.sections.find((s) => s.title === 'TFO and spindles · Unit 2');
     expect(tfo.rows.length).toBe(2);

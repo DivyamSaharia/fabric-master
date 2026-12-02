@@ -6,7 +6,9 @@ import { today } from '../schema.js';
 import { fmt } from '../calc.js';
 
 // today's date as yyyy-mm-dd and as printed ("23 Nov 2026") both become <today>, so a saved copy holds on any day
-const norm = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'string' ? x.split(today()).join('<today>').split(fmt.date(today())).join('<today>') : x)));
+// day counts of the yarn rate review (1.36.0) become <n>, so the copy holds as the days go by
+const dayCounts = (x) => x.replace(/not checked for \d+/g, 'not checked for <n>');
+const norm = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'string' ? dayCounts(x.split(today()).join('<today>').split(fmt.date(today())).join('<today>')) : x)));
 
 export async function recordPdf(run) {
   const libs = await preloadExports();

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricCalc, fabricLabel, fmt, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
+import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
-  addPhoto, backendMode, deleteFabric, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
+  addPhoto, backendMode, deleteFabric, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
 } from '../store.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -33,13 +33,13 @@ export const sortOptions = (unit, idx) => (unit ? [...SORTS, SPINDLE_SORT, ...lo
 const loomSortWidth = (sort) => (String(sort).startsWith('loom:') ? Number(String(sort).slice(5)) : null);
 const loomOf = (row, width) => (row.loomReal || []).find((x) => x.width === width) || null;
 
-export const defaultFilters = () => ({ sort: 'realisation', weaves: [], classes: [], finish: '', loomType: '', yarnId: '', endUse: '', tpmMin: '', tpmMax: '', gsmMin: '', gsmMax: '', rMin: '', rMax: '' });
+export const defaultFilters = () => ({ sort: 'realisation', weaves: [], classes: [], finish: '', loomType: '', yarnId: '', endUse: '', tpmMin: '', tpmMax: '', gsmMin: '', gsmMax: '', rMin: '', rMax: '', oldRates: false });
 
 export function activeFilterCount(f) {
   let n = 0;
   if (f.weaves.length) n++;
   if (f.classes.length) n++;
-  for (const k of ['finish', 'loomType', 'yarnId', 'endUse']) if (f[k]) n++;
+  for (const k of ['finish', 'loomType', 'yarnId', 'endUse', 'oldRates']) if (f[k]) n++;
   for (const [a, b] of [['tpmMin', 'tpmMax'], ['gsmMin', 'gsmMax'], ['rMin', 'rMax']]) if (f[a] !== '' || f[b] !== '') n++;
   return n;
 }
@@ -51,7 +51,8 @@ const inRange = (v, min, max) => {
   return (lo === null || v >= lo) && (hi === null || v <= hi);
 };
 
-export function computeRows(idx, { search = '', unitId = 'all', filters = defaultFilters() } = {}) {
+// review: Set of fabric ids that use a yarn rate to review (1.36.0); marks rows and drives the "Old yarn rates" filter.
+export function computeRows(idx, { search = '', unitId = 'all', filters = defaultFilters(), review = null } = {}) {
   const q = search.trim().toLowerCase();
   const unit = unitId !== 'all' ? idx.unitsById[unitId] : null;
   const rows = [];
@@ -68,6 +69,8 @@ export function computeRows(idx, { search = '', unitId = 'all', filters = defaul
     if (filters.finish && calc.finish !== filters.finish) continue;
     if (filters.loomType && !units.some((u) => u.type === filters.loomType)) continue;
     if (filters.yarnId && ![...calc.warp, ...calc.weft].some((x) => x.yarn && (x.yarn.id === filters.yarnId || x.yarn.base_yarn_id === filters.yarnId))) continue;
+    const oldRates = !!(review && review.has(f.id));
+    if (filters.oldRates && !oldRates) continue;
     if (filters.endUse && !String(f.end_use || '').toLowerCase().includes(filters.endUse.toLowerCase())) continue;
     if ((filters.tpmMin !== '' || filters.tpmMax !== '') && !(inRange(calc.tpmMin, filters.tpmMin, filters.tpmMax) || inRange(calc.tpmMax, filters.tpmMin, filters.tpmMax))) continue;
     if (!inRange(calc.gsm, filters.gsmMin, filters.gsmMax)) continue;
@@ -82,7 +85,7 @@ export function computeRows(idx, { search = '', unitId = 'all', filters = defaul
       const e = loomReal.find((x) => x.width === lw);
       if (!e || !e.panna) continue;
     }
-    rows.push({ fabric: f, calc, units, spin, loomReal, profit: unit ? unitProfit(calc, unit) : null });
+    rows.push({ fabric: f, calc, units, spin, loomReal, profit: unit ? unitProfit(calc, unit) : null, oldRates });
   }
   const byNull = (v) => (v === null || v === undefined ? -Infinity : v);
   const sorters = {
@@ -104,13 +107,17 @@ function coverOf(fabricId, idx) {
   return photos.find((p) => truthy(p.is_cover)) || photos[0] || null;
 }
 
-function FabricBadges({ fabric, calc }) {
+function FabricBadges({ fabric, calc, oldRates, review }) {
   return (
     <div class="badges">
       {classBadge(calc.tfoClass)}
       {calc.finish === 'RFD' ? <Badge kind="teal">RFD</Badge> : <Badge kind="outline">Greige</Badge>}
       {fabric.weave ? <Badge>{fabric.weave}</Badge> : null}
       {calc.priceTemp ? <Badge kind="amber">Temp sale rate</Badge> : null}
+      {oldRates ? <Badge kind="amber">Old yarn rates</Badge> : null}
+      {review && review.length ? (
+        <button type="button" class="badge amber badge-btn" onClick={() => go(`/yarns/review?fabric=${fabric.id}`)}>{review.length} yarn {review.length === 1 ? 'rate' : 'rates'} to review ›</button>
+      ) : null}
     </div>
   );
 }
@@ -123,7 +130,7 @@ export function FabricRow({ row, idx, unit, onClick, sort }) {
       <div class="row-main">
         <div class="fname">{row.fabric.name || 'Untitled'}</div>
         <div class="fcon">{constructionLine(row.fabric, row.calc, idx)}</div>
-        <FabricBadges fabric={row.fabric} calc={row.calc} />
+        <FabricBadges fabric={row.fabric} calc={row.calc} oldRates={row.oldRates} />
       </div>
       {loomSortWidth(sort) !== null && unit ? (
       <div class="fval">
@@ -218,7 +225,7 @@ export function FabricTable({ rows, idx, unit }) {
                       <div class="tq">
                         <div class="tthumb">{cover ? <PhotoImg photo={cover} size="thumb" /> : <Swatch seed={r.fabric.id} size={36} radius={6} />}</div>
                         <div class="min0">
-                          <div class="tname">{r.fabric.name || 'Untitled'}</div>
+                          <div class="tname">{r.fabric.name || 'Untitled'}{r.oldRates ? <span class="old-dot" title="Uses a yarn rate to review" aria-label="Uses a yarn rate to review" /> : null}</div>
                           <div class="tmeta">{[r.fabric.weave, r.calc.tfoClass, r.calc.finish].filter(Boolean).join(' · ')}</div>
                         </div>
                       </div>
@@ -265,7 +272,8 @@ export function FabricList({ query }) {
     if (unitId !== 'all' && !idx.unitsById[unitId]) setUnitId('all');
     if (filters.yarnId && !(st.tables.Yarns || []).some((y) => y.id === filters.yarnId)) setFilters((f) => ({ ...f, yarnId: '' }));
   }, [st.tables, st.status.loading]);
-  const rows = useMemo(() => computeRows(idx, { search, unitId, filters }), [idx, search, unitId, filters]);
+  const review = reviewInfo(idx).fabrics;
+  const rows = useMemo(() => computeRows(idx, { search, unitId, filters: { ...defaultFilters(), ...filters }, review }), [idx, search, unitId, filters, review]);
   // Spindle profit and loom realisation sort one unit at a time: back to realisation when All units is picked
   // (or when the unit has no loom of that width).
   useEffect(() => {
@@ -320,6 +328,7 @@ export function FabricList({ query }) {
           ))}
           <Chip on={filters.finish === 'RFD'} onClick={() => setFilters({ ...filters, finish: filters.finish === 'RFD' ? '' : 'RFD' })}>RFD</Chip>
           <Chip on={filters.classes.includes('TPM × TPM')} onClick={() => setFilters({ ...filters, classes: toggleIn(filters.classes, 'TPM × TPM') })}>TPM × TPM</Chip>
+          {review.size || filters.oldRates ? <Chip on={!!filters.oldRates} onClick={() => setFilters({ ...filters, oldRates: !filters.oldRates })}>Old yarn rates · {review.size}</Chip> : null}
         </div>
       </div>
       {st.status.error && !Object.keys(idx.fabricsById).length ? null : <div class="list-meta">
@@ -564,6 +573,11 @@ export function FabricDetail({ id }) {
   // calcNow: today's rates (exports). calc: what the page shows, at any older rates picked below.
   const calcNow = fabricCalc(fabric, idx);
   const sources = rateSources(calcNow, idx);
+  // yarn rate review (1.36.0): base yarns of this fabric whose master rate needs review
+  const rInfo = reviewInfo(idx);
+  const review = fabricReview(calcNow, idx, rInfo.now, rInfo.days);
+  const reviewOf = (yarn) => review.find((r) => r.base && r.base.id === yarn.id) || null;
+  const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
   const livePicks = Object.fromEntries(Object.entries(picks).filter(([k, v]) => v && sources.some((s) => s.yarn.id === k && s.temp === null && s.dates.length && s.dates[0].date !== v)));
   // temporary rates that set this fabric's cost: base yarns' rates and TPM yarns' deltas
   const tempSources = [
@@ -690,7 +704,7 @@ export function FabricDetail({ id }) {
       <div class="title-block" id="sec-summary">
         <h1>{fabric.name}</h1>
         <div class="title-sub">{[fabric.weave, fabric.design_note, fabric.end_use].filter(Boolean).join(' · ') || 'No weave or end use set'}</div>
-        <FabricBadges fabric={fabric} calc={calc} />
+        <FabricBadges fabric={fabric} calc={calc} review={review} />
       </div>
 
       {calc.missing.length ? <div class="notice">To see every figure, add: {calc.missing.join(', ')}.</div> : null}
@@ -807,6 +821,7 @@ export function FabricDetail({ id }) {
               <span class="row-label">
                 {src.yarn.name}
                 {src.usedBy.some((y) => y.id !== src.yarn.id) ? <span class="hint"> for {src.usedBy.filter((y) => y.id !== src.yarn.id).map((y) => y.name).join(', ')}</span> : null}
+                {reviewOf(src.yarn) ? <span class="rv-sub amber-text">{cap(reviewText(reviewOf(src.yarn)))}</span> : null}
               </span>
               {src.dates.length ? (
                 <span class="field-input select">

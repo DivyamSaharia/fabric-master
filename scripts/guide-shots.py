@@ -50,6 +50,7 @@ SHOTS = {
     "fabric-edit.png": ("#/fabric/f_crepe/edit", None),
     "temp-rates.png": ("#/fabric/f_crepe", "Yarn rates"),
     "yarns.png": ("#/yarns", None),
+    "review-rates.png": ("#/yarns/review", None),
     "units.png": ("#/unit/u_2/edit", "Loom groups"),
     "ranking.png": ("#/ranking", None),
     "planner.png": ("#/planner", None),

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import { fmt } from '../calc.js';
-import { getIndex, useStore } from '../store.js';
+import { getIndex, reviewInfo, useStore } from '../store.js';
 import { go } from '../router.js';
 import { Chip, Empty, NavBar } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
@@ -20,11 +20,13 @@ export function Ranking() {
   const [unitId, setUnitId] = useState('all');
   const units = (st.tables.Units || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const unit = unitId !== 'all' ? idx.unitsById[unitId] : null;
+  const review = reviewInfo(idx).fabrics;
   const rows = useMemo(() => {
-    const r = computeRows(idx, { unitId });
+    const r = computeRows(idx, { unitId, review });
     const val = (x) => (unit ? x.profit && x.profit.profitPerPick : x.calc.realisationNetPerPick);
     return r.map((x) => ({ ...x, v: val(x) })).sort((a, b) => (b.v ?? -Infinity) - (a.v ?? -Infinity));
-  }, [idx, unitId]);
+  }, [idx, unitId, review]);
+  const nOld = rows.filter((r) => r.oldRates).length;
   const max = Math.max(0, ...rows.map((r) => r.v ?? 0));
   const top = rows.length ? rows[0].v : null;
   return (
@@ -38,13 +40,16 @@ export function Ranking() {
         <span>{rows.length} fabrics</span>
         <span>{unit ? `Profit / pick at ${unit.name}` : 'Realisation / pick with VATAV'}</span>
       </div>
+      {nOld ? (
+        <button type="button" class="notice rv-note" onClick={() => go('/yarns/review')}>{nOld} {nOld === 1 ? 'fabric uses' : 'fabrics use'} yarn rates to review ›</button>
+      ) : null}
       {rows.length ? (
         <div class="group rank-list">
           {rows.map((r, i) => (
             <button type="button" class="frow" onClick={() => go(`/fabric/${r.fabric.id}`)}>
               <span class="rank">{i + 1}</span>
               <div class="row-main">
-                <div class="fname">{r.fabric.name}</div>
+                <div class="fname">{r.fabric.name}{r.oldRates ? <span class="old-dot" title="Uses a yarn rate to review" aria-label="Uses a yarn rate to review" /> : null}</div>
                 <div class="fcon">{[r.calc.tfoClass, r.calc.finish, r.fabric.weave].filter(Boolean).join(' · ')}</div>
                 <div class="bar-track"><div class="bar-fill" style={{ width: `${max > 0 && r.v > 0 ? Math.round((r.v / max) * 100) : 0}%` }} /></div>
               </div>

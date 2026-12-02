@@ -273,7 +273,7 @@ describe('every screen renders with demo data', () => {
     localStorage.setItem('fm.demo.v1', JSON.stringify(demo));
     await open('#/yarn/y_fdy75');
     await screen.findByText('Rate history');
-    expect(screen.getByText('From 2026-10-01 · in use')).toBeTruthy();
+    expect(screen.getByText(/^From 1 Oct( 2026)? · in use$/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Delete rate from 2026-10-01'));
     await answer(true);
     await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.demo.v1')).YarnRates.some((r) => r.id === 'r1')).toBe(false));
@@ -398,7 +398,7 @@ describe('laptop layout', () => {
     await open('#/fabrics');
     await screen.findByText('Fabric Database');
     const labels = [...document.querySelectorAll('.sidebar .sb-nav .sb-label')].map((n) => n.textContent);
-    expect(labels).toEqual(['Fabrics', 'Yarns', 'Units', 'Ranking', 'Planner']);
+    expect(labels).toEqual(['Fabrics', 'Yarns', 'Rates to review', 'Units', 'Ranking', 'Planner']);
   });
 
   it('"/" opens the app search in the side menu (1.27.0)', async () => {

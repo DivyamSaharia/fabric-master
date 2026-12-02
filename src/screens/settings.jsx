@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getIndex, me, people, refresh, resetDemo, saveSettings, testConnection, toast, useStore } from '../store.js';
+import { getIndex, me, people, refresh, resetDemo, reviewDaysNow, reviewInfo, saveSettings, setReviewDays, testConnection, toast, useStore } from '../store.js';
+import { num } from '../calc.js';
 import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Field, Icon, NavBar, Row, Section, Segmented, Sheet, useWide, whenText } from '../ui.jsx';
+import { Button, Field, Icon, NavBar, NumField, Row, Section, Segmented, Sheet, useWide, whenText } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 import { exportListXlsx, openWhatsAppText } from '../export/exports.js';
 import { computeRows } from './fabrics.jsx';
 
-export const APP_VERSION = '1.35.0';
+export const APP_VERSION = '1.36.0';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -173,6 +174,39 @@ function People() {
   );
 }
 
+// Yarn rate review limit (1.36.0): one number for the whole app, stored with the Sheet. Owner changes it; others see it.
+function ReviewDaysSection({ owner }) {
+  const days = reviewDaysNow();
+  const [v, setV] = useState(String(days));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setV(String(days)), [days]);
+  const changed = num(v) !== days;
+  return (
+    <Section header="Yarn rate review" footer={owner ? `A yarn rate not entered or checked for more than ${days} days gets an amber warning. Whole days, 7 to 365. Every device uses this number.` : 'Only the owner can change this number.'}>
+      {owner ? (
+        <>
+          <NumField label="Review yarn rates after" suffix="days" value={v} onInput={setV} />
+          {changed ? (
+            <Row label={busy ? 'Saving…' : `Save ${v || '—'} days`} onClick={async () => {
+              if (busy) return;
+              setBusy(true);
+              try {
+                await setReviewDays(v);
+              } catch (e) {
+                toast(e.message, 'error');
+              }
+              setBusy(false);
+            }} chevron />
+          ) : null}
+        </>
+      ) : (
+        <Row label="Review yarn rates after" value={`${days} days`} />
+      )}
+      <Row label="Yarn rates to review" value={String(reviewInfo().list.count)} onClick={() => go('/yarns/review')} chevron />
+    </Section>
+  );
+}
+
 export function Settings() {
   const st = useStore();
   const wide = useWide();
@@ -253,6 +287,8 @@ export function Settings() {
       </Section>
 
       {who && who.role === 'owner' && st.settings.mode === 'sheet' ? <People /> : null}
+
+      <ReviewDaysSection owner={st.settings.mode !== 'sheet' || (who && who.role === 'owner')} />
 
       <Section header="Data" footer="Bulk import: paste rows straight into the Sheet's tabs, keeping the header row. The app picks them up on the next reload.">
         <Row label="Export all fabrics to Excel" onClick={async () => {

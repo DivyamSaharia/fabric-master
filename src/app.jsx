@@ -1,10 +1,11 @@
 import { useEffect } from 'preact/hooks';
 import { init, setPendingShare, startAutoSync, useStore } from './store.js';
 import { shareFile } from './export/exports.js';
-import { tab, useRoute } from './router.js';
+import { go, tab, useRoute } from './router.js';
 import { ConfirmHost, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
 import { FabricDetail, FabricEdit, FabricList } from './screens/fabrics.jsx';
 import { YarnEdit, YarnList } from './screens/yarns.jsx';
+import { RateReview } from './screens/rateReview.jsx';
 import { UnitDetail, UnitEdit, UnitList } from './screens/units.jsx';
 import { Ranking } from './screens/ranking.jsx';
 import { Planner } from './screens/planner.jsx';
@@ -27,6 +28,7 @@ function resolve({ path, query }) {
       if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} /> };
       return { tab: 'fabrics', el: <FabricDetail key={b} id={b} /> };
     case 'yarns':
+      if (b === 'review') return { tab: 'yarns', sub: 'review', el: <RateReview key={query.fabric || 'all'} query={query} /> };
       return { tab: 'yarns', el: <YarnList /> };
     case 'yarn':
       return { tab: 'yarns', modal: true, el: <YarnEdit key={`${b}${query.kind || ''}`} id={b} query={query} /> };
@@ -52,7 +54,7 @@ function resolve({ path, query }) {
 }
 
 // Keys (1.27.0, like the CFM dashboard): / or Ctrl/⌘ K opens the search; 1–5 open the tabs; g then f searches
-// fabrics, g then y yarns; Esc closes (in the search box). Ctrl/⌘ S presses the Save button of the form on screen.
+// fabrics, g then y yarns, g then r yarn rates to review (1.36.0); Esc closes (in the search box). Ctrl/⌘ S presses the Save button of the form on screen.
 // Letters and numbers do nothing while you type in a box or a sheet is open.
 let gAt = 0;
 function onShortcut(e) {
@@ -87,6 +89,13 @@ function onShortcut(e) {
   }
   if (k === 'g') {
     gAt = Date.now();
+    return;
+  }
+  if (k === 'r' && gAt && Date.now() - gAt < 1500) {
+    // g then r: Yarn rates to review (1.36.0)
+    gAt = 0;
+    e.preventDefault();
+    go('/yarns/review');
     return;
   }
   if ((k === 'f' || k === 'y') && gAt && Date.now() - gAt < 1500) {
@@ -138,7 +147,7 @@ export function App() {
   const r = resolve(route);
   return (
     <div class={`shell ${wide ? 'wide' : ''}`}>
-      {wide ? <Sidebar active={r.tab} settingsOpen={route.path[0] === 'settings' || route.path[0] === 'changes'} search={<SidebarSearch />} /> : null}
+      {wide ? <Sidebar active={r.tab} sub={r.sub} settingsOpen={route.path[0] === 'settings' || route.path[0] === 'changes'} search={<SidebarSearch />} /> : null}
       <div class={`app ${r.modal ? 'no-tabs' : ''}`}>
         {r.el}
         <TempRatesPanel />

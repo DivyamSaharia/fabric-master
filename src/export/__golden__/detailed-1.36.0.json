@@ -198,7 +198,7 @@
       "₹118.00",
       "—",
       "₹118.00",
-      "Master, from 1 Oct 2026"
+      "Master, from 1 Oct 2026 · not checked for <n> days"
      ],
      [
       "75D TPM 2000 S/Z",
@@ -207,7 +207,7 @@
       "₹118.00",
       "₹50.00",
       "₹168.00",
-      "Base rate from 1 Oct 2026 + delta"
+      "Base rate from 1 Oct 2026 · not checked for <n> days + delta"
      ]
     ]
    ],
@@ -1879,6 +1879,12 @@
    ],
    [
     "text",
+    [
+     "• Yarn rates to review (not checked in the last 30 days): 75D Polyester FDY (not checked for <n> days)."
+    ]
+   ],
+   [
+    "text",
     "Poly Crepe 60 (RFD) · detailed report · <today> · internal: contains costs, yarn rates and profit"
    ],
    [
@@ -2275,7 +2281,7 @@
      118,
      "—",
      118,
-     "Master, from 1 Oct 2026",
+     "Master, from 1 Oct 2026 · not checked for <n> days",
      "",
      "",
      ""
@@ -2287,7 +2293,7 @@
      118,
      50,
      168,
-     "Base rate from 1 Oct 2026 + delta",
+     "Base rate from 1 Oct 2026 · not checked for <n> days + delta",
      "",
      "",
      ""
@@ -3311,6 +3317,18 @@
      "",
      "",
      ""
+    ],
+    [
+     "Yarn rates to review (not checked in the last 30 days): 75D Polyester FDY (not checked for <n> days).",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
     ]
    ]
   }
@@ -3502,7 +3520,7 @@
       "₹185.00",
       "—",
       "₹185.00",
-      "Master, from 1 Oct 2026"
+      "Master, from 1 Oct 2026 · not checked for <n> days"
      ],
      [
       "75D Polyester FDY",
@@ -3511,7 +3529,7 @@
       "₹118.00",
       "—",
       "₹118.00",
-      "Master, from 1 Oct 2026"
+      "Master, from 1 Oct 2026 · not checked for <n> days"
      ]
     ]
    ],
@@ -4335,11 +4353,26 @@
    ],
    [
     "text",
+    [
+     "• Yarn rates to review (not checked in the last 30 days): 30s PV (not checked for <n> days), 75D Polyester FDY (not checked for <n>",
+     "days)."
+    ]
+   ],
+   [
+    "text",
     "PV Plain 60 · detailed report · <today> · internal: contains costs, yarn rates and profit"
    ],
    [
     "text",
-    "Page 1 of 1"
+    "Page 1 of 2"
+   ],
+   [
+    "text",
+    "PV Plain 60 · detailed report · <today> · internal: contains costs, yarn rates and profit"
+   ],
+   [
+    "text",
+    "Page 2 of 2"
    ]
   ],
   "xlsx": {
@@ -4621,7 +4654,7 @@
      185,
      "—",
      185,
-     "Master, from 1 Oct 2026"
+     "Master, from 1 Oct 2026 · not checked for <n> days"
     ],
     [
      "75D Polyester FDY",
@@ -4630,7 +4663,7 @@
      118,
      "—",
      118,
-     "Master, from 1 Oct 2026"
+     "Master, from 1 Oct 2026 · not checked for <n> days"
     ],
     [
      "",
@@ -4982,6 +5015,15 @@
      "",
      "",
      ""
+    ],
+    [
+     "Yarn rates to review (not checked in the last 30 days): 30s PV (not checked for <n> days), 75D Polyester FDY (not checked for <n> days).",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
     ]
    ]
   }
@@ -5185,7 +5227,7 @@
       "₹125.00",
       "₹50.00",
       "₹175.00",
-      "Base rate from 1 Oct 2026 + delta"
+      "Base rate from 1 Oct 2026 · not checked for <n> days + delta"
      ]
     ]
    ],
@@ -6537,6 +6579,12 @@
    ],
    [
     "text",
+    [
+     "• Yarn rates to review (not checked in the last 30 days): 60D Polyester FDY (not checked for <n> days)."
+    ]
+   ],
+   [
+    "text",
     "Georgette 60 (RFD) · detailed report · <today> · internal: contains costs, yarn rates and profit"
    ],
    [
@@ -6933,7 +6981,7 @@
      125,
      50,
      175,
-     "Base rate from 1 Oct 2026 + delta",
+     "Base rate from 1 Oct 2026 · not checked for <n> days + delta",
      "",
      "",
      ""
@@ -7789,6 +7837,18 @@
      "",
      "",
      ""
+    ],
+    [
+     "Yarn rates to review (not checked in the last 30 days): 60D Polyester FDY (not checked for <n> days).",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
     ]
    ]
   }
@@ -7980,7 +8040,7 @@
       "₹265.00",
       "—",
       "₹265.00",
-      "Master, from 1 Oct 2026"
+      "Master, from 1 Oct 2026 · not checked for <n> days"
      ],
      [
       "30s Viscose",
@@ -7989,7 +8049,7 @@
       "₹230.00",
       "—",
       "₹230.00",
-      "Master, from 1 Oct 2026"
+      "Master, from 1 Oct 2026 · not checked for <n> days"
      ]
     ]
    ],
@@ -8941,6 +9001,13 @@
    ],
    [
     "text",
+    [
+     "• Yarn rates to review (not checked in the last 30 days): 40D Nylon (not checked for <n> days), 30s Viscose (not checked for <n>",
+     "days)."
+    ]
+   ],
+   [
+    "text",
     "Viscose Nylon Dobby 60 · detailed report · <today> · internal: contains costs, yarn rates and profit"
    ],
    [
@@ -9295,7 +9362,7 @@
      265,
      "—",
      265,
-     "Master, from 1 Oct 2026",
+     "Master, from 1 Oct 2026 · not checked for <n> days",
      "",
      ""
     ],
@@ -9306,7 +9373,7 @@
      230,
      "—",
      230,
-     "Master, from 1 Oct 2026",
+     "Master, from 1 Oct 2026 · not checked for <n> days",
      "",
      ""
     ],
@@ -9873,6 +9940,17 @@
     ],
     [
      "Figures use the latest yarn rates.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "Yarn rates to review (not checked in the last 30 days): 40D Nylon (not checked for <n> days), 30s Viscose (not checked for <n> days).",
      "",
      "",
      "",
@@ -11766,6 +11844,12 @@
    [
     "text",
     [
+     "• Yarn rates to review (not checked in the last 30 days): 75D Polyester FDY (not checked for <n> days)."
+    ]
+   ],
+   [
+    "text",
+    [
      "• Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D TPM 2000 S/Z delta 60.00/kg. Temporary",
      "loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly",
      "Crepe 60 (RFD) ₹47.00/m."
@@ -13207,6 +13291,18 @@
      ""
     ],
     [
+     "Yarn rates to review (not checked in the last 30 days): 75D Polyester FDY (not checked for <n> days).",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
      "Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D TPM 2000 S/Z delta 60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m.",
      "",
      "",
@@ -13408,7 +13504,7 @@
       "₹185.00",
       "—",
       "₹185.00",
-      "Master, from 1 Oct 2026"
+      "Master, from 1 Oct 2026 · not checked for <n> days"
      ],
      [
       "75D Polyester FDY",
@@ -14242,6 +14338,13 @@
    [
     "text",
     [
+     "• Yarn rates to review (not checked in the last 30 days): 30s PV (not checked for <n> days), 75D Polyester FDY (not checked for <n>",
+     "days)."
+    ]
+   ],
+   [
+    "text",
+    [
      "• Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg. Temporary sale rate used, not the fabric",
      "master: PV Plain 60 ₹61.50/m."
     ]
@@ -14542,7 +14645,7 @@
      185,
      "—",
      185,
-     "Master, from 1 Oct 2026"
+     "Master, from 1 Oct 2026 · not checked for <n> days"
     ],
     [
      "75D Polyester FDY",
@@ -14897,6 +15000,15 @@
     ],
     [
      "Figures use the latest yarn rates.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "Yarn rates to review (not checked in the last 30 days): 30s PV (not checked for <n> days), 75D Polyester FDY (not checked for <n> days).",
      "",
      "",
      "",

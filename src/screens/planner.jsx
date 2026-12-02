@@ -4,10 +4,11 @@
 // The open plan is a working draft kept on this device; plans are saved by date to the Sheet (TfoBalancePlans/Lines).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fmt, num } from '../calc.js';
-import { deletePlan, duplicatePlan, getIndex, savePlan, toast, useStore } from '../store.js';
+import { deletePlan, duplicatePlan, getIndex, savePlan, toast, useStore, reviewInfo } from '../store.js';
 import { local } from '../storage.js';
 import { askConfirm } from '../confirm.js';
 import { go } from '../router.js';
+import { planReview, planReviewText } from '../rateReview.js';
 import {
   cleanPlan, computePlan, defaultPlanName, emptyPlan, groupLabel, groupOptions, keys, linesToPlan,
   allUnitsRollup, planSig, planSummary, planToLines, plannerUnits, resetAll, todayIst, tpmYarns, withSetting,
@@ -329,6 +330,7 @@ export function Planner() {
       </div>
 
       {/* what the tiles leave out comes first, so a part-total is never read as the whole plan */}
+      <ReviewLine model={model} showMoney={showMoney} />
       <Notes model={model} showMoney={showMoney} />
 
       <div class="ptiles" ref={tilesRef}>
@@ -525,6 +527,16 @@ function Tile({ label, value, sub, tone, accent, part, second, secondTone }) {
 // Looms planned vs looms a figure covers: money tiles need RPM, efficiency and a price; kg and metres need RPM and efficiency.
 export function partOf(covered, total) {
   return total > 0 && covered < total ? `${fmt.int(covered)} of ${fmt.int(total)} looms` : '';
+}
+
+// One amber line when the plan's fabrics use yarn rates that need review (₹ view only; 1.36.0).
+function ReviewLine({ model, showMoney }) {
+  if (!showMoney) return null;
+  const idx = getIndex();
+  const info = reviewInfo(idx);
+  const list = planReview(model, idx, info.now, info.days);
+  if (!list.length) return null;
+  return <button type="button" class="notice rv-note" onClick={() => go('/yarns/review')}>{planReviewText(list, info.days)} · Review ›</button>;
 }
 
 function Notes({ model, showMoney }) {

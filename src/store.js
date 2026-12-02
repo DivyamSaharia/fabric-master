@@ -1,12 +1,13 @@
 // App state: tables, settings, connection status. Every change goes to the backend first;
 // the phone only updates once the Sheet (or demo store) has accepted it.
 import { useEffect, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricLabel, fmt, isTpm, num, stripRs, tpmDelta, truthy } from './calc.js';
+import { baseFabric, buildIndex, fabricLabel, fmt, isTpm, masterRateRow, num, reviewDays, stripRs, tpmDelta, truthy } from './calc.js';
 import { applyOps, demoBackend, sheetBackend } from './api.js';
 import { keepStorage, local, savedCopy } from './storage.js';
 import { emptyTables, newId, today } from './schema.js';
 import { saleDeletePlan, saleSaveOps } from './saleRates.js';
 import { compressImage } from './photos.js';
+import { fabricsToReview, reviewList } from './rateReview.js';
 
 const SETTINGS_KEY = 'fm.settings.v1';
 // when this device last confirmed its copy is up to date (a light check, no full load)
@@ -258,7 +259,7 @@ export async function saveTpmTempToMaster(tpmId, withBase = true) {
   if (plan.saveBase) {
     const date = today();
     const existing = (idx.ratesByYarn[plan.base.id] || []).find((r) => String(r.effective_date).slice(0, 10) === date);
-    ops.push({ op: 'upsert', table: 'YarnRates', rows: [{ id: existing ? existing.id : newId('r'), yarn_id: plan.base.id, rate: plan.newBase, effective_date: date }] });
+    ops.push({ op: 'upsert', table: 'YarnRates', rows: [{ id: existing ? existing.id : newId('r'), yarn_id: plan.base.id, rate: plan.newBase, effective_date: date, reviewed_on: '' }] });
   }
   await commit(ops);
   if (plan.saveDelta) clearTempDelta(tpmId);
@@ -745,18 +746,117 @@ export async function deleteFabric(fabricId) {
   toast('Fabric deleted');
 }
 
+export const FUTURE_RATE = "A yarn rate can't be dated after today.";
+
+// The rate row a new master rate writes (R7, R8): a new row, or the row already on that date, changed.
+// reviewed_on: today when "Rate from" is before today (a backdated rate counts as checked today), blank when it is today.
+export function newRateRow(yarnId, rate, rateDate, idx = getIndex(), now = today()) {
+  const date = rateDate || now;
+  if (date > now) throw new Error(FUTURE_RATE);
+  const existing = (idx.ratesByYarn[yarnId] || []).find((r) => String(r.effective_date || '').slice(0, 10) === date) || null;
+  const row = { id: existing ? existing.id : newId('r'), yarn_id: yarnId, rate: Number(rate), effective_date: date, reviewed_on: date < now ? now : '' };
+  return { row, existing };
+}
+
 export async function saveYarn(yarn, rate, rateDate) {
   const y = { ...yarn, id: yarn.id || newId('y') };
   const ops = [{ op: 'upsert', table: 'Yarns', rows: [y] }];
   if (yarn.kind !== 'tpm' && rate !== null && rate !== undefined && rate !== '') {
-    const idx = getIndex();
-    const date = rateDate || today();
-    const existing = (idx.ratesByYarn[y.id] || []).find((r) => String(r.effective_date) === date);
-    ops.push({ op: 'upsert', table: 'YarnRates', rows: [{ id: existing ? existing.id : newId('r'), yarn_id: y.id, rate: Number(rate), effective_date: date }] });
+    ops.push({ op: 'upsert', table: 'YarnRates', rows: [newRateRow(y.id, rate, rateDate).row] });
   }
   await commit(ops);
   toast(yarn.id ? 'Yarn saved' : 'Yarn added');
   return y.id;
+}
+
+// ---------- yarn rate review (1.36.0) ----------
+
+export const OLD_SCRIPT_REVIEW = 'Update the script in your Google Sheet to review rates.';
+export const RATE_GONE = 'This rate was changed on another device. The list is up to date now.';
+
+// The review limit in days (Settings, stored with the Sheet; 30 when the Sheet sends none).
+export const reviewDaysNow = () => reviewDays(state.meta);
+// Reviewing needs backend v16 (meta.backend; a Sheet that sends none is older).
+export const canReview = () => backend.mode === 'demo' || (num(state.meta && state.meta.backend) ?? 0) >= 16;
+
+async function commitReview(ops) {
+  if (!canReview()) throw new Error(OLD_SCRIPT_REVIEW);
+  try {
+    await commit(ops);
+  } catch (e) {
+    if (/That rate no longer exists/.test(e.message || '')) {
+      await refresh();
+      throw new Error(RATE_GONE);
+    }
+    throw e;
+  }
+}
+
+// Same rate (R6): writes reviewed_on on the rate row in use, nothing else. date: today, or a day from the rate's
+// "Rate from" date up to today. Returns what Undo needs.
+export async function confirmRate(yarnId, date) {
+  const idx = getIndex();
+  const now = today();
+  const d = date || now;
+  const row = masterRateRow(yarnId, idx);
+  if (!row) throw new Error('This yarn has no rate to check.');
+  const from = String(row.effective_date || '').slice(0, 10);
+  if (from && from > now) throw new Error('This rate is dated after today. Fix its date on the yarn page.');
+  if (d > now) throw new Error("A check can't be dated after today.");
+  if (from && d < from) throw new Error(`Pick a day from ${fmt.date(from)} (the rate's date) to today.`);
+  const prev = String(row.reviewed_on || '');
+  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [{ id: row.id, reviewed_on: d }] }]);
+  return { kind: 'same', yarnId, rowId: row.id, prev, date: d };
+}
+
+// Puts reviewed_on back as it was (Undo of Same rate), or clears it (Remove check on the yarn page).
+export async function setRateCheck(rowId, reviewedOn) {
+  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [{ id: rowId, reviewed_on: reviewedOn || '' }] }]);
+}
+
+// New rate from the review screen (R7): any day up to today, not before the rate in use. Returns what Undo needs.
+export async function saveReviewedRate(yarnId, rate, date) {
+  const idx = getIndex();
+  const now = today();
+  const d = date || now;
+  const n = num(rate);
+  if (n === null || n <= 0) throw new Error('Enter the rate per kg');
+  if (d > now) throw new Error(FUTURE_RATE);
+  const inUse = masterRateRow(yarnId, idx);
+  const from = inUse ? String(inUse.effective_date || '').slice(0, 10) : '';
+  if (from && from <= now && d < from) throw new Error(`Pick a day from ${fmt.date(from)} (the rate in use) to today.`);
+  const { row, existing } = newRateRow(yarnId, Math.round(n * 100) / 100, d, idx, now);
+  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [row] }]);
+  return { kind: 'new', yarnId, rowId: row.id, created: !existing, prev: existing ? { rate: existing.rate, reviewed_on: String(existing.reviewed_on || '') } : null };
+}
+
+// Undo of a review done in this visit (R11).
+export async function undoReview(done) {
+  if (done.kind === 'same') return setRateCheck(done.rowId, done.prev);
+  if (done.created) return commitReview([{ op: 'delete', table: 'YarnRates', ids: [done.rowId] }]);
+  return commitReview([{ op: 'upsert', table: 'YarnRates', rows: [{ id: done.rowId, rate: done.prev.rate, reviewed_on: done.prev.reviewed_on }] }]);
+}
+
+// The review list and the fabrics it touches, worked out once per data change, limit and day.
+let reviewCache = {};
+export function reviewInfo(idx = getIndex()) {
+  const days = reviewDaysNow();
+  const now = today();
+  if (reviewCache.idx !== idx || reviewCache.days !== days || reviewCache.now !== now) {
+    reviewCache = { idx, days, now, list: reviewList(idx, now, days), fabrics: fabricsToReview(idx, now, days) };
+  }
+  return reviewCache;
+}
+
+// Owner only (Settings): the number of days after which a rate needs review.
+export async function setReviewDays(days) {
+  const n = num(days);
+  if (n === null || Math.round(n) !== n || n < 7 || n > 365) throw new Error('Enter whole days from 7 to 365.');
+  if (!canReview()) throw new Error(OLD_SCRIPT_REVIEW);
+  await backend.setReviewDays(n);
+  if (backend.mode === 'demo') set({ meta: { ...state.meta, reviewDays: n } });
+  else await refresh();
+  toast(`Yarn rates are reviewed after ${n} days`);
 }
 
 export function yarnUsage(yarnId) {

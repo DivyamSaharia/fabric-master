@@ -819,3 +819,42 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
 /* pull down to close: the header is the handle, so the page under it must not scroll or select */
 .sheet .grabber, .sheet-head { touch-action: none; }
 .sheet-head h2 { user-select: none; -webkit-user-select: none; }
+
+/* Yarn rate review (1.36.0): appendix styles of the design doc, plus the row forms */
+.count-pill, .tab-count { display: inline-block; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--amber-bg); color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.tabbar button { position: relative; }
+.tab-count { position: absolute; top: -3px; left: calc(50% + 6px); }
+.rv-entry { margin-top: 12px; background: var(--amber-bg); box-shadow: 0 0 0 1px #ecd3a4; }
+.rv-entry .row-label, .rv-entry .row-sub, .rv-entry .row-chevron { color: var(--amber); }
+.rv .row-main { display: flex; flex-direction: column; gap: 4px; }
+.rv-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rv-actions { display: flex; gap: 8px; margin-top: 6px; }
+.rv-btn { flex: 1; height: 40px; border: 0; border-radius: 10px; background: var(--card); color: var(--accent); box-shadow: inset 0 0 0 1px var(--ctl); font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; }
+.rv-btn.primary { background: var(--btn-bg); color: var(--btn-text); box-shadow: none; }
+.rv-btn.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.rv-btn.small { flex: none; height: 34px; font-size: 14px; }
+.rv-btn:disabled { opacity: 0.5; }
+.rv-link { align-self: flex-start; border: 0; background: none; padding: 6px 0 0; color: var(--accent); font-size: 13px; text-decoration: underline; }
+.rv-link:disabled { opacity: 0.5; }
+.rv-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.rv-field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--text-2); }
+.rv-field input { height: 40px; border: 0; border-radius: 10px; padding: 0 10px; background: var(--fill, rgba(120,120,128,0.12)); color: var(--text); font-size: 16px; min-width: 0; width: 100%; box-sizing: border-box; }
+.rv-form-btns { display: flex; gap: 8px; align-items: flex-end; }
+.rv-new { display: flex; flex-direction: column; gap: 4px; }
+.rv-temp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rv-warn { background: var(--amber-bg); }
+.rv-warn .row-label, .rv-warn .row-sub, .amber-text { color: var(--amber); }
+.rv-warn .rv-btn { flex: none; height: 34px; font-size: 14px; }
+.sb-item.sb-sub { height: 34px; padding-left: 34px; gap: 6px; font-size: 14px; white-space: nowrap; }
+.sb-item.sb-sub .sb-label { flex: 1; }
+.sb-item.on .count-pill { background: #002a00; color: var(--brand-lime); box-shadow: none; }
+.rv-table td { vertical-align: top; }
+.rv-table .rv-cell { min-width: 240px; }
+.rv-table .rv-actions { margin-top: 0; }
+.rv-tr-form td { background: var(--amber-bg); }
+.rv-tr-form .rv-new { max-width: 520px; }
+.old-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: var(--amber); margin-left: 6px; vertical-align: middle; }
+.rv-sub { display: block; font-size: 13px; font-weight: 600; margin-top: 2px; }
+.badge-btn { border: 0; cursor: pointer; font-family: inherit; }
+.rv-note { display: block; width: calc(100% - 32px); border: 0; text-align: left; font-family: inherit; cursor: pointer; }
+.rv-tr-form td, .rv-tr-form .rv-field { text-align: left; }

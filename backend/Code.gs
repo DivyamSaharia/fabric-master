@@ -28,7 +28,7 @@
 
 var TABLES = {
   Yarns: ['id', 'name', 'kind', 'base_yarn_id', 'material', 'form', 'count', 'count_unit', 'filaments', 'lustre', 'tpm', 'twist', 'tpm_delta', 'notes', 'updated_at', 'updated_by'],
-  YarnRates: ['id', 'yarn_id', 'rate', 'effective_date', 'updated_at', 'updated_by'],
+  YarnRates: ['id', 'yarn_id', 'rate', 'effective_date', 'updated_at', 'updated_by', 'reviewed_on', 'reviewed_by'],
   Units: ['id', 'name', 'type', 'cost_per_pick', 'has_tfo', 'tfo_default_eff', 'loom_eff_pct', 'notes', 'updated_at', 'updated_by'],
   LoomGroups: ['id', 'unit_id', 'make', 'reed_width_cm', 'shedding', 'looms', 'updated_at', 'updated_by'],
   TfoTypes: ['id', 'unit_id', 'name', 'machines', 'spindles_per_side', 'efficiency', 'updated_at', 'updated_by'],
@@ -52,7 +52,7 @@ var NUMERIC = {
   machines: 1, spindles_per_side: 1, beam_length_m: 1
 };
 var BOOLEAN = { has_tfo: 1, is_cover: 1 };
-var DATE_ONLY = { effective_date: 1, sale_date: 1, plan_date: 1 };
+var DATE_ONLY = { effective_date: 1, sale_date: 1, plan_date: 1, reviewed_on: 1 };
 
 // ---------- menu and one-time setup ----------
 
@@ -120,7 +120,7 @@ function ensureSheets_() {
   if (first && first.getName() === 'Sheet1' && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
 }
 
-var SCHEMA_VERSION = '13';
+var SCHEMA_VERSION = '14';
 
 // Cheap check on every load; the full tab and format setup runs only when something is missing.
 function ensureReady_() {
@@ -196,6 +196,9 @@ var REQ_ = null;
 
 var OWNER_ONLY = { people: 1, addPerson: 1, renamePerson: 1, removePerson: 1 };
 
+// This script's version, sent in meta so the app knows what it can ask for (v16: yarn rate review).
+var BACKEND_VERSION = 16;
+
 function handle_(p) {
   REQ_ = null;
   var t0 = Date.now();
@@ -270,6 +273,9 @@ function route_(p) {
       case 'removePerson':
         withLock_(function () { removePerson_(p.id); });
         return json_({ ok: true, people: listPeople_() });
+      case 'setReviewDays':
+        if (REQ_.user.role !== 'owner') return json_({ ok: false, error: 'Only the owner can change this.' });
+        return json_(Object.assign({ ok: true }, withLock_(function () { return setReviewDays_(p.days); })));
       default:
         return json_({ ok: false, error: 'Unknown action' });
     }
@@ -305,8 +311,60 @@ function meta_() {
     spreadsheetUrl: ss.getUrl(),
     photosFolderUrl: photos ? 'https://drive.google.com/drive/folders/' + photos : '',
     exportsFolderUrl: exportsId ? 'https://drive.google.com/drive/folders/' + exportsId : '',
-    me: REQ_ ? { name: REQ_.user.name, role: REQ_.user.role } : null
+    me: REQ_ ? { name: REQ_.user.name, role: REQ_.user.role } : null,
+    backend: BACKEND_VERSION,
+    reviewDays: reviewDays_()
   };
+}
+
+// ---------- yarn rate review (v16) ----------
+// A rate not entered or checked for more than RATE_REVIEW_DAYS days (blank = 30) is flagged in the app. A check is
+// stored on the rate row in use as reviewed_on (a date) and reviewed_by (filled here, never by the device).
+
+var REVIEW_DAYS_DEFAULT = 30;
+
+function reviewDays_() {
+  var n = Number(PropertiesService.getScriptProperties().getProperty('RATE_REVIEW_DAYS'));
+  return isFinite(n) && n >= 7 && n <= 365 && Math.round(n) === n ? n : REVIEW_DAYS_DEFAULT;
+}
+
+// Owner only. Moves the data version, so every device loads the new limit (with meta) at its next check.
+function setReviewDays_(days) {
+  var n = Number(days);
+  if (!isFinite(n) || Math.round(n) !== n || n < 7 || n > 365) throw new Error('Enter whole days from 7 to 365.');
+  var old = reviewDays_();
+  PropertiesService.getScriptProperties().setProperty('RATE_REVIEW_DAYS', String(n));
+  var version = setVersion_(newVersion_());
+  if (old !== n) appendLog_([[logTime_(), REQ_.user.name, 'changed', 'Settings', 'Review yarn rates after', old + ' → ' + n + ' days', '']]);
+  return { reviewDays: n, version: version };
+}
+
+// Latest day a yarn rate may carry: today in the Sheet's time zone plus one day of slack for device clocks.
+function latestRateDay_() {
+  return Utilities.formatDate(new Date(Date.now() + 86400000), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+}
+
+// Checks a whole save before anything is written: no yarn rate (or check) dated after today, and a check sent
+// for a rate row that is no longer in the tab must not create a row.
+function checkSave_(ops) {
+  var rateRows = [];
+  ops.forEach(function (op) {
+    if (op && op.op === 'upsert' && op.table === 'YarnRates') rateRows = rateRows.concat(op.rows || []);
+  });
+  if (!rateRows.length) return;
+  var limit = latestRateDay_();
+  var blank = function (v) { return v === '' || v === null || v === undefined; };
+  rateRows.forEach(function (r) {
+    ['effective_date', 'reviewed_on'].forEach(function (h) {
+      var d = r && !blank(r[h]) ? String(r[h]).slice(0, 10) : '';
+      if (/^\d{4}-\d\d-\d\d$/.test(d) && d > limit) throw new Error('A yarn rate can\'t be dated after today (' + d + ').');
+    });
+  });
+  var sh = sheet_('YarnRates');
+  var pos = idRows_(sh, headers_(sh));
+  rateRows.forEach(function (r) {
+    if (r && r.id && !pos[String(r.id)] && (blank(r.yarn_id) || blank(r.rate))) throw new Error('That rate no longer exists.');
+  });
 }
 
 // ---------- people and keys ----------
@@ -698,7 +756,7 @@ function idRows_(sh, head) {
 }
 
 // Columns the server fills in; never compared when deciding whether a row changed.
-var STAMPS = { id: 1, updated_at: 1, updated_by: 1, created_at: 1, created_by: 1 };
+var STAMPS = { id: 1, updated_at: 1, updated_by: 1, created_at: 1, created_by: 1, reviewed_by: 1 };
 
 function stamp_(head, values, now) {
   var at = head.indexOf('updated_at');
@@ -725,7 +783,7 @@ function upsert_(name, rows) {
     if (at) {
       var current = sh.getRange(at, 1, 1, head.length).getValues()[0];
       var merged = head.map(function (h, i) {
-        return h in row && h !== 'updated_at' && h !== 'updated_by' && h !== 'created_by' ? toCell_(h, row[h]) : current[i];
+        return h in row && h !== 'updated_at' && h !== 'updated_by' && h !== 'created_by' && h !== 'reviewed_by' ? toCell_(h, row[h]) : current[i];
       });
       var diffs = [];
       head.forEach(function (h, i) {
@@ -736,13 +794,15 @@ function upsert_(name, rows) {
         return;
       }
       stamp_(head, merged, now);
+      if (diffs.some(function (d) { return d.field === 'reviewed_on'; })) reviewer_(head, merged);
       sh.getRange(at, 1, 1, head.length).setValues([merged]);
       var obj = rowObj_(head, merged);
       note_(name, 'changed', obj, diffs);
       out.push(obj);
     } else {
-      var values = head.map(function (h) { return toCell_(h, row[h]); });
+      var values = head.map(function (h) { return h === 'reviewed_by' ? '' : toCell_(h, row[h]); });
       stamp_(head, values, now);
+      reviewer_(head, values);
       if (createdBy >= 0) values[createdBy] = REQ_ ? REQ_.user.name : '';
       if (createdAt >= 0 && values[createdAt] === '') values[createdAt] = now;
       appends.push(values);
@@ -754,6 +814,14 @@ function upsert_(name, rows) {
   });
   if (appends.length) sh.getRange(sh.getLastRow() + 1, 1, appends.length, head.length).setValues(appends);
   return out;
+}
+
+// reviewed_by follows reviewed_on: the caller's name when a check date is set, blank when it is cleared.
+function reviewer_(head, values) {
+  var on = head.indexOf('reviewed_on');
+  var by = head.indexOf('reviewed_by');
+  if (on < 0 || by < 0) return;
+  values[by] = values[on] === '' || values[on] === null ? '' : REQ_ ? REQ_.user.name : '';
 }
 
 function delete_(name, ids) {
@@ -768,6 +836,7 @@ function delete_(name, ids) {
 }
 
 function batch_(ops) {
+  checkSave_(ops);
   var applied = [];
   ops.forEach(function (op) {
     if (op.op === 'upsert') applied.push({ op: 'upsert', table: op.table, rows: upsert_(op.table, op.rows || []) });
@@ -945,7 +1014,14 @@ function describe_(ev) {
       var rate = 'rate ₹' + show_('rate', r.rate) + ' from ' + show_('effective_date', r.effective_date);
       if (a === 'added') return 'new ' + rate;
       if (a === 'deleted') return rate + ' deleted';
-      return fieldDiffs_(ev, 'rate from ' + show_('effective_date', r.effective_date));
+      var check = ev.diffs.filter(function (d) { return d.field === 'reviewed_on'; })[0];
+      var other = ev.diffs.filter(function (d) { return d.field !== 'reviewed_on'; });
+      if (check && !other.length) {
+        return check.to === '' || check.to === null || check.to === undefined
+          ? 'check of ' + rate + ' removed'
+          : rate + ' checked, unchanged (as of ' + show_('reviewed_on', check.to) + ')';
+      }
+      return fieldDiffs_({ diffs: other }, 'rate from ' + show_('effective_date', r.effective_date));
     }
     case 'SaleRates': {
       var sr = 'sale rate ₹' + show_('rate', r.rate) + ' from ' + (r.effective_date ? show_('effective_date', r.effective_date) : 'no date');

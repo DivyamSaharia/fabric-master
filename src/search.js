@@ -18,6 +18,7 @@ export const TAB_PLACES = [
 const OTHER_PLACES = [
   ['/guide', 'Guide', 'Help for every screen'], ['/settings', 'Settings', 'Connection, people, what’s new'],
   ['/changes', 'Recent changes', 'Who changed what'],
+  ['/yarns/review', 'Yarn rates to review', 'Old rates · Same rate or a new rate · key g then r'],
 ];
 
 const low = (s) => String(s || '').toLowerCase();

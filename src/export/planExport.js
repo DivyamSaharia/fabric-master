@@ -2,7 +2,8 @@
 import { fmt } from '../calc.js';
 import { groupLabel } from '../planner.js';
 import { deliver, preloadExports, sheetFromRows, slug, tempRatesText, writeBook } from './exports.js';
-import { getIndex } from '../store.js';
+import { getIndex, reviewInfo } from '../store.js';
+import { planReview, planReviewText } from '../rateReview.js';
 import { today } from '../schema.js';
 
 // YYYY-MM-DD_plan_<unit>_<name>.pdf (unit left out when unknown).
@@ -15,6 +16,14 @@ const n0 = (v) => (v === null || v === undefined ? '—' : fmt.int(v));
 const signed = (v) => (v === null || v === undefined ? '—' : `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${fmt.n(Math.abs(v), 1)}`);
 const setText = (s) => (s.value === null ? 'Enter' : fmt.n(s.value, s.value % 1 ? 1 : 0));
 const soldText = (row) => (row.q.both ? (row.soldAs === 'rfd' ? 'RFD' : 'Greige') : row.soldAs === 'rfd' ? 'RFD' : 'Greige');
+
+// ₹ version only (1.36.0): one line naming the plan's yarn rates that need review.
+function reviewNote(model) {
+  const idx = getIndex();
+  const info = reviewInfo(idx);
+  const list = planReview(model, idx, info.now, info.days);
+  return list.length ? [['Yarn rates to review', `${planReviewText(list, info.days)}: ${list.map((x) => x.yarn.name).join(', ')}`]] : [];
+}
 
 function summaryRows(model, meta, money) {
   const t = model.totals;
@@ -42,6 +51,7 @@ function summaryRows(model, meta, money) {
       ['Average realisation ₹/pick (with VATAV, weighted by output)', r(t.avgPerPick, 4)],
       ['Average profit ₹/pick (weighted by output)', r(t.avgProfitPerPick, 4)],
       ...(tempRatesText(getIndex()) ? [['Note', tempRatesText(getIndex())]] : []),
+      ...reviewNote(model),
     ] : []),
   ];
 }

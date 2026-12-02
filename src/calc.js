@@ -41,7 +41,8 @@ export function buildIndex(tables, tempRates, tempPrices, extra = {}) {
   };
   const ratesByYarn = group(t.YarnRates, 'yarn_id');
   for (const k of Object.keys(ratesByYarn)) {
-    ratesByYarn[k].sort((a, b) => String(b.effective_date || '').localeCompare(String(a.effective_date || '')));
+    // newest "Rate from" first; two rows on one date: the one saved last is in use (1.36.0)
+    ratesByYarn[k].sort((a, b) => String(b.effective_date || '').localeCompare(String(a.effective_date || '')) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   }
   const linesByFabric = group(t.FabricYarns, 'fabric_id');
   for (const k of Object.keys(linesByFabric)) {
@@ -200,6 +201,76 @@ function yarnMasterRate(yarn, idx, asOf, picks) {
   const rates = (idx.ratesByYarn[yarn.id] || []).filter((r) => num(r.rate) !== null && (!on || String(r.effective_date || '').slice(0, 10) <= on));
   if (rates.length) return { rate: num(rates[0].rate), date: rates[0].effective_date || '' };
   return null;
+}
+
+// ---------- yarn rate review (1.36.0) ----------
+// A base yarn's master rate needs review when nobody has entered or checked it for more than `days` days.
+// Checked date = the later of the rate's "Rate from" date and its reviewed_on. Days are calendar days.
+// Temporary rates are never looked at. A TPM yarn follows its base yarn.
+
+export const REVIEW_DAYS_DEFAULT = 30;
+const DAY_RE = /^\d{4}-\d\d-\d\d$/;
+const dayOf = (v) => {
+  const d = String(v ?? '').slice(0, 10);
+  return DAY_RE.test(d) ? d : '';
+};
+export function daysBetween(from, to) {
+  const ms = (d) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+  return Math.round((ms(to) - ms(from)) / 86400000);
+}
+export function reviewDays(meta) {
+  const n = num(meta && meta.reviewDays);
+  return n !== null && n >= 1 ? Math.round(n) : REVIEW_DAYS_DEFAULT;
+}
+
+// The master rate row in use for a base yarn: the first row with a rate (rates are sorted newest first).
+export function masterRateRow(yarnId, idx) {
+  return (idx.ratesByYarn[yarnId] || []).find((r) => num(r.rate) !== null) || null;
+}
+
+// status: 'ok' | 'old' (not checked for more than `days`) | 'nodate' | 'future' | 'norate'.
+// Returns { status, needs, yarn, base, tpm, row, rateFrom, checked, days }; for a TPM yarn, its base yarn's status.
+export function rateReview(yarn, idx, today, days = REVIEW_DAYS_DEFAULT) {
+  if (!yarn) return null;
+  if (isTpm(yarn)) {
+    const base = baseOf(yarn, idx);
+    if (!base) return { status: 'norate', needs: false, yarn, base: null, tpm: true, row: null, rateFrom: '', checked: '', days: null };
+    return { ...rateReview(base, idx, today, days), yarn, base, tpm: true };
+  }
+  const row = masterRateRow(yarn.id, idx);
+  const out = { yarn, base: yarn, tpm: false, row, rateFrom: '', checked: '', days: null };
+  if (!row) return { ...out, status: 'norate', needs: false };
+  const rateFrom = dayOf(row.effective_date);
+  const rev = dayOf(row.reviewed_on);
+  out.rateFrom = rateFrom;
+  if (rateFrom && rateFrom > today) return { ...out, status: 'future', needs: true };
+  const checked = rateFrom && rev ? (rev > rateFrom ? rev : rateFrom) : rateFrom || rev;
+  if (!checked) return { ...out, status: 'nodate', needs: true };
+  const d = Math.max(0, daysBetween(checked, today));
+  const old = d > days;
+  return { ...out, checked, days: d, status: old ? 'old' : 'ok', needs: old };
+}
+
+// Base yarns of a fabric (direct or through its TPM yarns) whose rate needs review, one entry per base yarn.
+export function fabricReview(calc, idx, today, days = REVIEW_DAYS_DEFAULT) {
+  const out = [];
+  const seen = new Set();
+  for (const x of [...(calc.warp || []), ...(calc.weft || [])]) {
+    if (!x.yarn) continue;
+    const r = rateReview(x.yarn, idx, today, days);
+    if (!r || !r.needs || !r.base || seen.has(r.base.id)) continue;
+    seen.add(r.base.id);
+    out.push(r);
+  }
+  return out;
+}
+
+// "not checked for 43 days" / "no date" / "future date"
+export function reviewText(r) {
+  if (!r) return '';
+  if (r.status === 'future') return 'future date';
+  if (r.status === 'nodate') return 'no date';
+  return `not checked for ${r.days} ${r.days === 1 ? 'day' : 'days'}`;
 }
 
 export const TFO_CLASSES = ['Non-TPM', 'Warp TPM', 'Weft TPM', 'TPM × TPM'];
@@ -575,5 +646,11 @@ export const fmt = {
     if (!m) return '';
     const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
     return mon ? `${Number(m[3])} ${mon} ${m[1]}` : '';
+  },
+  // "2026-10-20" → "20 Oct" (the year is added when it is not this year); blank → ''.
+  day: (v, now = new Date()) => {
+    const full = fmt.date(v);
+    if (!full) return '';
+    return full.endsWith(` ${now.getFullYear()}`) ? full.slice(0, -5) : full;
   },
 };

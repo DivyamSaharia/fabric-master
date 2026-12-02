@@ -68,6 +68,110 @@ describe('Code.gs', () => {
     expect(log[0].details).toMatch(/new sale rate ₹48 from 2026-11-27/);
   });
 
+  describe('v16: yarn rate review', () => {
+    const istDay = (offset = 0) => new Date(Date.now() + 330 * 60000 + offset * 86400000).toISOString().slice(0, 10);
+    const seed = () => {
+      gas.post({ action: 'batch', key, ops: [
+        { op: 'upsert', table: 'Yarns', rows: [{ id: 'y1', name: '60/24 SIZED', kind: 'base' }] },
+        { op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', yarn_id: 'y1', rate: 742, effective_date: '2026-10-20' }] },
+      ] });
+    };
+    const rateRows = () => gas.post({ action: 'bootstrap', key }).tables.YarnRates;
+
+    it('adds the two columns at the end of YarnRates and sends backend and reviewDays in meta', () => {
+      const b = gas.post({ action: 'bootstrap', key });
+      expect(gas.ss.getSheetByName('YarnRates').getRange(1, 1, 1, 8).getValues()[0].slice(6)).toEqual(['reviewed_on', 'reviewed_by']);
+      expect(b.meta.backend).toBe(16);
+      expect(b.meta.reviewDays).toBe(30);
+    });
+
+    it('adds the columns to a v15 tab that has rows, leaving the rows as they were', () => {
+      const sh = gas.ss.getSheetByName('YarnRates');
+      sh.data = [['id', 'yarn_id', 'rate', 'effective_date', 'updated_at', 'updated_by'], ['r9', 'y1', 700, '2026-10-20', '2026-10-20T00:00:00.000Z', 'Owner']];
+      gas.props.SCHEMA_VERSION = '13';
+      const r = gas.post({ action: 'bootstrap', key }).tables.YarnRates[0];
+      expect(r).toMatchObject({ id: 'r9', rate: 700, effective_date: '2026-10-20', reviewed_on: '', reviewed_by: '' });
+    });
+
+    it('a check writes only reviewed_on on the row, fills reviewed_by itself and adds no row (tests 11, 16)', () => {
+      seed();
+      const ishaan = gas.post({ action: 'addPerson', key, name: 'Ishaan' }).person.key;
+      const res = gas.post({ action: 'batch', key: ishaan, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: '2026-12-02', reviewed_by: 'Someone else' }] }] });
+      expect(res.ok).toBe(true);
+      const rows = rateRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ rate: 742, effective_date: '2026-10-20', reviewed_on: '2026-12-02', reviewed_by: 'Ishaan' });
+      const log = gas.post({ action: 'log', key, limit: 5 }).entries;
+      expect(log[0]).toMatchObject({ who: 'Ishaan', item: '60/24 SIZED', details: 'rate ₹742 from 2026-10-20 checked, unchanged (as of 2026-12-02)' });
+      // a repeat with the same date changes nothing and logs nothing (17b)
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: '2026-12-02' }] }] });
+      expect(gas.post({ action: 'log', key, limit: 5 }).entries.length).toBe(log.length);
+      expect(rateRows()[0].reviewed_by).toBe('Ishaan');
+      // another date: the last save stands, with its own line
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: '2026-12-01' }] }] });
+      expect(rateRows()[0]).toMatchObject({ reviewed_on: '2026-12-01', reviewed_by: 'Owner' });
+      // undo: cleared, reviewed_by cleared too, "removed" line
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: '' }] }] });
+      expect(rateRows()[0]).toMatchObject({ reviewed_on: '', reviewed_by: '' });
+      expect(gas.post({ action: 'log', key, limit: 1 }).entries[0].details).toBe('check of rate ₹742 from 2026-10-20 removed');
+    });
+
+    it('a new rate keeps its log wording; a new rate row with reviewed_on gets the caller as reviewed_by', () => {
+      seed();
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r2', yarn_id: 'y1', rate: 750, effective_date: '2026-11-25', reviewed_on: '2026-12-02', reviewed_by: 'X' }] }] });
+      expect(rateRows().find((r) => r.id === 'r2')).toMatchObject({ reviewed_on: '2026-12-02', reviewed_by: 'Owner' });
+      expect(gas.post({ action: 'log', key, limit: 1 }).entries[0].details).toBe('new rate ₹750 from 2026-11-25');
+      // same-date change with the check cleared: logged as a rate change only
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r2', yarn_id: 'y1', rate: 755, effective_date: '2026-11-25', reviewed_on: '' }] }] });
+      expect(rateRows().find((r) => r.id === 'r2')).toMatchObject({ rate: 755, reviewed_on: '', reviewed_by: '' });
+      expect(gas.post({ action: 'log', key, limit: 1 }).entries[0].details).toBe('rate from 2026-11-25: Rate 750 → 755');
+    });
+
+    it('refuses a rate or a check dated after today (one day of slack) and writes nothing of that save (tests 14, 16)', () => {
+      seed();
+      const before = gas.ss.getSheetByName('Yarns').getLastRow();
+      const r = gas.post({ action: 'batch', key, ops: [
+        { op: 'upsert', table: 'Yarns', rows: [{ id: 'y2', name: 'New yarn', kind: 'base' }] },
+        { op: 'upsert', table: 'YarnRates', rows: [{ id: 'r3', yarn_id: 'y2', rate: 100, effective_date: istDay(2) }] },
+      ] });
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/can't be dated after today/);
+      expect(gas.ss.getSheetByName('Yarns').getLastRow()).toBe(before);
+      expect(gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: istDay(2) }] }] }).ok).toBe(false);
+      // tomorrow passes (device clock slack); today passes
+      expect(gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: istDay(1) }] }] }).ok).toBe(true);
+      expect(gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r4', yarn_id: 'y1', rate: 760, effective_date: istDay(0) }] }] }).ok).toBe(true);
+    });
+
+    it('a check for a rate row that is gone is refused and adds no row (17a)', () => {
+      seed();
+      const r = gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r_gone', reviewed_on: '2026-12-02' }] }] });
+      expect(r.ok).toBe(false);
+      expect(r.error).toBe('That rate no longer exists.');
+      expect(rateRows().map((x) => x.id)).toEqual(['r1']);
+    });
+
+    it('an old app save (no review fields) leaves reviewed_on alone', () => {
+      seed();
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', reviewed_on: '2026-12-02' }] }] });
+      gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r1', yarn_id: 'y1', rate: 742, effective_date: '2026-10-20' }] }] });
+      expect(rateRows()[0]).toMatchObject({ reviewed_on: '2026-12-02', reviewed_by: 'Owner' });
+    });
+
+    it('setReviewDays: owner only, 7 to 365 whole days, moves the data version and is logged (test 16)', () => {
+      const ishaan = gas.post({ action: 'addPerson', key, name: 'Ishaan' }).person.key;
+      expect(gas.post({ action: 'setReviewDays', key: ishaan, days: 45 }).error).toBe('Only the owner can change this.');
+      expect(gas.post({ action: 'setReviewDays', key, days: 3 }).ok).toBe(false);
+      expect(gas.post({ action: 'setReviewDays', key, days: 45.5 }).ok).toBe(false);
+      const v0 = gas.post({ action: 'version', key }).version;
+      const r = gas.post({ action: 'setReviewDays', key, days: 45 });
+      expect(r).toMatchObject({ ok: true, reviewDays: 45 });
+      expect(gas.post({ action: 'version', key }).version).not.toBe(v0);
+      expect(gas.post({ action: 'bootstrap', key: ishaan }).meta.reviewDays).toBe(45);
+      expect(gas.post({ action: 'log', key, limit: 1 }).entries[0]).toMatchObject({ type: 'Settings', details: '30 → 45 days' });
+    });
+  });
+
   it('round-trips the sample data with types intact', () => {
     const t = sampleTables();
     const ops = Object.entries(t).filter(([, rows]) => rows.length).map(([table, rows]) => ({ op: 'upsert', table, rows }));

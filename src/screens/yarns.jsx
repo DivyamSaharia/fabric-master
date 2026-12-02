@@ -1,15 +1,21 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { DEFAULT_TPM_DELTA, fmt, isTpm, num, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, truthy, yarnDenier, yarnRate } from '../calc.js';
+import { DEFAULT_TPM_DELTA, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, truthy, yarnDenier, yarnRate } from '../calc.js';
 import { SIDES_PER_MACHINE, spindlesPerSide } from '../machines.js';
 import { rateLabel, yarnSub } from '../describe.js';
-import { clearTempDelta, clearTempRate, deleteRates, deleteYarn, getIndex, saveYarn, toast, useStore, yarnUsage } from '../store.js';
+import { canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage } from '../store.js';
 import { today } from '../schema.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { Button, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, Row, SearchBox, Section, Segmented, SelectField, TextButton, useWide, History } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 
-function YarnTable({ yarns, idx }) {
+// Amber "Old rate" tag (1.36.0): a base yarn whose rate needs review, or a TPM yarn whose base yarn's does.
+function OldTag({ yarn, idx, info }) {
+  const r = rateReview(yarn, idx, info.now, info.days);
+  return r && r.needs ? <span class="badge amber tag-temp" title={`Rate ${reviewText(r)}`}>Old rate</span> : null;
+}
+
+function YarnTable({ yarns, idx, info }) {
   const used = {};
   for (const l of idx.tables.FabricYarns || []) (used[l.yarn_id] ||= new Set()).add(l.fabric_id);
   return (
@@ -42,7 +48,7 @@ function YarnTable({ yarns, idx }) {
                 <td>{d ? fmt.n(d, d % 1 ? 1 : 0) : '—'}</td>
                 <td>{tpm && num(y.tpm) ? fmt.int(num(y.tpm)) : '—'}</td>
                 <td class="txt">{tpm ? y.twist || '—' : '—'}</td>
-                <td class="strong">{r ? fmt.n(r.rate, 2) : '—'}{r && r.temp ? <span class="badge amber tag-temp">Temp</span> : null}</td>
+                <td class="strong">{r ? fmt.n(r.rate, 2) : '—'}{r && r.temp ? <span class="badge amber tag-temp">Temp</span> : null}<OldTag yarn={y} idx={idx} info={info} /></td>
                 <td class="txt muted">{!r ? 'No rate' : r.tpmTemp ? `temporary${r.masterRate !== null ? `, master ${fmt.rate(r.masterRate)}` : ''}` : r.delta !== undefined ? `base ${fmt.rate(r.baseRate)}${r.temp ? ' (temp)' : ''} + ${fmt.rate(r.delta)}` : r.temp ? `temporary${r.masterRate !== null ? `, master ${fmt.rate(r.masterRate)}` : ''}` : r.date ? `from ${r.date}` : ''}</td>
                 <td class="opt">{used[y.id] ? used[y.id].size : 0}</td>
               </tr>
@@ -60,6 +66,7 @@ export function YarnList() {
   const wide = useWide();
   const [kind, setKind] = useState('all');
   const [search, setSearch] = useState('');
+  const info = reviewInfo(idx);
   const yarns = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (st.tables.Yarns || [])
@@ -74,15 +81,20 @@ export function YarnList() {
         <SearchBox value={search} onInput={setSearch} placeholder="Search yarns" />
         <div class="pad"><Segmented small label="Yarn kind" options={[{ value: 'all', label: 'All' }, { value: 'base', label: 'Base' }, { value: 'tpm', label: 'TPM' }]} value={kind} onChange={setKind} /></div>
       </div>
+      {info.list.count ? (
+        <div class="group rv-entry">
+          <Row label="Yarn rates to review" sub={`Not checked in the last ${info.days} days`} value={<span class="count-pill">{info.list.count}</span>} chevron onClick={() => go('/yarns/review')} />
+        </div>
+      ) : null}
       <div class="list-meta"><span>{yarns.length} yarns</span><span>{wide ? 'Click a yarn to edit it or its rate' : 'Rate'}</span></div>
       {yarns.length ? (
         wide ? (
-          <YarnTable yarns={yarns} idx={idx} />
+          <YarnTable yarns={yarns} idx={idx} info={info} />
         ) : (
           <div class="group">
             {yarns.map((y) => {
               const r = rateLabel(y, idx);
-              return <Row label={y.name} sub={<>{yarnSub(y, idx)}{r.basis ? <span class="row-basis">{r.basis}</span> : null}</>} value={<span class="strong">{r.value}{r.temp ? <span class="badge amber tag-temp">Temp</span> : null}</span>} valueSub={r.sub} onClick={() => go(`/yarn/${y.id}`)} />;
+              return <Row label={y.name} sub={<>{yarnSub(y, idx)}{r.basis ? <span class="row-basis">{r.basis}</span> : null}</>} value={<span class="strong">{r.value}{r.temp ? <span class="badge amber tag-temp">Temp</span> : null}<OldTag yarn={y} idx={idx} info={info} /></span>} valueSub={r.sub} onClick={() => go(`/yarn/${y.id}`)} />;
             })}
           </div>
         )
@@ -182,6 +194,10 @@ function YarnEditForm({ id, query }) {
       toast('Rate must be a number', 'error');
       return;
     }
+    if (!tpm && rateChanged && rateDate > today()) {
+      toast("A yarn rate can't be dated after today.", 'error');
+      return;
+    }
     if (tpm && String(y.tpm_delta ?? '').trim() !== '' && num(y.tpm_delta) === null) {
       toast('Delta must be a number', 'error');
       return;
@@ -269,9 +285,11 @@ function YarnEditForm({ id, query }) {
                 <div class="temp-actions"><TextButton onClick={() => clearTempRate(existing.id)}>Reset</TextButton></div>
               </Row>
             ) : null}
-            {rateChanged ? <Field label="Rate from" type="date" value={rateDate} onInput={setRateDate} /> : null}
+            {rateChanged ? <Field label="Rate from" type="date" value={rateDate} max={today()} onInput={setRateDate} /> : null}
+            {existing ? <ReviewStrip yarn={existing} idx={idx} /> : null}
           </>
         )}
+        {tpm && existing ? <ReviewStrip yarn={existing} idx={idx} /> : null}
       </Section>
 
       {tpm && existing ? <TpmProduction yarn={{ ...existing, ...y }} idx={idx} /> : null}
@@ -282,7 +300,20 @@ function YarnEditForm({ id, query }) {
             <div class="row">
               <div class="row-main">
                 <div class="row-label">{fmt.rate(num(r.rate))} / kg</div>
-                <div class="row-sub">From {String(r.effective_date || '').slice(0, 10) || 'no date'}{i === 0 && !tpm ? ' · in use' : ''}</div>
+                <div class="row-sub">From {fmt.day(r.effective_date) || 'no date'}{i === 0 && !tpm ? ' · in use' : ''}{!tpm && r.reviewed_on ? ` · checked ${fmt.day(r.reviewed_on)}${r.reviewed_by ? ` by ${r.reviewed_by}` : ''}` : ''}</div>
+                {!tpm && r.reviewed_on ? (
+                  <button type="button" class="rv-link" disabled={busy} onClick={async () => {
+                    if (!(await askConfirm({ title: 'Remove this check?', text: `The rate counts from ${fmt.date(r.effective_date) || 'no date'} again, so it may need review at once.`, yes: 'Remove check' }))) return;
+                    setBusy(true);
+                    try {
+                      await setRateCheck(r.id, '');
+                      toast('Check removed');
+                    } catch (e) {
+                      toast(e.message, 'error');
+                    }
+                    setBusy(false);
+                  }}>Remove check</button>
+                ) : null}
               </div>
               <IconButton label={`Delete rate from ${String(r.effective_date || '').slice(0, 10)}`} disabled={busy} onClick={() => removeRates([r])}>
                 <span class="bad"><Icon.trash size={20} /></span>
@@ -314,6 +345,47 @@ function YarnEditForm({ id, query }) {
             }}><Icon.trash size={20} /> Delete yarn</Button>
           </div>
         </>
+      ) : null}
+    </div>
+  );
+}
+
+// Amber row on the yarn page when the master rate needs review (1.36.0). Base yarn: Same rate right here.
+// TPM yarn: names its base yarn and opens it. A temporary rate does not change this (R9).
+function ReviewStrip({ yarn, idx }) {
+  const info = reviewInfo(idx);
+  const [busy, setBusy] = useState(false);
+  const r = rateReview(yarn, idx, info.now, info.days);
+  if (!r || !r.needs) return null;
+  if (r.tpm) {
+    return (
+      <button type="button" class="row rv-warn" onClick={() => go(`/yarn/${r.base.id}`)}>
+        <div class="row-main">
+          <div class="row-label">Base rate ({r.base.name}) {reviewText(r)}</div>
+          <div class="row-sub">Check it on the base yarn</div>
+        </div>
+        <span class="row-chevron amber-text"><Icon.chevron size={13} /></span>
+      </button>
+    );
+  }
+  const head = r.status === 'future' ? `Rate from ${fmt.day(r.rateFrom)} is after today` : r.status === 'nodate' ? 'Rate has no date and was never checked' : `Rate from ${fmt.day(r.rateFrom)}, ${reviewText(r)}`;
+  return (
+    <div class="row rv-warn">
+      <div class="row-main">
+        <div class="row-label">{head}</div>
+        <div class="row-sub">{r.status === 'future' ? 'Fix the date: delete this rate below and enter it again.' : canReview() ? 'Still right? Tap Same rate. Changed? Type the new rate above.' : OLD_SCRIPT_REVIEW}</div>
+      </div>
+      {r.status !== 'future' ? (
+        <button type="button" class="rv-btn primary" disabled={busy || !canReview()} onClick={async () => {
+          setBusy(true);
+          try {
+            await confirmRate(yarn.id);
+            toast('Rate checked');
+          } catch (e) {
+            toast(e.message, 'error');
+          }
+          setBusy(false);
+        }}>{busy ? 'Saving…' : 'Same rate'}</button>
       ) : null}
     </div>
   );
