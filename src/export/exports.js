@@ -195,7 +195,7 @@ export function tempRatesText(idx, money) {
 export function whatsappText(fabric, calc, idx, money) {
   const m = moneyOf(money);
   const lines = [`*${fabric.name}*${calc.finish === 'RFD' ? (/\(RFD\)/.test(fabric.name) ? '' : ' (RFD)') : ' (Greige)'}`];
-  const reed = num(fabric.reed);
+  const reed = String(fabric.reed ?? '').trim();
   lines.push(`Reed × Pick: ${reed ? `${reed} × ${calc.ppi ?? '—'}` : `— × ${calc.ppi ?? '—'}`}`);
   for (const w of calc.warp) lines.push(`Warp: ${w.yarn ? w.yarn.name : '—'}${w.ends ? `, ${fmt.int(w.ends)} ends` : ''}`);
   for (const w of calc.weft) lines.push(`Weft: ${w.yarn ? w.yarn.name : '—'}${w.line.pattern ? ` (${w.line.pattern})` : ''}`);
@@ -310,7 +310,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
     }
   }
   const g = shareGsm(calc);
-  const reed = num(fabric.reed);
+  const reed = String(fabric.reed ?? '').trim();
   const figs = [
     ...(m.realisation ? [{ label: 'Realisation with VATAV', value: `${fmt.pick(calc.realisationNetPerPick)} / pick`, sub: `${fmt.rs(calc.realisationNetPerM)} / ${rfd ? 'RFD m' : 'm'}`, accent: true }, { label: 'Without VATAV', value: `${fmt.pick(calc.realisationPerPick)} / pick`, sub: `${fmt.rs(calc.realisationPerM)} / ${rfd ? 'RFD m' : 'm'}` }] : []),
     ...(m.costs ? [{ label: rfd ? 'RFD cost' : 'RM cost', value: `${fmt.rs(rfd ? calc.rfdCost : calc.rmCost)} / m`, sub: rfd ? `RM ${fmt.rs(calc.rmPerSaleM)} + finishing ${fmt.rs(calc.finishingCost)}` : 'shortage included' }] : []),
@@ -433,7 +433,7 @@ function fabricRow(fabric, calc, idx, unit, money, basic = false) {
     'End use': fabric.end_use || '',
     Finish: calc.finish,
     'TFO class': calc.tfoClass,
-    Reed: num(fabric.reed) ?? '',
+    Reed: /^\d+(\.\d+)?$/.test(String(fabric.reed ?? '').trim()) ? Number(fabric.reed) : String(fabric.reed ?? ''),
     'Pick (PPI)': calc.ppi ?? '',
     'Loom RPM single panna': calc.rpmSp ?? num(fabric.loom_rpm) ?? '',
     'Loom RPM double panna': calc.rpmDp ?? num(fabric.loom_rpm_dp) ?? '',

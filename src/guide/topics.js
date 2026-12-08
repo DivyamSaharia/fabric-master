@@ -270,6 +270,41 @@ export const TOPICS = [
     related: ['yarns', 'temp-rates'],
   },
   {
+    id: 'chatbot',
+    title: 'Chatbot',
+    screen: 'chat',
+    purpose: 'Add, edit or delete fabrics and yarns in plain words, from a pasted construction or from a picture.',
+    shot: 'chatbot.webp',
+    steps: [
+      'Tap the **Chatbot** button on Fabrics or Yarns (on a laptop it is in the side menu).',
+      'Type the construction, paste it, or tap the camera to send a picture of it.',
+      'Answer the questions: which yarn it is, and whether the name is one you already have.',
+      'Fill in the boxes still needed, such as the weave.',
+      'Read the card. It shows exactly what will be written. Tap **Save**.',
+      'For a change, type it in words: "make Gajji Silk 64 pick 78".',
+      'For a rate: "60s vsf is 190 from 5 Dec".',
+    ],
+    tips: [
+      'Nothing is written until you tap Save on a card. The assistant only reads; the app checks and writes.',
+      'A yarn is never created until you have seen the similar yarns. You say it is none of them.',
+      'A name that sounds like one you have is asked about, so you get no doubles.',
+      'Amber values from a picture must be tapped before Save. Zoom the picture to check them.',
+      'Only the owner can delete through chat, and must type the name. A deleted fabric or yarn can be restored for 30 days.',
+      'Delete on a fabric or yarn page is restorable too: **Settings**, then **Chatbot**, then **Recently deleted**.',
+      'With the assistant off, the basic reader reads Quality, Warp, Ends, RS, Weft and Pick lines.',
+      'Weight and border are checked or shown but not stored. Reed is stored as written, like 80/3.',
+      'On a laptop, press **g** then **c** to open it. Ctrl+Enter sends.',
+      'The owner sets who may use the assistant, the messages per day and the monthly budget in **Settings**.',
+    ],
+    how: [
+      'The assistant (Claude) returns a proposal in a fixed form. It never sees rates, prices or costs.',
+      'Names are matched by their words and sounds; constructions by their yarns, RS, pick and ends.',
+      'The Sheet refuses an exact duplicate yarn or fabric from every screen, not only from the chat.',
+      'A deleted item is copied to a hidden tab first, so Restore puts every row back as it was.',
+    ],
+    related: ['edit-fabric', 'yarns'],
+  },
+  {
     id: 'units',
     title: 'Units',
     screen: 'units',
@@ -408,6 +443,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.37.0', 'The Chatbot: add, edit or delete fabrics and yarns in plain words, from a pasted construction or from a picture. The assistant reads; the app matches names, checks for doubles and writes only what the card shows, after your tap. Deletes on the fabric and yarn pages can now be restored for 30 days from Settings. Reed is kept as written, like 80/3.'],
   ['1.36.0', 'Yarn rate review: a yarn rate nobody has entered or checked for 30 days gets an amber warning. Open Yarns, then Yarn rates to review. Tap Same rate if it still holds, or enter a new rate. The warning shows on yarns, fabrics, Ranking, the Planner and Detailed shares, never in Basic. A yarn rate can no longer be dated after today.'],
   ['1.35.0', 'Sale rate history: every price change is now its own row, also two on the same day. Tap a rate to see its realisation at the yarn rates of its date, next to the rate in use today, with the yarns whose rates have changed since. This replaces the View at picker. Every pop-up now also closes with the phone’s back gesture or a pull down from its top.'],
   ['1.34.0', 'Each fabric now keeps a sale rate history, like yarn rates. Find it under the temporary sale rate on a fabric page. Pick an older sale rate to see the fabric at it, or delete one: delete the rate in use and the next older one comes back.'],

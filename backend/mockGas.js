@@ -24,6 +24,9 @@ class Range {
     this.sheet.put(this.row, this.col, x);
     return this;
   }
+  getValue() {
+    return this.sheet.cell(this.row, this.col);
+  }
   setNumberFormat() {
     this.sheet.formatCalls++;
     return this;
@@ -58,6 +61,30 @@ class Sheet {
   getDataRange() { return new Range(this, 1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1)); }
   setFrozenRows() {}
   deleteRow(r) { this.data.splice(r - 1, 1); }
+  // v17
+  hideSheet() { this.hidden = true; return this; }
+  showSheet() { this.hidden = false; return this; }
+  isSheetHidden() { return !!this.hidden; }
+  getParent() { return this.book; }
+  insertRowsAfter() {}
+  setName(n) { this.name = n; return this; }
+}
+
+// A second spreadsheet (the "Fabric Master – Sheet Names" file) and the books by id.
+function mkBook(id, name) {
+  const sheets = [new Sheet('Sheet1')];
+  const book = {
+    getSheets: () => sheets,
+    getSheetByName: (n) => sheets.find((s) => s.name === n) || null,
+    insertSheet: (n) => { const s = new Sheet(n); s.book = book; sheets.push(s); return s; },
+    deleteSheet: (s) => sheets.splice(sheets.indexOf(s), 1),
+    getId: () => id,
+    getName: () => name,
+    getUrl: () => `https://docs.google.com/spreadsheets/d/${id}`,
+    getSpreadsheetTimeZone: () => 'Asia/Kolkata',
+  };
+  sheets[0].book = book;
+  return book;
 }
 
 // Sheets API (advanced service) values as batchGet sends them: trailing blanks left out, dates as serial numbers.
@@ -74,22 +101,22 @@ function apiValues(sheet, tz = 330) {
 
 // opts.sheetsApi: the "Sheets" advanced service is switched on in the script project.
 export function loadCodeGs(opts = {}) {
-  const sheets = [new Sheet('Sheet1')];
   const props = {};
   const files = {};
   const folders = {};
-  const ss = {
-    getSheets: () => sheets,
-    getSheetByName: (n) => sheets.find((s) => s.name === n) || null,
-    insertSheet: (n) => { const s = new Sheet(n); sheets.push(s); return s; },
-    deleteSheet: (s) => sheets.splice(sheets.indexOf(s), 1),
-    getId: () => 'ss1',
-    getName: () => 'Fabric Master DB',
-    getUrl: () => 'https://docs.google.com/spreadsheets/d/ss1',
-    getSpreadsheetTimeZone: () => 'Asia/Kolkata',
-  };
+  const books = {};
+  const ss = mkBook('ss1', 'Fabric Master DB');
+  books.ss1 = ss;
+  const sheets = ss.getSheets();
+  // v17: the Claude API, canned. tests set gas.fetch.reply (an object or a function of the request) and read gas.fetch.calls.
+  const fetch = { calls: [], reply: null, status: 200 };
+  // v17: zip files the test registers by name: zips[name] = [blobs]; Utilities.unzip returns them
+  const zips = {};
+  const triggers = [];
+  const fileHandle = (fid) => ({ getId: () => fid, getName: () => files[fid].blob.name, getBlob: () => files[fid].blob, getUrl: () => `https://drive.google.com/file/d/${fid}` });
   const mkFolder = (name) => {
     const id = `fold_${Object.keys(folders).length + 1}`;
+    const own = [];
     const folder = {
       id, name,
       getId: () => id,
@@ -97,17 +124,41 @@ export function loadCodeGs(opts = {}) {
       createFile: (blob) => {
         const fid = `file_${Object.keys(files).length + 1}`;
         files[fid] = { blob, trashed: false };
-        return { getId: () => fid, getUrl: () => `https://drive.google.com/file/d/${fid}` };
+        own.push(fid);
+        return fileHandle(fid);
       },
+      getFiles: () => { let i = 0; const live = own.filter((f) => !files[f].trashed); return { hasNext: () => i < live.length, next: () => fileHandle(live[i++]) }; },
     };
     folders[id] = folder;
     return folder;
   };
   const root = mkFolder('My Drive');
   const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, getUi: () => { throw new Error('no ui in tests'); } },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ss,
+      getUi: () => { throw new Error('no ui in tests'); },
+      create: (name) => { const id = `book_${Object.keys(books).length + 1}`; books[id] = mkBook(id, name); return books[id]; },
+      openById: (id) => { if (!books[id]) throw new Error('no book'); return books[id]; },
+    },
+    UrlFetchApp: {
+      fetch: (url, opts) => {
+        const req = { url, opts, body: opts && opts.payload ? JSON.parse(opts.payload) : null, headers: (opts && opts.headers) || {} };
+        fetch.calls.push(req);
+        const r = typeof fetch.reply === 'function' ? fetch.reply(req) : fetch.reply;
+        if (r && r.throw) throw new Error(r.throw);
+        const status = r && r.status !== undefined ? r.status : fetch.status;
+        const body = r && r.body !== undefined ? r.body : r;
+        return { getResponseCode: () => status, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body || {})) };
+      },
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
+    // v17: time-based triggers (aiTestRun continues itself); gas.triggers lists the live ones
+    ScriptApp: {
+      getProjectTriggers: () => triggers.slice(),
+      deleteTrigger: (t) => { const i = triggers.indexOf(t); if (i !== -1) triggers.splice(i, 1); },
+      newTrigger: (fn) => ({ timeBased: () => ({ after: (ms) => ({ create: () => { const t = { getHandlerFunction: () => fn, after: ms }; triggers.push(t); return t; } }) }) }),
+    },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
       sleep() {},
@@ -119,7 +170,8 @@ export function loadCodeGs(opts = {}) {
       },
       base64Decode: (s) => [...Buffer.from(s, 'base64')],
       base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
-      newBlob: (bytes, type, name) => ({ bytes, type, name, getBytes: () => bytes, getContentType: () => type }),
+      newBlob: (bytes, type, name) => ({ bytes, type, name, getBytes: () => bytes, getContentType: () => type, getName: () => name, getDataAsString: () => Buffer.from(bytes).toString('utf8') }),
+      unzip: (blob) => zips[blob.name] || [],
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ text: s, setMimeType() { return this; }, getContent() { return s; } }) },
     DriveApp: {
@@ -127,10 +179,11 @@ export function loadCodeGs(opts = {}) {
         if (id === 'ss1') return { getParents: () => ({ hasNext: () => true, next: () => root }) };
         const f = files[id];
         if (!f) throw new Error('no file');
-        return { getBlob: () => f.blob, setTrashed: (t) => { f.trashed = t; } };
+        return { getBlob: () => f.blob, getName: () => f.blob.name, setTrashed: (t) => { f.trashed = t; } };
       },
       getFolderById: (id) => { if (!folders[id]) throw new Error('no folder'); return folders[id]; },
       getRootFolder: () => root,
+      getFoldersByName: () => ({ hasNext: () => false }),
     },
     Logger: { log() {} },
     console: { log() {}, error: console.error },
@@ -161,5 +214,5 @@ export function loadCodeGs(opts = {}) {
   const here = decodeURIComponent(String(import.meta.url).replace(/^file:\/\//, ''));
   vm.runInContext(fs.readFileSync(here.replace(/[^/]*$/, 'Code.gs'), 'utf8'), ctx);
   const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).getContent());
-  return { ctx, ss, sheets, props, files, post, calls };
+  return { ctx, ss, sheets, props, files, post, calls, fetch, books, zips, root, triggers };
 }

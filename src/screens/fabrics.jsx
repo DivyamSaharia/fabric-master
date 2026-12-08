@@ -3,12 +3,13 @@ import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, rev
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
-  addPhoto, backendMode, deleteFabric, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
+  addPhoto, backendMode, canChat, deleteFabric, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
 } from '../store.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
+import { local } from '../storage.js';
 import { loadListState, saveListState, savedScroll, saveScroll } from '../listState.js';
-import { Badge, Button, Chip, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, PhotoImg, Row, SearchBox, SearchPicker, Section, Segmented, Sheet, Swatch, TextButton, Toggle, classBadge, openSection, useWide, BrandHero, History } from '../ui.jsx';
+import { Badge, Button, ChatButton, Chip, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, PhotoImg, Row, SearchBox, SearchPicker, Section, Segmented, Sheet, Swatch, TextButton, Toggle, classBadge, openSection, useWide, BrandHero, History } from '../ui.jsx';
 import { GuideHint, HelpButton } from './guide.jsx';
 import { FABRIC_SECTIONS } from '../search.js';
 import { TempPriceSection, TempRateRow, TempRpmSection, TempTpmRow } from './tempRates.jsx';
@@ -302,6 +303,7 @@ export function FabricList({ query }) {
         left={wide ? <HelpButton screen="fabrics" /> : <><IconButton label="Settings" onClick={() => go('/settings')}><Icon.gear /></IconButton><HelpButton screen="fabrics" /></>}
         right={
           <>
+            <ChatButton />
             <IconButton label="Export list to Excel" onClick={exportList} disabled={busy || !rows.length}><Icon.share /></IconButton>
             <IconButton label="Add fabric" onClick={() => go('/fabric/new')}><Icon.plus size={26} /></IconButton>
           </>
@@ -951,7 +953,7 @@ export function FabricDetail({ id }) {
       {/* the risky action sits apart, at the very end, smaller (B11) */}
       <div class="danger-zone">
         <Button kind="danger" onClick={async () => {
-          const ok = await askConfirm({ title: `Delete ${fabric.name}?`, text: 'This removes it from the Sheet for everyone, with its yarn lines, unit links, beam lengths and photos.', yes: `Delete ${fabric.name}`, danger: true });
+          const ok = await askConfirm({ title: `Delete ${fabric.name}?`, text: canChat() ? 'It goes for everyone, with its yarn lines, unit links, beam lengths, sale rates and photos. The owner can restore it from Settings → Chatbot → Recently deleted for 30 days.' : 'This removes it from the Sheet for everyone, with its yarn lines, unit links, beam lengths and photos.', yes: `Delete ${fabric.name}`, danger: true });
           if (!ok) return;
           try {
             await deleteFabric(id);
@@ -1350,9 +1352,11 @@ function FabricEditForm({ id }) {
   const st = useStore();
   const idx = getIndex();
   const existing = id ? idx.fabricsById[id] : null;
-  const [f, setF] = useState(() => ({ ...blankFabric(), ...baseFabric(existing || {}) }));
-  const [lines, setLines] = useState(() => (existing ? (idx.linesByFabric[id] || []).map((l) => ({ ...l })) : [{ side: 'warp', yarn_id: '', ends: '' }, { side: 'weft', yarn_id: '', parts: 1, pattern: '' }]));
-  const [unitIds, setUnitIds] = useState(() => (existing ? unitsOf(id, idx).map((u) => u.id) : []));
+  // "Open in the full editor" from the Chatbot (1.37.0, V6): the card's values, read once
+  const prefill = useMemo(() => { if (existing) return null; const p = local.get('fm.chat.prefill.v1', null); if (p) local.remove('fm.chat.prefill.v1'); return p && p.fabric ? p : null; }, []);
+  const [f, setF] = useState(() => ({ ...blankFabric(), ...baseFabric(existing || {}), ...(prefill ? prefill.fabric : {}) }));
+  const [lines, setLines] = useState(() => (existing ? (idx.linesByFabric[id] || []).map((l) => ({ ...l })) : prefill && prefill.lines && prefill.lines.length ? prefill.lines : [{ side: 'warp', yarn_id: '', ends: '' }, { side: 'weft', yarn_id: '', parts: 1, pattern: '' }]));
+  const [unitIds, setUnitIds] = useState(() => (existing ? unitsOf(id, idx).map((u) => u.id) : prefill && prefill.units ? prefill.units : []));
   // Beam length typed per slot (unit + make + width), keyed by the slot's first loom group.
   const [beams, setBeams] = useState(() => {
     const m = {};
@@ -1459,7 +1463,7 @@ function FabricEditForm({ id }) {
       </Section>
 
       <Section header="Construction" footer="Shortage % covers crimp and wastage.">
-        <NumField label="Reed" value={f.reed} onInput={up('reed')} placeholder="optional" />
+        <Field label="Reed" value={f.reed} onInput={up('reed')} placeholder="optional, e.g. 80/3" />
         <NumField label="Pick (PPI)" required value={f.ppi} onInput={up('ppi')} />
         <NumField label="Reed space" required value={f.reed_space_in} onInput={up('reed_space_in')} suffix="in" />
         <NumField label="Greige width" value={f.greige_width_in} onInput={up('greige_width_in')} suffix="in" placeholder="optional" />

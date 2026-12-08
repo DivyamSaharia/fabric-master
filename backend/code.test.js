@@ -81,7 +81,7 @@ describe('Code.gs', () => {
     it('adds the two columns at the end of YarnRates and sends backend and reviewDays in meta', () => {
       const b = gas.post({ action: 'bootstrap', key });
       expect(gas.ss.getSheetByName('YarnRates').getRange(1, 1, 1, 8).getValues()[0].slice(6)).toEqual(['reviewed_on', 'reviewed_by']);
-      expect(b.meta.backend).toBe(16);
+      expect(b.meta.backend).toBe(17);
       expect(b.meta.reviewDays).toBe(30);
     });
 
@@ -160,7 +160,7 @@ describe('Code.gs', () => {
 
     it('setReviewDays: owner only, 7 to 365 whole days, moves the data version and is logged (test 16)', () => {
       const ishaan = gas.post({ action: 'addPerson', key, name: 'Ishaan' }).person.key;
-      expect(gas.post({ action: 'setReviewDays', key: ishaan, days: 45 }).error).toBe('Only the owner can change this.');
+      expect(gas.post({ action: 'setReviewDays', key: ishaan, days: 45 }).error).toBe('Only the owner can do this.');
       expect(gas.post({ action: 'setReviewDays', key, days: 3 }).ok).toBe(false);
       expect(gas.post({ action: 'setReviewDays', key, days: 45.5 }).ok).toBe(false);
       const v0 = gas.post({ action: 'version', key }).version;

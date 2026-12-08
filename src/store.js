@@ -8,6 +8,7 @@ import { emptyTables, newId, today } from './schema.js';
 import { saleDeletePlan, saleSaveOps } from './saleRates.js';
 import { compressImage } from './photos.js';
 import { fabricsToReview, reviewList } from './rateReview.js';
+import { fabricKeyText } from './chat/keys.js';
 
 const SETTINGS_KEY = 'fm.settings.v1';
 // when this device last confirmed its copy is up to date (a light check, no full load)
@@ -590,13 +591,14 @@ export function resetDemo() {
   return refresh();
 }
 
-export async function commit(ops) {
+// extra (1.37.0): { via: 'chat', expect: [{ table, id, updated_at }] } for a save from the Chatbot (S9, S10).
+export async function commit(ops, extra) {
   if (!ops.length) return;
   mutationSeq += 1;
   try {
     let applied;
     try {
-      applied = await backend.batch(ops);
+      applied = extra ? await backend.batch(ops, extra) : await backend.batch(ops);
     } catch (e) {
       // Beam lengths need backend v8; an older script in the Sheet doesn't know the FabricBeams tab.
       if (/Unknown table FabricBeams/.test(e.message || '')) throw new Error('The script in your Google Sheet is an older version. Update it to save beam lengths.');
@@ -628,10 +630,10 @@ export const people = {
 // ---------- domain actions ----------
 
 // beams: optional [{ loom_group_id, beam_length_m }]. Left out = keep as is (except for units the fabric no longer has).
-export async function saveFabric(fabric, lines, unitIds, beams) {
+// The rows (fabricOps) and the sending (commit) are split (1.37.0, S2), so the chat builds its rows with the same code.
+export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex()) {
   fabric = baseFabric(fabric);
-  const idx = getIndex();
-  const isNew = !fabric.id;
+  const isNew = !fabric.id || !idx.fabricsById[fabric.id];
   const f = { ...fabric, id: fabric.id || newId('f'), created_at: fabric.created_at || new Date().toISOString() };
   const oldLines = idx.linesByFabric[f.id] || [];
   const keep = lines.map((l, i) => ({ ...l, id: l.id || newId('l'), fabric_id: f.id, sort: i + 1 }));
@@ -664,9 +666,14 @@ export async function saveFabric(fabric, lines, unitIds, beams) {
     if (rows.length) ops.push({ op: 'upsert', table: 'FabricBeams', rows });
     if (dropB.length) ops.push({ op: 'delete', table: 'FabricBeams', ids: dropB });
   }
+  return { ops, id: f.id, isNew };
+}
+
+export async function saveFabric(fabric, lines, unitIds, beams) {
+  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams);
   await commit(ops);
   toast(isNew ? 'Fabric added' : 'Fabric saved');
-  return f.id;
+  return id;
 }
 
 export async function setAssignments(fabricId, unitIds) {
@@ -676,6 +683,17 @@ export async function setAssignments(fabricId, unitIds) {
   await saveFabric(fabric, lines, unitIds);
 }
 
+// A name whose key is free (1.37.0, B1): "X (copy)", then "X (copy 2)", "X (copy 3)" … so Duplicate twice never collides.
+export function copyName(base, rs, finish, fabrics) {
+  const taken = new Set(fabrics.map((f) => fabricKeyText(f.base_name ?? f.name, f.reed_space_in, f.finish)));
+  const clean = String(base || '').replace(/(?: \(copy(?: \d+)?\))+$/, '');
+  for (let n = 1; n < 100; n++) {
+    const name = n === 1 ? `${clean} (copy)` : `${clean} (copy ${n})`;
+    if (!taken.has(fabricKeyText(name, rs, finish))) return name;
+  }
+  return `${clean} (copy ${Date.now()})`;
+}
+
 export async function duplicateFabric(fabricId) {
   const idx = getIndex();
   const src = idx.fabricsById[fabricId];
@@ -683,14 +701,14 @@ export async function duplicateFabric(fabricId) {
   const units = (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id);
   const beams = (idx.beamsByFabric[fabricId] || []).map((b) => ({ loom_group_id: b.loom_group_id, beam_length_m: b.beam_length_m }));
   const { id, created_at, updated_at, updated_by, created_by, ...rest } = src;
-  return saveFabric({ ...rest, base_name: undefined, name: `${src.base_name ?? src.name} (copy)` }, lines, units, beams);
+  return saveFabric({ ...rest, base_name: undefined, name: copyName(src.base_name ?? src.name, src.reed_space_in, src.finish, Object.values(idx.fabricsById)) }, lines, units, beams);
 }
 
-// Name for a copy at a new RS: the stored name without its RS, or "(copy)" if that name + RS is taken.
+// Name for a copy at a new RS: the stored name without its RS, or "(copy)" if that name + RS is taken (same key as the backend).
 function rsCopyName(fabric, oldRs, newRs, fabrics) {
   const base = stripRs(fabric.base_name ?? fabric.name, oldRs);
-  const shown = fabricLabel({ name: base, reed_space_in: newRs, finish: fabric.finish }).toLowerCase();
-  return fabrics.some((f) => String(f.name || '').trim().toLowerCase() === shown) ? `${base} (copy)` : base;
+  const taken = fabrics.some((f) => fabricKeyText(f.base_name ?? f.name, f.reed_space_in, f.finish) === fabricKeyText(base, newRs, fabric.finish));
+  return taken ? copyName(base, newRs, fabric.finish, fabrics) : base;
 }
 
 // What "Duplicate for new RS" will create: warp ends and greige width scale with RS;
@@ -731,8 +749,16 @@ export async function duplicateForRs(fabricId, newRs, price) {
   );
 }
 
+// Delete from the fabric page. With backend v17 (or demo) it goes through chatDelete, so every row is copied to the
+// hidden Deleted tab first and the owner can restore it for 30 days (X13); an older script takes the old path.
 export async function deleteFabric(fabricId) {
   const idx = getIndex();
+  if (canChat()) {
+    const f = idx.fabricsById[fabricId];
+    await chatDeleteItem({ kind: 'fabric', id: fabricId, from: 'page', updatedAt: f ? f.updated_at || '' : undefined, deleteId: newId('d') });
+    toast('Fabric deleted');
+    return;
+  }
   const ops = [
     { op: 'delete', table: 'FabricYarns', ids: (idx.linesByFabric[fabricId] || []).map((l) => l.id) },
     { op: 'delete', table: 'Assignments', ids: (idx.assignmentsByFabric[fabricId] || []).map((a) => a.id) },
@@ -758,15 +784,21 @@ export function newRateRow(yarnId, rate, rateDate, idx = getIndex(), now = today
   return { row, existing };
 }
 
-export async function saveYarn(yarn, rate, rateDate) {
+// The yarn's rows: the yarn and, for a base yarn with a rate, its dated rate row (1.37.0: split from saveYarn, S2).
+export function yarnOps(yarn, rate, rateDate, idx = getIndex()) {
   const y = { ...yarn, id: yarn.id || newId('y') };
   const ops = [{ op: 'upsert', table: 'Yarns', rows: [y] }];
   if (yarn.kind !== 'tpm' && rate !== null && rate !== undefined && rate !== '') {
-    ops.push({ op: 'upsert', table: 'YarnRates', rows: [newRateRow(y.id, rate, rateDate).row] });
+    ops.push({ op: 'upsert', table: 'YarnRates', rows: [newRateRow(y.id, rate, rateDate, idx).row] });
   }
+  return { ops, id: y.id };
+}
+
+export async function saveYarn(yarn, rate, rateDate) {
+  const { ops, id } = yarnOps(yarn, rate, rateDate);
   await commit(ops);
   toast(yarn.id ? 'Yarn saved' : 'Yarn added');
-  return y.id;
+  return id;
 }
 
 // ---------- yarn rate review (1.36.0) ----------
@@ -886,6 +918,12 @@ export async function deleteRates(ids) {
 
 export async function deleteYarn(yarnId) {
   const idx = getIndex();
+  if (canChat()) {
+    const y = idx.yarnsById[yarnId];
+    await chatDeleteItem({ kind: 'yarn', id: yarnId, from: 'page', updatedAt: y ? y.updated_at || '' : undefined, deleteId: newId('d') });
+    toast('Yarn deleted');
+    return;
+  }
   await commit([
     { op: 'delete', table: 'YarnRates', ids: (idx.ratesByYarn[yarnId] || []).map((r) => r.id) },
     { op: 'delete', table: 'TfoSpeeds', ids: (idx.tables.TfoSpeeds || []).filter((s) => s.yarn_id === yarnId).map((s) => s.id) },
@@ -1081,3 +1119,102 @@ export const savedFilters = {
     local.set(FILTERS_KEY, savedFilters.list().filter((f) => f.name !== name));
   },
 };
+
+// ---------- the Chatbot (1.37.0) ----------
+// The chat needs backend v17 (meta.backend; an older script hides the button, B6). Demo mode has its own canned answers.
+export const canChat = () => backend.mode === 'demo' || (num(state.meta && state.meta.backend) ?? 0) >= 17;
+export const aiMeta = () => (state.meta && state.meta.ai) || { on: false, pictures: false, deletes: false, left: 0, cap: 0, reason: 'nometa' };
+export const isOwner = () => backend.mode === 'demo' || !!(state.meta && state.meta.me && state.meta.me.role === 'owner');
+export const OLD_SCRIPT_CHAT = 'Update the script in your Google Sheet to use the Chatbot.';
+
+// The AI call (A11): app → backend `ai` → Claude API. Returns { proposal, model, left } or throws with e.code.
+export async function askAi(payload) {
+  if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  const data = await backend.ai(payload);
+  if (data && data.left !== undefined && state.meta && state.meta.ai) set({ meta: { ...state.meta, ai: { ...state.meta.ai, left: data.left } } });
+  return data;
+}
+
+// A save from the chat: the chat's tables only, with the last-edited times it saw (S9, S10).
+export async function chatCommit(ops, expect = []) {
+  if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  await commit(ops, { via: 'chat', expect });
+}
+
+// chatDelete (X7): the backend collects and removes the rows itself; the device copy drops the same rows.
+export async function chatDeleteItem({ kind, id, name, updatedAt, deleteId, from }) {
+  if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  mutationSeq += 1;
+  try {
+    const r = await backend.chatDelete({ deleteId, kind, id, name, updatedAt, from: from || 'chat' });
+    const idx = getIndex();
+    const ops = kind === 'fabric'
+      ? [
+        { op: 'delete', table: 'FabricYarns', ids: (idx.linesByFabric[id] || []).map((l) => l.id) },
+        { op: 'delete', table: 'Assignments', ids: (idx.assignmentsByFabric[id] || []).map((a) => a.id) },
+        { op: 'delete', table: 'FabricBeams', ids: (idx.beamsByFabric[id] || []).map((b) => b.id) },
+        { op: 'delete', table: 'SaleRates', ids: (idx.saleRatesByFabric[id] || []).map((x) => x.id) },
+        { op: 'delete', table: 'Photos', ids: (idx.photosByFabric[id] || []).map((p) => p.id) },
+        { op: 'delete', table: 'Fabrics', ids: [id] },
+      ]
+      : [
+        { op: 'delete', table: 'YarnRates', ids: (idx.ratesByYarn[id] || []).map((x) => x.id) },
+        { op: 'delete', table: 'TfoSpeeds', ids: (idx.tables.TfoSpeeds || []).filter((x) => x.yarn_id === id).map((x) => x.id) },
+        { op: 'delete', table: 'Yarns', ids: [id] },
+      ];
+    const tables = applyOps(state.tables, ops.filter((o) => o.ids.length));
+    set({ tables });
+    if (backend.mode === 'sheet') { known = null; await keepCopy(tables, state.meta, null); } // the next check loads in full: other devices' rows may have landed meanwhile
+    return r;
+  } finally {
+    mutationSeq += 1;
+  }
+}
+
+// chatRestore (X9): the rows come back from the Sheet, so the device loads in full afterwards.
+export async function chatRestoreItem(deleteId) {
+  if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  const r = await backend.chatRestore({ deleteId });
+  await refresh();
+  return r;
+}
+
+export const listDeleted = () => (canChat() ? backend.chatDeleted() : Promise.resolve([]));
+
+// Learned names (section 14): read when the chat opens; written after a save (S8). Shared by everyone with a key.
+const CHAT_NAMES_CACHE = 'fm.chatNames.cache.v1';
+let chatNamesList = null;
+export async function loadChatNames() {
+  try {
+    chatNamesList = canChat() ? await backend.chatNames() : [];
+    local.set(CHAT_NAMES_CACHE, chatNamesList);
+  } catch {
+    chatNamesList = chatNamesList || local.get(CHAT_NAMES_CACHE, []) || [];
+  }
+  return chatNamesList;
+}
+export const chatNamesNow = () => chatNamesList || local.get(CHAT_NAMES_CACHE, []) || [];
+export async function saveChatNames(rows) {
+  if (!rows || !rows.length) return chatNamesNow();
+  try {
+    chatNamesList = await backend.saveChatNames(rows);
+    local.set(CHAT_NAMES_CACHE, chatNamesList);
+  } catch {
+    /* losing a learned name costs a repeated question, nothing else (S8) */
+  }
+  return chatNamesNow();
+}
+
+// Owner only (Settings → Chatbot): the switches and limits, stored with the Sheet.
+export async function setAiSettings(p) {
+  if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  const r = await backend.setAi(p);
+  if (r && r.settings && state.meta) {
+    const s = r.settings;
+    const me_ = state.meta.me || {};
+    const on = s.on && s.hasKey !== false && !(s.offFor || []).includes(me_.id || 'owner');
+    set({ meta: { ...state.meta, ai: { ...(state.meta.ai || {}), on, pictures: s.pictures, deletes: s.deletes, cap: s.dailyCap, left: Math.min(state.meta.ai ? state.meta.ai.left : s.dailyCap, s.dailyCap), reason: !on ? (s.on ? 'person' : 'off') : '' } } });
+  }
+  return r;
+}
+export const aiStatus = () => backend.aiStatus();

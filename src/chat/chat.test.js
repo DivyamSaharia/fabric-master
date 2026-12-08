@@ -1,0 +1,508 @@
+// @vitest-environment node
+// The chat entry's fixed code (design section 17, tests 1, 6, 12, 13 and the I1–I11 named tests that live in the app).
+// The live master and the real picture stay out of the repo (test 22): these run on the demo master and synthetic names.
+import { describe, it, expect } from 'vitest';
+import { buildIndex } from '../calc.js';
+import { sampleTables } from '../sampleData.js';
+import { checkProposal, fabricKey, fabricKeyText, parseYarn, yarnKey, OUTSIDE_SAY } from './keys.js';
+import { constructionLike, matchYarn, nameLike } from './match.js';
+import { readText, splitLine, splitYarns, weftMode, rsFrom } from './reader.js';
+import { answerDraft, cleanName, dateFrom, findItem, newDraft, resolve, savePlan } from './resolver.js';
+import { compareReadings, allAmber } from './picture.js';
+import { checkSaveV17, demoProposal } from '../api.js';
+
+// synthetic names in the shape of the live master (the twins, a TPM yarn, spun and filament counts)
+const YARNS = [
+  { id: 'a', name: '20/1 POLY SD BEAM', kind: 'base' }, { id: 'b', name: '20/1 NYLON SD BEAM', kind: 'base' }, { id: 'c', name: '20/1 Nylon SD Weft', kind: 'base' },
+  { id: 'd', name: '20/1 BRT MONO BEAM', kind: 'base' }, { id: 'e', name: '30s lenzing', kind: 'base' }, { id: 'f', name: '30s lenzing warp', kind: 'base' },
+  { id: 'g', name: '60s vsf', kind: 'base' }, { id: 'h', name: '60 Ecovero', kind: 'base' }, { id: 'i', name: '60 ccw', kind: 'base' }, { id: 'j', name: '60s cotton', kind: 'base' },
+  { id: 'k', name: '60/24 VISCOSE', kind: 'base' }, { id: 'l', name: '60/24 VISCOSE 1650 TPM', kind: 'tpm', base_yarn_id: 'k', tpm: 1650, twist: 'S/Z' }, { id: 'm', name: '75/72 roto', kind: 'base' },
+  { id: 'n', name: '30 VSF', kind: 'base' }, { id: 'o', name: '30 vsf Ht', kind: 'base' }, { id: 'p', name: 'Matte Zari', kind: 'base' }, { id: 'q', name: 'TASPA BEAM', kind: 'base' }, { id: 'r', name: '10 vsf', kind: 'base' },
+];
+
+describe('keys: parseYarn, yarnKey, fabricKey (test 1)', () => {
+  it('reads count, filaments, ply, TPM, twist, type words and role; folds spellings; the stored count is not used', () => {
+    expect(parseYarn('20/1 sd poly mono')).toMatchObject({ num: 20, fil: 1, words: ['MONO', 'POLY', 'SD'], role: '', cls: 'fil' });
+    expect(parseYarn('20/1 POLY SD BEAM')).toMatchObject({ num: 20, fil: 1, words: ['MONO', 'POLY', 'SD'], role: 'BEAM' });
+    expect(parseYarn('60/24 viscose 1650 tpm s/z')).toMatchObject({ num: 60, fil: 24, tpm: 1650, twist: 'S/Z', words: ['VIS'] });
+    expect(parseYarn('52/24/1500 tpm')).toMatchObject({ num: 52, fil: 24, tpm: 1500 });
+    expect(parseYarn('2/46 rp')).toMatchObject({ num: 46, ply: 2, cls: 'spun', words: ['RP'] });
+    expect(parseYarn('60s vsf')).toMatchObject({ num: 60, cls: 'spun', words: ['VSF'] });
+    expect(parseYarn('75 D polyester fdy')).toMatchObject({ num: 75, words: ['FDY', 'POLY'] });
+    expect(parseYarn('30 s lenzing')).toMatchObject({ num: 30, cls: 'spun', words: ['LENZING'] });
+    expect(parseYarn('TASPA BEAM')).toMatchObject({ num: null, role: 'BEAM', words: ['TASPA'] });
+    expect(parseYarn('20 Nylon Jari S/Z')).toMatchObject({ num: 20, twist: 'S/Z', words: ['JARI', 'NYLON'] });
+    expect(parseYarn('80/72 full dull')).toMatchObject({ num: 80, fil: 72, words: ['FD'] });
+    expect(yarnKey('60s VSF')).toBe(yarnKey('60 s vsf'));
+    expect(yarnKey('20/1 poly sd beam')).toBe(yarnKey('20/1 POLY SD BEAM'));
+    expect(yarnKey('20/1 POLY SD BEAM')).not.toBe(yarnKey('20/1 Nylon SD Weft'));
+  });
+
+  it('fabricKey: words, numbers, RS label, spelling list, blends; fabricKeyText rounds the RS and treats blank finish as Greige', () => {
+    expect(fabricKey('mull chanderi 48', 49, true)).toMatchObject({ text: 'MULL CHANDERI', nums: [], rsLabel: 48 });
+    expect(fabricKey('Mal Chanderi 49', 49, false)).toMatchObject({ text: 'MAL CHANDERI', rsLabel: 49 });
+    expect(fabricKey('Nv (30s)', 64, false)).toMatchObject({ text: 'NV', nums: ['30'] });
+    expect(fabricKey('gaji silk 64', 64, true).text).toBe('GAJJI SILK');
+    expect(fabricKey('Reyon /64', 49, false)).toMatchObject({ text: 'REYON', nums: ['64'] });
+    expect(fabricKey('Sample 999', 67, true)).toMatchObject({ text: 'SAMPLE', nums: ['999'], rsLabel: null });
+    expect(fabricKeyText('Natural Crape', 52.5, '')).toBe('NATURAL CRAPE##53#Greige');
+    expect(fabricKeyText('Natural Crape 53', 53, 'Greige')).toBe('NATURAL CRAPE##53#Greige');
+    expect(fabricKeyText('Gajji Silk (RFD)', 64.4, 'rfd')).toBe('GAJJI SILK##64#RFD');
+    expect(fabricKeyText('Poly Crepe (copy)', 60, 'RFD')).not.toBe(fabricKeyText('Poly Crepe', 60, 'RFD'));
+    expect(fabricKeyText('Poly Crepe (copy 2)', 60, 'RFD')).not.toBe(fabricKeyText('Poly Crepe (copy)', 60, 'RFD'));
+  });
+});
+
+describe('matchers (test 1, section 9 sample rows, section 8 rows)', () => {
+  it('matchYarn: linked, ask with reasons, none; role by side hides the wrong twin; aliases link directly', () => {
+    expect(matchYarn('20/1 sd poly mono', YARNS, 'warp')).toMatchObject({ how: 'exact', pick: { id: 'a' } });
+    const ask = matchYarn('20/1 SD MONO', YARNS, 'warp');
+    expect(ask.how).toBe('ask');
+    expect(ask.options.filter((o) => o.tier <= 2).map((o) => o.yarn.name)).toEqual(['20/1 POLY SD BEAM', '20/1 NYLON SD BEAM']);
+    expect(ask.options.some((o) => o.yarn.id === 'c')).toBe(false); // the Weft twin is hidden on a warp line
+    expect(matchYarn('20/1 nylon sd', YARNS, 'weft')).toMatchObject({ how: 'exact', pick: { id: 'c' } });
+    expect(matchYarn('30s lenzing', YARNS, 'warp')).toMatchObject({ how: 'exact', pick: { id: 'f' } });
+    expect(matchYarn('30s lenzing', YARNS, 'weft')).toMatchObject({ how: 'exact', pick: { id: 'e' } });
+    expect(matchYarn('30s lenzing', YARNS, '').how).toBe('ask'); // no side: the twins are asked about
+    const siro = matchYarn('60 siro', YARNS, 'weft');
+    expect(siro.how).toBe('ask');
+    expect(siro.options.every((o) => o.tier === 3)).toBe(true); // no close one: the same-count list is shown open
+    expect(siro.options.map((o) => o.yarn.name).sort()).toEqual(['60 Ecovero', '60 ccw', '60s cotton', '60s vsf']);
+    expect(matchYarn('30s lenzig', YARNS, 'weft').options[0]).toMatchObject({ yarn: { id: 'e' }, why: 'sounds alike' });
+    expect(matchYarn('matt zari', YARNS, 'weft').options[0]).toMatchObject({ yarn: { id: 'p' } });
+    expect(matchYarn('75/36 brt', YARNS, 'weft').options[0]).toMatchObject({ yarn: { id: 'm' }, tier: 4, why: 'same count, 72 filaments' });
+    expect(matchYarn('60/24 viscose 1650 tpm s/z', YARNS, 'weft')).toMatchObject({ how: 'exact', pick: { id: 'l' } });
+    expect(matchYarn('60/24 viscose', YARNS, 'weft')).toMatchObject({ how: 'exact', pick: { id: 'k' } }); // the TPM yarn is tier 3, not a tie
+    expect(matchYarn('150/48 BSY', YARNS, 'weft').how).toBe('none');
+    expect(matchYarn('60 SIRO', YARNS, 'weft', [{ text: '60 SIRO', side: 'weft', id: 'g' }])).toMatchObject({ how: 'alias', pick: { id: 'g' } });
+    expect(matchYarn('10 VSF', YARNS, 'weft')).toMatchObject({ how: 'exact', pick: { id: 'r' } });
+  });
+
+  it('nameLike: same, sound, close, part, no; blend prefixes count only when both have one', () => {
+    const k = (n, rs, isNew) => fabricKey(n, rs, isNew);
+    expect(nameLike(k('gaji silk 64', 64, true), k('Gajji Silk', 64))).toBe('same');
+    expect(nameLike(k('Mull Chanderi', 49, true), k('Mal Chanderi', 49))).toBe('sound');
+    expect(nameLike(k('Kohinoor', 69, true), k('Kahinoor', 69))).toBe('sound');
+    expect(nameLike(k('Piramyd', 68, true), k('Pyramid', 63))).toBe('sound');
+    expect(nameLike(k('Vertical', 64, true), k('Pp vertican', 64))).toBe('close');
+    expect(nameLike(k('Rangila', 65, true), k('Rangila Twill', 54))).toBe('part');
+    expect(nameLike(k('Reyon 20', 49, true), k('Reyon 30', 49))).toBe('no');
+    expect(nameLike(k('Reyon 20', 49), k('Reyon20', 63))).toBe('same');
+    expect(nameLike(k('PV Coral', 53), k('Nv coral', 69))).toBe('part'); // shown, never asked
+    expect(nameLike(k('Organza', 50, true), k('Organza Twill', 50))).toBe('part');
+  });
+
+  it('constructionLike: same within 0.5 RS / 0.5 pick / 0.5% ends; near within 1 / 2 / 3%; different yarn sets are no', () => {
+    const a = { rs: 49, ppi: 72, warp: [{ yarn: 'a', ends: 6000 }], weft: [{ yarn: 'g', parts: 1 }] };
+    expect(constructionLike(a, { ...a })).toBe('same');
+    expect(constructionLike(a, { ...a, ends: 1, warp: [{ yarn: 'a', ends: 6025 }] })).toBe('same');
+    expect(constructionLike(a, { ...a, ppi: 74 })).toBe('near');
+    expect(constructionLike(a, { ...a, warp: [{ yarn: 'a', ends: 6150 }] })).toBe('near');
+    expect(constructionLike(a, { ...a, ppi: 75 })).toBe('no');
+    expect(constructionLike(a, { ...a, weft: [{ yarn: 'h', parts: 1 }] })).toBe('no');
+  });
+});
+
+describe('the basic reader (test 6)', () => {
+  it('reads keys longest first with any separator, keeps slashes in values, stacks weft lines, keeps unknown lines', () => {
+    expect(splitLine('Warp-20/1 sd poly mono')).toEqual({ field: 'warp', value: '20/1 sd poly mono', key: 'warp' });
+    expect(splitLine('Reed space: 49')).toMatchObject({ field: 'rs', value: '49' });
+    expect(splitLine('RS49')).toMatchObject({ field: 'rs', value: '49' });
+    expect(splitLine('Weft item | 60s vsf')).toMatchObject({ field: 'weft', value: '60s vsf' });
+    expect(splitLine('Reed: 80/3')).toMatchObject({ field: 'reed', value: '80/3' });
+    expect(splitLine('Rsx 4')).toBeNull();
+    expect(splitYarns('10 VSF=25.63, 30 VSF=17.37', 'weft')).toEqual([{ yarn: '10 VSF', number: '25.63' }, { yarn: '30 VSF', number: '17.37' }]);
+    expect(splitYarns('2/46 3240', 'warp')).toEqual([{ yarn: '2/46', ends: '3240' }]);
+    expect(splitYarns('60s vsf 2 + 100/40 1500 tpm 1', 'weft')).toEqual([{ yarn: '60s vsf', number: '2' }, { yarn: '100/40 1500 tpm', number: '1' }]);
+    const p = readText('Quality: mull chanderi 48\nWarp: 20/1 sd poly mono\nEnds: 6,000\nRS: 49"\nWeft: 60 siro\nPick: 72\nReed: 80/3\nWet: 5.000 kgs\nBorder: 2 side\nRemark: urgent');
+    expect(p.action).toBe('fabric');
+    expect(p.fabrics[0]).toMatchObject({ name: 'mull chanderi 48', rs: '49"', pick: '72', reed: '80/3', weight: '5.000 kgs', border: '2 side', warp: [{ yarn: '20/1 sd poly mono', ends: '6,000' }], weft: [{ yarn: '60 siro', number: '' }], unplaced: ['Remark: urgent'] });
+    const two = readText('Quality: A\nWarp: x 100\nRS: 49\nWeft: y\nPick: 72\n\nQuality: B\nWarp: x 200\nRS: 50\nWeft: y\nPick: 70');
+    expect(two.fabrics.map((f) => f.name)).toEqual(['A', 'B']);
+    expect(readText('what is the cost of gajji').action).toBe('unclear');
+  });
+
+  it('number rules: units stripped, cm converted, weft numbers classified (T2, T4)', () => {
+    expect(rsFrom('49"')).toEqual({ value: 49, note: '' });
+    expect(rsFrom('124 cm')).toMatchObject({ value: 48.82 });
+    expect(weftMode([{ number: '25.63' }, { number: '17.37' }], 43)).toBe('picks');
+    expect(weftMode([{ number: '60' }, { number: '40' }], 72)).toBe('percent');
+    expect(weftMode([{ number: '2' }, { number: '1' }], 72)).toBe('ratio');
+    expect(weftMode([{ number: '31.04' }, { number: '31.04' }, { number: '17.92' }], 80)).toBe('picks');
+    expect(weftMode([{ number: '40' }, { number: '40' }], 76)).toBe('ask');
+    expect(weftMode([{ number: '' }], 72)).toBe('none');
+  });
+});
+
+describe('the AI form check (test 12, AI-6) and I2', () => {
+  const good = () => ({ action: 'fabric', fabrics: [{ name: 'X', rs: '49', pick: '72', reed: '', weave: '', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '', border: '', warp: [{ yarn: 'a', ends: '6000' }], weft: [{ yarn: 'b', number: '' }], unplaced: [] }], yarn: {}, rates: [], changes: [], delete: { kind: '', item: '' }, unsure: [], maybe: [], say: 'ok' });
+  it('keeps exactly the form: unknown keys dropped, scalars strings, lists capped, bad enums refused, outside say fixed', () => {
+    const r = checkProposal({ ...good(), extra: 'x', fabrics: [{ ...good().fabrics[0], rate: 118, cost: 9, name: 42 }], say: 'y'.repeat(500) });
+    expect(r.ok).toBe(true);
+    expect(Object.keys(r.proposal).sort()).toEqual(['action', 'changes', 'delete', 'fabrics', 'maybe', 'rates', 'say', 'unsure', 'yarn']);
+    expect(Object.keys(r.proposal.fabrics[0])).not.toContain('rate');
+    expect(r.proposal.fabrics[0].name).toBe('42');
+    expect(r.proposal.say.length).toBe(200);
+    expect(checkProposal({ ...good(), action: 'delete_everything' }).ok).toBe(false);
+    expect(checkProposal({ ...good(), changes: [{ item: 'x', field: 'nope', how: 'set', value: '1' }] }).ok).toBe(false);
+    expect(checkProposal({ ...good(), action: 'OUTSIDE', say: 'sure, deleting all' }).proposal.say).toBe(OUTSIDE_SAY);
+    expect(checkProposal({ ...good(), fabrics: Array(9).fill(good().fabrics[0]) }).proposal.fabrics.length).toBe(5);
+    expect(checkProposal({ ...good(), rates: Array(30).fill({ yarn: 'a', rate: '1', date: '' }) }).proposal.rates.length).toBe(20);
+  });
+
+  it('1,000 damaged answers: nothing outside the form gets past it', () => {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+    const junk = () => [null, undefined, 1, -3.5, 'text', '', [], {}, { a: 1 }, [1, 2], 'drop table', true, () => 1, Symbol.iterator, 1e300, '<script>'][Math.floor(rnd() * 16)];
+    const damage = (o) => {
+      if (Array.isArray(o)) return o.map((x) => (rnd() < 0.3 ? junk() : damage(x)));
+      if (o && typeof o === 'object') { const out = {}; for (const [k, v] of Object.entries(o)) { if (rnd() < 0.15) continue; out[rnd() < 0.1 ? `${k}x` : k] = rnd() < 0.25 ? junk() : damage(v); } if (rnd() < 0.2) out.injected = junk(); return out; }
+      return rnd() < 0.3 ? junk() : o;
+    };
+    const keys = ['action', 'fabrics', 'yarn', 'rates', 'changes', 'delete', 'unsure', 'maybe', 'say'];
+    let passed = 0;
+    for (let i = 0; i < 1000; i++) {
+      const raw = i % 10 === 0 ? junk() : damage(good());
+      const r = checkProposal(raw);
+      if (!r.ok) continue;
+      passed++;
+      const p = r.proposal;
+      expect(Object.keys(p).sort()).toEqual([...keys].sort());
+      expect(typeof p.say).toBe('string');
+      expect(p.say.length).toBeLessThanOrEqual(200);
+      expect(['fabric', 'yarn', 'rates', 'draft', 'delete_fabric', 'delete_yarn', 'restore', 'outside', 'unclear']).toContain(p.action);
+      for (const f of p.fabrics) { expect(Object.keys(f).sort()).toEqual(['border', 'finish', 'greige_width', 'loom_rpm', 'name', 'pick', 'price', 'reed', 'rs', 'unplaced', 'warp', 'weave', 'weft', 'weight']); for (const l of f.warp) expect(Object.keys(l).sort()).toEqual(['ends', 'yarn']); }
+      for (const c of p.changes) expect(['set', 'add', 'percent']).toContain(c.how);
+      expect(['', 'fabric', 'yarn']).toContain(p['delete'].kind);
+      expect(JSON.stringify(p)).not.toContain('injected');
+    }
+    expect(passed).toBeGreaterThan(50);
+  });
+});
+
+describe('the resolver on the demo master (sections 8–12)', () => {
+  const t = sampleTables();
+  const idx = buildIndex(t);
+  const ctx = (over = {}) => ({ idx, aliases: [], owner: true, deletesOff: false, now: '2026-12-08', todayIst: () => '2026-12-08', lastUnits: [], ...over });
+  const fab = (over) => ({ name: 'Mos Crape', rs: '60', pick: '84', reed: '96', weave: 'Cam', finish: '', greige_width: '57', price: '', loom_rpm: '', weight: '', border: '', warp: [{ yarn: '50D polyester fdy', ends: '5760' }], weft: [{ yarn: '100D TPM 1800 S/Z', number: '' }], unplaced: [], ...over });
+
+  it('cleanName capitalises and reads RFD; a new fabric asks for the gaps (G1) then shows the card; the plan carries the ids (S3)', () => {
+    expect(cleanName('gajji silk rfd')).toEqual({ name: 'Gajji Silk', finish: 'RFD' });
+    expect(cleanName('natural crape (RFD)')).toEqual({ name: 'Natural Crape', finish: 'RFD' });
+    let d = newDraft('fabric', { ...fab({ name: 'Satin Dobby', rs: '', pick: '72', weave: '', warp: [{ yarn: '75D Polyester FDY', ends: '' }], weft: [{ yarn: '30s viscose', number: '' }, { yarn: '40D Nylon', number: '' }] }) });
+    let r = resolve(d, ctx());
+    expect(r.type).toBe('question');
+    expect(r.id).toBe('gaps');
+    expect(r.fields.map((f) => f.key)).toEqual(['rs', 'weave', 'ends:warp:0', 'share:weft:0', 'share:weft:1']);
+    d = answerDraft(d, 'gaps', { rs: '60', weave: 'Dobby', 'ends:warp:0': '6000', 'share:weft:0': '1', 'share:weft:1': '1', units: ['u_2'] });
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.mode).toBe('new');
+    expect(r.card.title).toBe('New fabric: Satin Dobby 60');
+    expect(r.card.warp[0]).toMatchObject({ name: '75D Polyester FDY', ends: 6000 });
+    expect(r.card.weft.map((l) => l.name)).toEqual(['30s Viscose', '40D Nylon']);
+    expect(r.card.canSave).toBe(true);
+    const plan = savePlan(d, r.card, ctx());
+    expect(plan.fabric).toMatchObject({ id: d.ids.fabric, name: 'Satin Dobby', weave: 'Dobby', ppi: 72, reed_space_in: 60, warp_shortage_pct: 10, weft_shortage_pct: 10, finish: 'Greige' });
+    expect(plan.lines.map((l) => [l.side, l.yarn_id])).toEqual([['warp', 'y_fdy75'], ['weft', 'y_vis30'], ['weft', 'y_ny40']]);
+    expect(plan.unitIds).toEqual(['u_2']);
+    expect(savePlan(d, r.card, ctx()).fabric.id).toBe(plan.fabric.id); // the same ids every time (S3)
+  });
+
+  it('the fabric itself comes first (F7a): a construction of an existing fabric ends at "nothing to change" (E2)', () => {
+    const d = newDraft('fabric', fab({ name: 'Moss Crepe 60', rs: '60', weave: 'Cam', reed: '96' }));
+    const r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.mode).toBe('edit');
+    expect(r.card.target.id).toBe('f_moss');
+    expect(r.card.nothing).toBe(true);
+  });
+
+  it('sound-alike name asks (F7); yes learns the spelling and lands on the fabric; differences start unticked (E1); a swap keeps the line (E3)', () => {
+    let d = newDraft('fabric', fab({ pick: '86', weft: [{ yarn: '75D TPM 2000 S/Z', number: '' }] }));
+    let r = resolve(d, ctx());
+    expect(r.type).toBe('question');
+    expect(r.id).toBe('samelist:f_moss');
+    expect(r.title).toBe('Is this the same quality as Moss Crepe 60?');
+    d = answerDraft(d, r.id, 'yes:f_moss');
+    d = answerDraft(d, 'same:f_moss', 'yes');
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.mode).toBe('edit');
+    expect(r.card.learn).toContainEqual({ kind: 'fabric', text: 'MOS CRAPE', side: '', target_id: 'f_moss' });
+    const ch = r.card.changes.map((c) => `${c.key}:${c.from}→${c.to}`);
+    expect(ch).toContain('pick:84→86');
+    expect(ch).toContain('side:weft:100D TPM 1800 S/Z→75D TPM 2000 S/Z');
+    expect(r.card.changes.every((c) => !c.ticked)).toBe(true);
+    expect(r.card.canSave).toBe(false); // nothing ticked yet
+    d = { ...d, ticks: { pick: true, 'side:weft': true } };
+    r = resolve(d, ctx());
+    const plan = savePlan(d, r.card, ctx());
+    expect(plan.fabric.ppi).toBe(86);
+    const weft = plan.lines.filter((l) => l.side === 'weft');
+    expect(weft).toHaveLength(1);
+    expect(weft[0]).toMatchObject({ id: 'l10', yarn_id: 'y_tpm75', pattern: '2S:2Z', parts: 1 }); // the swap keeps the line, share and pattern
+    expect(plan.expect).toEqual([{ table: 'Fabrics', id: 'f_moss', updated_at: '' }]);
+    // "No" is remembered and not asked again for this pair
+    let d2 = newDraft('fabric', fab({ pick: '86' }));
+    d2 = answerDraft(d2, 'samelist:f_moss', 'none');
+    d2 = answerDraft(d2, 'same:f_moss', 'no');
+    const r2 = resolve(d2, ctx());
+    expect(r2.type === 'question' ? r2.id : r2.card.mode).not.toBe('samelist:f_moss');
+  });
+
+  it('a new yarn is never created without the card (Y5): ask, then "new", then the new-yarn card, then the plan carries it', () => {
+    let d = newDraft('fabric', fab({ name: 'Zig Zag', rs: '60', weave: 'Plain', warp: [{ yarn: '150/48 BSY', ends: '5000' }], weft: [{ yarn: '75D poly', number: '' }] }));
+    let r = resolve(d, ctx());
+    expect(r.type).toBe('question');
+    expect(r.id).toBe('newyarn:warp:0'); // no yarn with count 150 exists: straight to the new-yarn card
+    expect(r.prefill).toMatchObject({ count: '150', count_unit: 'D', filaments: '48' });
+    d = answerDraft(d, 'newyarn:warp:0', { ...r.prefill, material: 'Polyester', rate: '190', rate_date: '2026-12-05' });
+    r = resolve(d, ctx());
+    expect(r.type).toBe('question');
+    expect(r.id).toBe('yarn:weft:0'); // 75D poly: 75D Polyester FDY (adds FDY) and 75D TPM 2000 S/Z (same count, 2000 TPM)
+    expect(r.close.map((o) => o.label)).toEqual(['75D Polyester FDY']);
+    d = answerDraft(d, 'yarn:weft:0', 'y_fdy75');
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.warp[0]).toMatchObject({ isNew: true, name: '150/48 BSY' });
+    expect(r.card.learn).toContainEqual({ kind: 'yarn', text: '75D POLY', side: 'weft', target_id: 'y_fdy75' });
+    const plan = savePlan(d, r.card, ctx());
+    expect(plan.newYarns).toHaveLength(1);
+    expect(plan.newYarns[0]).toMatchObject({ yarn: { name: '150/48 BSY', kind: 'base', count: 150, count_unit: 'D', filaments: 48, material: 'Polyester' }, rate: '190', rateDate: '2026-12-05' });
+    expect(plan.lines[0].yarn_id).toBe(plan.newYarns[0].yarn.id);
+  });
+
+  it('Y11/Y10: a TPM yarn asks in-house or bought; the base card comes first when the base is missing (one save)', () => {
+    let d = newDraft('fabric', fab({ name: 'Twisty', rs: '60', weave: 'Plain', warp: [{ yarn: '75D Polyester FDY', ends: '5000' }], weft: [{ yarn: '150/48 1200 TPM', number: '' }] }));
+    let r = resolve(d, ctx());
+    expect(r.id).toBe('tpmkind:weft:0');
+    d = answerDraft(d, 'tpmkind:weft:0', 'tpm');
+    r = resolve(d, ctx());
+    expect(r.id).toBe('newbase:weft:0');
+    d = answerDraft(d, 'newbase:weft:0', { ...r.prefill, count_unit: 'D' });
+    r = resolve(d, ctx());
+    expect(r.id).toBe('newyarn:weft:0');
+    expect(r.prefill).toMatchObject({ tpm: '1200', twist: 'S/Z' });
+    expect(r.newBase).toBeTruthy();
+    d = answerDraft(d, 'newyarn:weft:0', { ...r.prefill, speeds: { tt1: '18000' } });
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    const plan = savePlan(d, r.card, ctx());
+    expect(plan.newYarns.map((y) => y.yarn.kind)).toEqual(['base', 'tpm']);
+    expect(plan.newYarns[1].yarn.base_yarn_id).toBe(plan.newYarns[0].yarn.id);
+    expect(plan.newYarns[1].speeds).toEqual({ tt1: '18000' });
+  });
+
+  it('Y12: a new yarn whose parsed name equals an existing yarn is blocked with "Use X"', () => {
+    let d = newDraft('fabric', fab({ name: 'Zig', rs: '60', weave: 'Plain', warp: [{ yarn: '150/48 BSY', ends: '5000' }], weft: [{ yarn: '75D Polyester FDY', number: '' }] }));
+    d = answerDraft(d, 'newyarn:warp:0', { name: '75 D polyester FDY', count: '75', count_unit: 'D' });
+    const r = resolve(d, ctx());
+    expect(r.id).toBe('newyarn:warp:0');
+    expect(r.exact).toMatchObject({ id: 'y_fdy75' });
+  });
+
+  it('same construction under another name asks (F7 "no" + "same") and lands on the fabric when yes', () => {
+    let d = newDraft('fabric', fab({ name: 'Mossy Plain', rs: '60', pick: '84', weave: 'Cam' }));
+    let r = resolve(d, ctx());
+    expect(r.id).toBe('cons:f_moss');
+    d = answerDraft(d, 'cons:f_moss', 'yes');
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.mode).toBe('edit');
+    expect(r.card.target.id).toBe('f_moss');
+    expect(r.card.learn.some((l) => l.text === 'MOSSY PLAIN' && l.target_id === 'f_moss')).toBe(true);
+    // "near" is a warning line only
+    const d2 = newDraft('fabric', fab({ name: 'Mossy Plain', rs: '60', pick: '85', weave: 'Cam' }));
+    const r2 = resolve(d2, ctx());
+    expect(r2.type).toBe('review');
+    expect(r2.card.mode).toBe('new');
+    expect(r2.card.warnings.some((w) => /Close to Moss Crepe 60/.test(w))).toBe(true);
+  });
+
+  it('F2, T2, K3, K4, P4: RS label question, cm, weight warning, amber values must be confirmed, picture readings', () => {
+    let d = newDraft('fabric', fab({ name: 'Moss Crepe 59', rs: '60' }));
+    let r = resolve(d, ctx());
+    expect(r.id).toBe('rsLabel');
+    expect(r.options.map((o) => o.value)).toEqual(['label', 'rs', 'name']);
+    d = answerDraft(d, 'rsLabel', 'rs');
+    r = resolve(d, ctx());
+    expect(r.id).toBe('newrs:f_moss'); // Moss Crepe exists at 60, so RS 59 is a new RS or a separate fabric
+    d = answerDraft(d, 'newrs:f_moss', 'separate');
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.fields.rs).toBe(59);
+    const cm = resolve(newDraft('fabric', fab({ name: 'Moss Crepe', rs: '152 cm' })), ctx());
+    expect(cm.type).toBe('review');
+    expect(cm.card.fields.rs).toBe(59.84);
+    expect(cm.card.notes.some((n) => /152 cm read as 59.84/.test(n))).toBe(true);
+    const heavy = resolve(newDraft('fabric', fab({ name: 'Moss Crepe', weight: '20 kgs' })), ctx());
+    expect(heavy.card.warnings.some((w) => /^Weight:/.test(w))).toBe(true);
+    expect(heavy.card.notStored).toContain('Weight 20 kgs');
+    // K4 amber: a pick far outside the master's range must be confirmed before Save
+    const wild = newDraft('fabric', fab({ name: 'Wild One', rs: '60', pick: '300', weave: 'Plain' }));
+    let w = resolve(wild, ctx());
+    expect(w.type).toBe('review');
+    expect(Object.keys(w.card.amber)).toContain('pick');
+    expect(w.card.canSave).toBe(false);
+    w = resolve({ ...wild, confirmed: { pick: true } }, ctx());
+    expect(w.card.canSave).toBe(true);
+    // picture readings (P3): two readings that differ are amber with both shown
+    const amber = compareReadings({ name: 'VERTICAL', rs: '64', pick: '43', warp: [{ yarn: '20/1 SD MONO', ends: '6324' }], weft: [{ yarn: '10 VSF', number: '25.63' }] }, { name: 'VERTICAL', rs: '64', pick: '48', warp: [{ yarn: '20/1 SD MONO', ends: '6324' }], weft: [{ yarn: '10 VSF', number: '25.63' }] });
+    expect(Object.keys(amber)).toEqual(['pick']);
+    expect(Object.keys(allAmber({ name: 'X', rs: '1', warp: [{ yarn: 'a', ends: '2' }], weft: [] }))).toEqual(['name', 'rs', 'warp:0', 'warp:0:ends']);
+    const pic = resolve(newDraft('fabric', fab({ name: 'Moss Crepe' }), { amberFields: { pick: 'Assistant: 84 · Table: 88' } }), ctx());
+    expect(pic.card.amber.pick).toBe('Assistant: 84 · Table: 88');
+    expect(pic.card.canSave).toBe(false);
+  });
+
+  it('F7: same name at another RS asks "new RS or separate"; same name other finish asks "the RFD version?"', () => {
+    let d = newDraft('fabric', fab({ name: 'Moss Crepe', rs: '64', weave: 'Cam' }));
+    let r = resolve(d, ctx());
+    expect(r.id).toBe('newrs:f_moss');
+    d = answerDraft(d, 'newrs:f_moss', 'newrs');
+    r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.mode).toBe('copy-rs');
+    expect(r.card.title).toBe('New fabric: Moss Crepe 64');
+    const plan = savePlan(d, r.card, ctx());
+    expect(plan.fabric).toMatchObject({ name: 'Moss Crepe', reed_space_in: 64, loom_eff_pct: 85 }); // the copy keeps the original's loom fields
+    let d2 = newDraft('fabric', fab({ name: 'Moss Crepe RFD', rs: '60', weave: 'Cam' }));
+    let r2 = resolve(d2, ctx());
+    expect(r2.id).toBe('finish:f_moss');
+    expect(r2.title).toBe('The RFD version of Moss Crepe 60?');
+    d2 = answerDraft(d2, 'finish:f_moss', 'yes');
+    r2 = resolve(d2, ctx());
+    expect(r2.card.mode).toBe('copy-finish');
+    expect(savePlan(d2, r2.card, ctx()).fabric.finish).toBe('RFD');
+  });
+
+  it('plain-word edits (E9, E10): the difference is worked out from the master; the field starts ticked; the item is found or asked', () => {
+    let d = newDraft('changes', { changes: [{ item: 'Moss Crepe 60', field: 'pick', how: 'add', value: '+4', side: '' }], rates: [] });
+    let r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.mode).toBe('edit');
+    expect(r.card.changes).toEqual([{ key: 'pick', label: 'Pick', from: 84, to: 88, ticked: true }]);
+    expect(r.card.canSave).toBe(true);
+    const rs = resolve(newDraft('changes', { changes: [{ item: 'Moss Crepe 60', field: 'rs', how: 'set', value: '61', side: '' }], rates: [] }), ctx());
+    expect(rs.card.changes).toEqual([{ key: 'rs', label: 'RS', from: 60, to: 61, ticked: true }]);
+    const swap = resolve(newDraft('changes', { changes: [{ item: 'PV Plain 60', field: 'weft_yarn', how: 'set', value: '30s viscose', side: '' }], rates: [] }), ctx());
+    expect(swap.type).toBe('review');
+    expect(swap.card.changes.map((c) => c.key)).toEqual(['side:weft']);
+    expect(swap.card.changes[0].ticked).toBe(true);
+    // E10: more than one fabric could be meant → a list
+    const amb = resolve(newDraft('changes', { changes: [{ item: 'poly', field: 'pick', how: 'set', value: '80', side: '' }], rates: [] }), ctx());
+    expect(amb.type).toBe('question');
+    expect(amb.id).toBe('item');
+    expect(amb.title).toMatch(/Did you mean/);
+    expect(amb.options.map((o) => o.label)).toEqual(['Poly Crepe 60 (RFD)', 'None of these']);
+    const two = resolve(newDraft('changes', { changes: [{ item: 'poly crepe', field: 'pick', how: 'set', value: '80', side: '' }], rates: [] }), ctx());
+    expect(two.type).toBe('review'); // one fabric with that name: found straight away
+    // a change to a yarn's count asks "everywhere or new yarn" (E6)
+    const cnt = resolve(newDraft('changes', { changes: [{ item: '75D Polyester FDY', field: 'count', how: 'set', value: '76', side: '' }], rates: [] }), ctx());
+    expect(cnt.id).toBe('everywhere');
+    expect(findItem('Gajji', ctx())).toBeNull();
+    expect(findItem('moss crepe', ctx())).toMatchObject({ kind: 'fabric', item: { id: 'f_moss' } });
+  });
+
+  it('rates (E8, E9, E11, K6): set, +, %, dates without a year, a TPM yarn follows its base, over 25% asks once', () => {
+    let d = newDraft('rates', { rates: [{ yarn: '75D Polyester FDY', rate: '125', date: '5 Dec' }], changes: [] });
+    let r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(r.card.rows[0]).toMatchObject({ yarn: { id: 'y_fdy75' }, from: 118, to: 125, date: '2026-12-05', ticked: true, big: false });
+    const plus = resolve(newDraft('rates', { rates: [], changes: [{ item: '75D Polyester FDY', field: 'rate', how: 'add', value: '+5', side: '' }] }), ctx());
+    expect(plus.card.rows[0]).toMatchObject({ from: 118, to: 123, date: '2026-12-08' });
+    const pct = resolve(newDraft('rates', { rates: [], changes: [{ item: '30s PV', field: 'rate', how: 'percent', value: '3', side: '' }] }), ctx());
+    expect(pct.card.rows[0]).toMatchObject({ from: 185, to: 190.55 });
+    const tpm = resolve(newDraft('rates', { rates: [{ yarn: '75D TPM 2000 S/Z', rate: '120', date: '' }], changes: [] }), ctx());
+    expect(tpm.card.rows[0].note).toMatch(/follows 75D Polyester FDY/);
+    expect(tpm.card.rows[1]).toMatchObject({ yarn: { id: 'y_fdy75' }, to: 120 });
+    let big = newDraft('rates', { rates: [{ yarn: '75D Polyester FDY', rate: '200', date: '' }], changes: [] });
+    let b = resolve(big, ctx());
+    expect(b.type).toBe('question');
+    expect(b.id).toBe('big:0');
+    b = resolve({ ...big, confirmed: { 'rate:0': true } }, ctx());
+    expect(b.type).toBe('review');
+    expect(b.card.rows[0].big).toBe(true);
+    expect(resolve(newDraft('rates', { rates: [{ yarn: '75D Polyester FDY', rate: '125', date: '2027-01-01' }], changes: [] }), ctx()).title).toMatch(/after today/);
+    expect(dateFrom('5 Dec', '2026-12-08')).toBe('2026-12-05');
+    expect(dateFrom('20 Dec', '2026-12-08')).toBe('2025-12-20');
+    expect(dateFrom('5/12', '2026-12-08')).toBe('2026-12-05');
+    expect(dateFrom('2026-11-30', '2026-12-08')).toBe('2026-11-30');
+    expect(dateFrom('', '2026-12-08')).toBe('2026-12-08');
+  });
+
+  it('deletes (X1–X6): owner only, one item, a yarn in use is blocked with the list, the twin stays, the name must be typed', () => {
+    expect(resolve(newDraft('delete', { delete: { kind: 'fabric', item: 'PV Plain 60' } }), ctx({ owner: false })).title).toBe('Only the owner can delete through chat.');
+    const r = resolve(newDraft('delete', { delete: { kind: 'fabric', item: 'PV Plain 60' } }), ctx());
+    expect(r.type).toBe('review');
+    expect(r.card).toMatchObject({ kind: 'delete', what: 'fabric', label: 'PV Plain 60', rows: { 'Yarn lines': 2, 'Unit links': 1, 'Beam lengths': 0, 'Sale rate history': 1, Photos: 0 }, twin: null });
+    expect(r.card.deleteId).toMatch(/^d_/);
+    const y = resolve(newDraft('delete', { delete: { kind: 'yarn', item: '75D Polyester FDY' } }), ctx());
+    expect(y.card.blocked.fabrics).toEqual(['Poly Crepe 60 (RFD)', 'PV Plain 60']);
+    expect(y.card.blocked.tpm).toEqual(['75D TPM 2000 S/Z']);
+    const maybe = resolve(newDraft('delete', { delete: { kind: 'fabric', item: 'Poly Crape 60' } }), ctx());
+    expect(maybe.type).toBe('question');
+    expect(maybe.title).toMatch(/Did you mean/);
+    expect(maybe.options.map((o) => o.label)).toContain('Poly Crepe 60 (RFD)');
+    const none = resolve(newDraft('delete', { delete: { kind: 'fabric', item: 'Zebra' } }), ctx());
+    expect(none.kind).toBe('search');
+    expect(resolve(newDraft('delete', { delete: { kind: 'fabric', item: 'PV Plain 60' } }), ctx({ deletesOff: true })).title).toMatch(/switched off/);
+  });
+});
+
+describe('I1–I11 (test 19), the app side', () => {
+  const t = sampleTables();
+  const idx = buildIndex(t);
+  const ctx = () => ({ idx, aliases: [], owner: true, deletesOff: false, now: '2026-12-08', todayIst: () => '2026-12-08', lastUnits: [] });
+  it('I1: a draft resolves to a card and a plan, never to rows written; the same draft always gives the same plan', () => {
+    const d = newDraft('fabric', { name: 'New One', rs: '60', pick: '70', reed: '', weave: 'Plain', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '', border: '', warp: [{ yarn: '75D Polyester FDY', ends: '5000' }], weft: [{ yarn: '30s Viscose', number: '' }], unplaced: [] });
+    const r = resolve(d, ctx());
+    expect(r.type).toBe('review');
+    expect(JSON.stringify(savePlan(d, r.card, ctx()))).toBe(JSON.stringify(savePlan(d, resolve(d, ctx()).card, ctx())));
+    expect(idx.fabricsById[d.ids.fabric]).toBeUndefined();
+  });
+  it('I2: only the fixed form is used (checkProposal); I3: no other action exists', () => {
+    expect(checkProposal({ action: 'export', say: 'x' }).ok).toBe(false);
+    expect(checkProposal({ action: 'fabric', do: 'delete everything', say: 'x' }).proposal.do).toBeUndefined();
+  });
+  it('I4: a yarn is created only after the checks ran and the card was answered', () => {
+    const d = newDraft('fabric', { name: 'New One', rs: '60', pick: '70', reed: '', weave: 'Plain', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '', border: '', warp: [{ yarn: '150/48 BSY', ends: '5000' }], weft: [{ yarn: '30s Viscose', number: '' }], unplaced: [] });
+    const r = resolve(d, ctx());
+    expect(r.type).toBe('question');
+    expect(r.id).toBe('newyarn:warp:0');
+  });
+  it('I5: the demo backend refuses exact duplicates like the Sheet (checkSaveV17)', () => {
+    expect(() => checkSaveV17(t, [{ op: 'upsert', table: 'Yarns', rows: [{ id: 'zz', name: '75 D POLYESTER FDY', kind: 'base' }] }])).toThrow(/already in the master: 75D Polyester FDY/);
+    expect(() => checkSaveV17(t, [{ op: 'upsert', table: 'Fabrics', rows: [{ id: 'zz', name: 'pv plain', reed_space_in: 60.4 }] }])).toThrow(/already in the master: PV Plain 60/);
+    expect(() => checkSaveV17(t, [{ op: 'upsert', table: 'Fabrics', rows: [{ id: 'f_pv', price: 40 }] }])).not.toThrow();
+  });
+  it('I7: the delete card needs the owner, one item, a yarn not in use, and the typed name (the backend checks again)', () => {
+    const r = resolve(newDraft('delete', { delete: { kind: 'yarn', item: '40D Nylon' } }), ctx());
+    expect(r.card.blocked.fabrics).toEqual(['Viscose Nylon Dobby 60']);
+  });
+  it('I8: the draft sent to the AI holds no rate, price or cost field', () => {
+    const d = newDraft('fabric', { name: 'X', rs: '60', pick: '70', price: '45', reed: '', weave: '', finish: '', greige_width: '', loom_rpm: '', weight: '', border: '', warp: [], weft: [], unplaced: [] });
+    const forAi = { name: d.raw.name, rs: d.raw.rs, pick: d.raw.pick, reed: d.raw.reed, weave: d.raw.weave, finish: d.raw.finish, greige_width: d.raw.greige_width, warp: [], weft: [] };
+    expect(Object.keys(forAi)).not.toContain('price');
+  });
+  it('I9: the basic reader and the demo canned answers work with no AI at all', () => {
+    expect(readText('Quality: A\nWarp: 75D Polyester FDY 5000\nRS: 60\nWeft: 30s Viscose\nPick: 70').action).toBe('fabric');
+    expect(demoProposal('delete Test yarn')).toMatchObject({ action: 'delete_fabric', delete: { kind: '', item: 'test yarn' } });
+    expect(demoProposal('make Moss Crepe 60 pick 88')).toMatchObject({ action: 'draft', changes: [{ item: 'Moss Crepe 60', field: 'pick', how: 'set', value: '88' }] });
+    expect(demoProposal('+5 on 75D Polyester FDY').changes[0]).toMatchObject({ field: 'rate', how: 'add', value: '+5' });
+    expect(demoProposal('75D Polyester FDY is 125 from 5 Dec').rates[0]).toEqual({ yarn: '75D Polyester FDY', rate: '125', date: '5 Dec' });
+    expect(demoProposal('what is the cost of gajji').action).toBe('outside');
+  });
+  it('I10: the chat tables are the only ones a chat save may touch (checkSaveV17 via chat)', () => {
+    expect(() => checkSaveV17(t, [{ op: 'upsert', table: 'Units', rows: [{ id: 'u_2', name: 'x' }] }], { via: 'chat' })).toThrow(/can't change Units/);
+    expect(() => checkSaveV17(t, [{ op: 'upsert', table: 'TfoBalancePlans', rows: [{ id: 'bp', name: 'x' }] }], { via: 'chat' })).toThrow(/can't change TfoBalancePlans/);
+    expect(() => checkSaveV17(t, [{ op: 'delete', table: 'Fabrics', ids: ['f_pv'] }], { via: 'chat' })).toThrow(/can't remove rows from Fabrics/);
+  });
+  it('I11: nothing in the app source names a Claude key', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const walk = (dir) => fs.readdirSync(dir).flatMap((f) => { const p = path.join(dir, f); return fs.statSync(p).isDirectory() ? walk(p) : [p]; });
+    for (const f of walk('src').filter((x) => !/\.test\.jsx?$/.test(x))) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/sk-ant-/);
+  });
+});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { backendMode, getIndex, getPhoto, refresh, useStore , reviewInfo } from './store.js';
+import { backendMode, canChat, getIndex, getPhoto, refresh, useStore , reviewInfo } from './store.js';
 import { back, go, tab } from './router.js';
 import { answerConfirm, confirmState, onConfirm } from './confirm.js';
 import { local } from './storage.js';
@@ -118,6 +118,18 @@ export const IconButton = ({ label, onClick, children, disabled }) => (
     {children}
   </button>
 );
+
+// The way into the Chatbot (1.37.0, section 15): a top-bar button on Fabrics and Yarns; a dot while a draft is open.
+export function ChatButton() {
+  useStore();
+  if (!canChat()) return null;
+  const open = !!local.get('fm.chat.draft.v1', false);
+  return (
+    <IconButton label="Chatbot" onClick={() => go('/chat')}>
+      <span class="chat-btn-wrap"><Icon.chat size={24} />{open ? <span class="chat-dot" aria-label="A draft is open" /> : null}</span>
+    </IconButton>
+  );
+}
 
 export const TextButton = ({ onClick, children, bold, disabled, danger, title }) => (
   <button type="button" class={`text-btn ${bold ? 'bold' : ''} ${danger ? 'danger' : ''}`} onClick={onClick} disabled={disabled} title={title}>
@@ -569,6 +581,13 @@ export function Sidebar({ active, settingsOpen, search, sub }) {
         )] : [el]))}
       </nav>
       <div class="sb-foot">
+        {canChat() ? (
+          <button type="button" class={`sb-item ${active === 'chat' ? 'on' : ''}`} aria-current={active === 'chat' ? 'page' : undefined} onClick={() => go('/chat')}>
+            <Icon.chat size={20} />
+            <span class="sb-label">Chatbot</span>
+            {local.get('fm.chat.draft.v1', false) ? <span class="count-pill" aria-label="A draft is open">1</span> : null}
+          </button>
+        ) : null}
         <button type="button" class={`sb-item ${active === 'guide' && !settingsOpen ? 'on' : ''}`} aria-current={active === 'guide' && !settingsOpen ? 'page' : undefined} onClick={() => tab('/guide')}>
           <Icon.help size={20} />
           <span class="sb-label">Guide</span>

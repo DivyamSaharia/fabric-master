@@ -4,10 +4,16 @@
 import { local, blobs } from './storage.js';
 import { sampleTables } from './sampleData.js';
 import { emptyTables, TABLE_NAMES } from './schema.js';
+import { checkProposal, fabricKeyText, yarnKey } from './chat/keys.js';
+import { readText } from './chat/reader.js';
 
 const DEMO_KEY = 'fm.demo.v1';
 const NAMES_KEY = 'fm.sheetNames.v1';
 const DEMO_REVIEW_KEY = 'fm.demo.reviewDays.v1';
+const DEMO_DELETED_KEY = 'fm.demo.deleted.v1';
+const DEMO_CHAT_NAMES_KEY = 'fm.demo.chatNames.v1';
+const DEMO_AI_KEY = 'fm.demo.ai.v1';
+export const BACKEND_VERSION = 17;
 
 // Same checks as backend v16 (Code.gs checkSave_ / reviewer_), so the demo behaves like the Sheet.
 function localDay(offset = 0) {
@@ -27,6 +33,91 @@ export function checkRateSave(tables, ops) {
         if (/^\d{4}-\d\d-\d\d$/.test(d) && d > limit) throw new Error(`A yarn rate can't be dated after today (${d}).`);
       }
       if (r.id && !ids.has(r.id) && (blank(r.yarn_id) || blank(r.rate))) throw new Error('That rate no longer exists.');
+    }
+  }
+}
+
+// Same checks as backend v17 checkSave_ (B1, S9, S10), so the demo refuses what the Sheet refuses.
+const CHAT_TABLES = new Set(['Yarns', 'YarnRates', 'TfoSpeeds', 'Fabrics', 'FabricYarns', 'Assignments', 'SaleRates']);
+const fabricLabelDemo = (f) => {
+  const rs = Number(f.reed_space_in);
+  const head = String(f.name || '').trim();
+  const tail = Number.isFinite(rs) && !new RegExp(`\\s${Math.round(rs)}$`).test(head) ? ` ${Math.round(rs)}` : '';
+  return `${head}${tail}${String(f.finish).toUpperCase() === 'RFD' ? ' (RFD)' : ''}`;
+};
+export function checkSaveV17(tables, ops, { via, expect } = {}) {
+  checkRateSave(tables, ops);
+  const blank = (v) => v === '' || v === null || v === undefined;
+  const up = {}, del = {};
+  for (const op of ops) {
+    if (!['upsert', 'delete'].includes(op.op)) throw new Error(`Unknown op ${op.op}`);
+    if (!TABLE_NAMES.includes(op.table)) throw new Error(`Unknown table ${op.table}`);
+    if (via === 'chat' && !CHAT_TABLES.has(op.table)) throw new Error(`The chat can't change ${op.table}.`);
+    if (op.op === 'upsert') { for (const r of op.rows || []) if (!r || !r.id) throw new Error(`Row without id in ${op.table}`); up[op.table] = [...(up[op.table] || []), ...(op.rows || [])]; }
+    else del[op.table] = [...(del[op.table] || []), ...(op.ids || []).map(String)];
+  }
+  if (via === 'chat') for (const t of Object.keys(del)) if (t !== 'FabricYarns' && t !== 'Assignments') throw new Error(`The chat can't remove rows from ${t}.`);
+  const yarnById = Object.fromEntries((tables.Yarns || []).map((y) => [y.id, y]));
+  const fabById = Object.fromEntries((tables.Fabrics || []).map((f) => [f.id, f]));
+  for (const e of expect || []) {
+    const cur = e.table === 'Yarns' ? yarnById[e.id] : fabById[e.id];
+    if (!cur) throw new Error(`That ${e.table === 'Yarns' ? 'yarn' : 'fabric'} no longer exists. Look again.`);
+    if (String(cur.updated_at || '') !== String(e.updated_at || '')) throw new Error('Changed on another device. Look again.');
+  }
+  const yKeys = new Map((tables.Yarns || []).filter((y) => y.name).map((y) => [yarnKey(y.name), y]));
+  const seenY = new Set();
+  for (const r of up.Yarns || []) {
+    const cur = yarnById[r.id];
+    const renamed = cur && 'name' in r && String(r.name || '').trim() !== String(cur.name || '').trim();
+    if (cur && !renamed) continue;
+    if (!('name' in r) || blank(r.name)) { if (!cur) throw new Error('A yarn needs a name.'); continue; }
+    const k = yarnKey(r.name);
+    const other = yKeys.get(k);
+    if (other && other.id !== r.id) throw new Error(`This yarn is already in the master: ${other.name}`);
+    if (seenY.has(k)) throw new Error(`The same yarn is added twice: ${r.name}`);
+    seenY.add(k);
+  }
+  const fKeys = new Map((tables.Fabrics || []).filter((f) => f.name).map((f) => [fabricKeyText(f.name, f.reed_space_in, f.finish), f]));
+  const seenF = new Set();
+  const normv = (v) => (blank(v) ? '' : String(Number.isFinite(Number(v)) && String(v).trim() !== '' ? Number(v) : v));
+  for (const r of up.Fabrics || []) {
+    const cur = fabById[r.id];
+    const merged = cur ? { ...cur, ...r } : r;
+    if (cur && ['name', 'reed_space_in', 'finish'].every((h) => !(h in r) || normv(r[h]) === normv(cur[h]))) continue;
+    if (blank(merged.name)) { if (!cur) throw new Error('A fabric needs a name.'); continue; }
+    const k = fabricKeyText(merged.name, merged.reed_space_in, merged.finish);
+    const other = fKeys.get(k);
+    if (other && other.id !== r.id) throw new Error(`This fabric is already in the master: ${fabricLabelDemo(other)}`);
+    if (seenF.has(k)) throw new Error(`The same fabric is added twice: ${fabricLabelDemo(merged)}`);
+    seenF.add(k);
+  }
+  const newY = new Set((up.Yarns || []).map((r) => r.id)), newF = new Set((up.Fabrics || []).map((r) => r.id));
+  const yarnThere = (id) => !blank(id) && (yarnById[id] || newY.has(id));
+  const fabThere = (id) => !blank(id) && (fabById[id] || newF.has(id));
+  const lineById = Object.fromEntries((tables.FabricYarns || []).map((l) => [l.id, l]));
+  const speedById = Object.fromEntries((tables.TfoSpeeds || []).map((l) => [l.id, l]));
+  const rateById = Object.fromEntries((tables.YarnRates || []).map((l) => [l.id, l]));
+  for (const [table, rows, byId] of [['FabricYarns', up.FabricYarns || [], lineById], ['YarnRates', up.YarnRates || [], rateById], ['TfoSpeeds', up.TfoSpeeds || [], speedById]]) {
+    for (const r of rows) {
+      const cur = byId[r.id];
+      if ((!cur || ('yarn_id' in r && String(r.yarn_id || '') !== String(cur.yarn_id || ''))) && 'yarn_id' in r && !yarnThere(r.yarn_id)) throw new Error('That yarn no longer exists.');
+      if (table === 'FabricYarns' && (!cur || ('fabric_id' in r && String(r.fabric_id || '') !== String(cur.fabric_id || ''))) && !fabThere(r.fabric_id)) throw new Error('That fabric no longer exists.');
+    }
+  }
+  if (via === 'chat') {
+    const saved = new Set((up.Fabrics || []).map((r) => r.id));
+    for (const id of del.FabricYarns || []) { const l = lineById[id]; if (l && !saved.has(l.fabric_id)) throw new Error("The chat can't remove yarn lines of another fabric."); }
+    for (const id of del.Assignments || []) { const a = (tables.Assignments || []).find((x) => x.id === id); if (a && !saved.has(a.fabric_id)) throw new Error("The chat can't remove unit links of another fabric."); }
+  }
+  if ((del.Yarns || []).length) {
+    const goneLines = new Set(del.FabricYarns || []), goneFabs = new Set(del.Fabrics || []), goneYarns = new Set(del.Yarns || []);
+    for (const id of del.Yarns) {
+      const y = yarnById[id];
+      if (!y) continue;
+      const used = (tables.FabricYarns || []).filter((l) => l.yarn_id === id && !goneLines.has(l.id) && fabById[l.fabric_id] && !goneFabs.has(l.fabric_id));
+      if (used.length) throw new Error(`${y.name} is still used by ${fabricLabelDemo(fabById[used[0].fabric_id])}${used.length > 1 ? ` and ${used.length - 1} more` : ''}.`);
+      const kids = (tables.Yarns || []).filter((t) => t.base_yarn_id === id && !goneYarns.has(t.id));
+      if (kids.length) throw new Error(`${y.name} is the base yarn of ${kids[0].name}${kids.length > 1 ? ` and ${kids.length - 1} more` : ''}.`);
     }
   }
 }
@@ -91,6 +182,26 @@ async function notInDemo() {
   throw new Error('Connect your Google Sheet first.');
 }
 
+function aiSettings() {
+  return { on: true, pictures: true, deletes: true, dailyCap: 60, monthBudget: 20, offFor: [], model: 'demo', modelRetry: 'demo', hasKey: true, promptVersion: 'demo', ...(local.get(DEMO_AI_KEY, {}) || {}) };
+}
+
+// Demo mode's canned AI: the basic reader reads constructions; a few plain-word forms are read by rules; the rest is outside.
+export function demoProposal(message) {
+  const m = String(message || '').trim();
+  const low = m.toLowerCase();
+  let d;
+  if ((d = low.match(/^(?:delete|remove)\s+(?:the\s+)?(?:(fabric|yarn)\s+)?(.+)$/))) return checkProposal({ action: d[1] === 'yarn' ? 'delete_yarn' : 'delete_fabric', delete: { kind: d[1] || '', item: d[2] }, say: 'A delete.' }).proposal;
+  if ((d = low.match(/^restore\s+(.+)$/))) return checkProposal({ action: 'restore', delete: { kind: '', item: d[1] }, say: 'A restore.' }).proposal;
+  if ((d = m.match(/^(?:make|set|change)\s+(.+?)\s+(pick|ppi|rs|reed|price|weave)\s+(?:to\s+)?(.+)$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: d[2].toLowerCase() === 'ppi' ? 'pick' : d[2].toLowerCase(), how: 'set', value: d[3] }], say: 'A change.' }).proposal;
+  if ((d = m.match(/^([+-]\s*\d+(?:\.\d+)?)\s*%?\s+on\s+(.+)$/i))) return checkProposal({ action: 'rates', changes: [{ item: d[2], field: 'rate', how: /%/.test(d[1]) ? 'percent' : 'add', value: d[1].replace(/\s/g, '') }], say: 'A rate change.' }).proposal;
+  if ((d = m.match(/^(.+?)\s+(?:is|rate)\s+(?:₹|rs\.?\s*)?(\d+(?:\.\d+)?)(?:\s+from\s+(.+))?$/i))) return checkProposal({ action: 'rates', rates: [{ yarn: d[1], rate: d[2], date: d[3] || '' }], say: 'A yarn rate.' }).proposal;
+  if ((d = m.match(/^add\s+yarn\s+(.+)$/i))) return checkProposal({ action: 'yarn', yarn: { name: d[1] }, say: 'A new yarn.' }).proposal;
+  const read = readText(m);
+  if (read.action === 'fabric') return read;
+  return checkProposal({ action: 'outside' }).proposal;
+}
+
 export function demoBackend() {
   const read = () => {
     const t = local.get(DEMO_KEY);
@@ -105,14 +216,113 @@ export function demoBackend() {
       return { ok: true };
     },
     async bootstrap() {
-      return { tables: read(), meta: { backend: 16, reviewDays: Number(local.get(DEMO_REVIEW_KEY)) || 30 } };
+      const ai = aiSettings();
+      return { tables: read(), meta: { backend: BACKEND_VERSION, reviewDays: Number(local.get(DEMO_REVIEW_KEY)) || 30, me: { name: 'Demo', role: 'owner' }, ai: { on: ai.on, pictures: ai.pictures, deletes: ai.deletes, left: ai.dailyCap, cap: ai.dailyCap, reason: ai.on ? '' : 'off' } } };
     },
-    async batch(ops) {
+    async batch(ops, extra = {}) {
       const t = read();
-      checkRateSave(t, ops);
+      checkSaveV17(t, ops, extra);
       const stamped = stamp(fillReviewer(t, ops, 'Demo'));
       local.set(DEMO_KEY, applyOps(t, stamped));
       return stamped;
+    },
+    // ---- v17: the Chatbot in demo mode. `ai` answers from the basic reader (never the real API); deletes are kept on this device. ----
+    async ai({ message, image, model }) {
+      const ai = aiSettings();
+      if (!ai.on) return { ok: false, code: 'off', error: 'The assistant is switched off in Settings.' };
+      if (image && !ai.pictures) return { ok: false, code: 'off', error: 'Pictures are switched off in Settings.' };
+      if (image) return { proposal: checkProposal({ action: 'unclear', say: 'Demo mode cannot read pictures. Type the construction instead.' }).proposal, model: 'demo', left: ai.dailyCap };
+      const canned = demoProposal(message);
+      return { proposal: canned, model: model === 'retry' ? 'demo-retry' : 'demo', left: ai.dailyCap, usage: { tokensIn: 0, tokensOut: 0 } };
+    },
+    async chatDelete({ deleteId, kind, id, name, updatedAt, from }) {
+      const t = read();
+      const table = kind === 'yarn' ? 'Yarns' : 'Fabrics';
+      const store = local.get(DEMO_DELETED_KEY, []) || [];
+      const entry = store.find((e) => e.deleteId === deleteId);
+      if (entry && entry.state === 'restored') throw new Error('This delete was undone, so nothing was deleted.');
+      if (entry && entry.state === 'done') return { deleteId, done: true, repeated: true, kind, label: entry.name, counts: entry.counts };
+      const item = (t[table] || []).find((r) => r.id === id);
+      if (!item) throw new Error(`That ${kind} is not in the master any more.`);
+      const label = kind === 'yarn' ? item.name : fabricLabelDemo(item);
+      if (from !== 'page' && String(name || '').replace(/\s+/g, ' ').trim().toLowerCase() !== label.replace(/\s+/g, ' ').toLowerCase()) throw new Error(`Type the name exactly as shown: ${label}`);
+      if (updatedAt !== undefined && updatedAt !== null && String(item.updated_at || '') !== String(updatedAt || '')) throw new Error('This changed since you looked. Look again.');
+      if (kind === 'yarn') {
+        const used = (t.FabricYarns || []).filter((l) => l.yarn_id === id && (t.Fabrics || []).some((f) => f.id === l.fabric_id));
+        if (used.length) throw new Error(`${label} is used by ${fabricLabelDemo(t.Fabrics.find((f) => f.id === used[0].fabric_id))}. It can't be deleted.`);
+        const kids = (t.Yarns || []).filter((y) => y.base_yarn_id === id);
+        if (kids.length) throw new Error(`${label} is the base yarn of ${kids[0].name}. It can't be deleted.`);
+      }
+      const rows = [];
+      const take = (tab, pred) => { for (const r of t[tab] || []) if (pred(r)) rows.push({ tab, row: r }); };
+      if (kind === 'fabric') { take('FabricYarns', (r) => r.fabric_id === id); take('Assignments', (r) => r.fabric_id === id); take('FabricBeams', (r) => r.fabric_id === id); take('SaleRates', (r) => r.fabric_id === id); take('Photos', (r) => r.fabric_id === id); }
+      else { take('YarnRates', (r) => r.yarn_id === id); take('TfoSpeeds', (r) => r.yarn_id === id); }
+      rows.push({ tab: table, row: item });
+      const counts = {};
+      for (const r of rows) counts[r.tab] = (counts[r.tab] || 0) + 1;
+      const ops = Object.entries(rows.reduce((m, r) => { (m[r.tab] ||= []).push(r.row.id); return m; }, {})).map(([tab, ids]) => ({ op: 'delete', table: tab, ids }));
+      local.set(DEMO_KEY, applyOps(t, ops));
+      local.set(DEMO_DELETED_KEY, [{ deleteId, when: new Date().toISOString(), who: 'Demo', state: 'done', kind, name: label, from: from === 'page' ? 'page' : 'chat', counts, rows }, ...store]);
+      return { deleteId, done: true, kind, label, counts };
+    },
+    async chatRestore({ deleteId }) {
+      const store = local.get(DEMO_DELETED_KEY, []) || [];
+      const entry = store.find((e) => e.deleteId === deleteId);
+      if (!entry) throw new Error('That delete is not in Recently deleted any more.');
+      if (entry.state === 'restored') throw new Error('Already restored.');
+      const t = read();
+      const main = entry.rows.find((r) => r.tab === (entry.kind === 'yarn' ? 'Yarns' : 'Fabrics')).row;
+      if (entry.kind === 'yarn') {
+        const taken = (t.Yarns || []).find((y) => y.id !== main.id && yarnKey(y.name) === yarnKey(main.name));
+        if (taken) throw new Error(`Nothing restored: the yarn master now holds ${taken.name}.`);
+        if (main.kind === 'tpm' && !(t.Yarns || []).some((y) => y.id === main.base_yarn_id)) throw new Error('Nothing restored: its base yarn is gone.');
+      } else {
+        const taken = (t.Fabrics || []).find((f) => f.id !== main.id && fabricKeyText(f.name, f.reed_space_in, f.finish) === fabricKeyText(main.name, main.reed_space_in, main.finish));
+        if (taken) throw new Error(`Nothing restored: the master now holds ${fabricLabelDemo(taken)}.`);
+        if (entry.rows.some((r) => r.tab === 'FabricYarns' && !(t.Yarns || []).some((y) => y.id === r.row.yarn_id))) throw new Error('Nothing restored: a yarn it uses is gone.');
+      }
+      const leftOut = [];
+      const keep = entry.rows.filter((r) => {
+        if (r.tab === 'Assignments' && !(t.Units || []).some((u) => u.id === r.row.unit_id)) { leftOut.push('unit link (unit removed)'); return false; }
+        if (r.tab === 'FabricBeams' && !(t.LoomGroups || []).some((g) => g.id === r.row.loom_group_id)) { leftOut.push('beam length (loom group removed)'); return false; }
+        return true;
+      });
+      const ops = Object.entries(keep.reduce((m, r) => { (m[r.tab] ||= []).push({ ...r.row, updated_at: new Date().toISOString() }); return m; }, {})).map(([tab, rows]) => ({ op: 'upsert', table: tab, rows }));
+      local.set(DEMO_KEY, applyOps(t, ops));
+      local.set(DEMO_DELETED_KEY, store.map((e) => (e.deleteId === deleteId ? { ...e, state: 'restored' } : e)));
+      return { deleteId, restored: true, kind: entry.kind, label: entry.name, id: main.id, leftOut: [...new Set(leftOut)] };
+    },
+    async chatDeleted() {
+      return (local.get(DEMO_DELETED_KEY, []) || []).map(({ rows, ...e }) => e);
+    },
+    async chatNames() {
+      return local.get(DEMO_CHAT_NAMES_KEY, []) || [];
+    },
+    async saveChatNames(rows) {
+      const list = local.get(DEMO_CHAT_NAMES_KEY, []) || [];
+      for (const r of rows || []) {
+        const text = String(r.text || '').toUpperCase().replace(/\s+/g, ' ').trim();
+        if (!text || !r.target_id) continue;
+        const at = list.findIndex((x) => x.kind === r.kind && x.text === text && (x.side || '') === (r.side || ''));
+        const row = { id: at >= 0 ? list[at].id : `cn_${Date.now().toString(36)}`, kind: r.kind, text, side: r.side || '', target_id: r.target_id, updated_at: new Date().toISOString(), updated_by: 'Demo' };
+        if (at >= 0) list[at] = row;
+        else list.push(row);
+      }
+      local.set(DEMO_CHAT_NAMES_KEY, list);
+      return list;
+    },
+    async setAi(p) {
+      const cur = aiSettings();
+      const next = { ...cur };
+      for (const k of ['on', 'pictures', 'deletes']) if (k in p) next[k] = !!p[k];
+      if ('dailyCap' in p) next.dailyCap = Number(p.dailyCap);
+      if ('monthBudget' in p) next.monthBudget = Number(p.monthBudget);
+      if ('offFor' in p) next.offFor = p.offFor;
+      local.set(DEMO_AI_KEY, next);
+      return { settings: next };
+    },
+    async aiStatus() {
+      return { settings: aiSettings(), month: localDay().slice(0, 7), usage: {}, monthUsd: 0, today: {} };
     },
     async setReviewDays(days) {
       local.set(DEMO_REVIEW_KEY, days);
@@ -161,8 +371,10 @@ export function demoBackend() {
 
 // onWrite({ version, prev }): called after every save the Sheet accepted (backend v14 and later).
 export function sheetBackend(url, key, { onWrite } = {}) {
-  async function call(action, payload = {}) {
+  async function call(action, payload = {}, timeoutMs = 0) {
     let res;
+    const ctl = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
     try {
       res = await fetch(url, {
         method: 'POST',
@@ -170,9 +382,13 @@ export function sheetBackend(url, key, { onWrite } = {}) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ key, action, ...payload }),
         redirect: 'follow',
+        signal: ctl ? ctl.signal : undefined,
       });
-    } catch {
+    } catch (e) {
+      if (ctl && e && e.name === 'AbortError') { const err = new Error('No answer in 30 seconds.'); err.code = 'timeout'; throw err; }
       throw new Error('No connection to your Google Sheet. Check the signal and try again.');
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     let data;
     try {
@@ -189,6 +405,7 @@ export function sheetBackend(url, key, { onWrite } = {}) {
     if (onWrite && data.version && 'prev' in data) onWrite({ version: data.version, prev: data.prev });
     return data;
   }
+  const callWithTimeout = (action, payload, ms) => call(action, payload, ms);
   return {
     mode: 'sheet',
     ping: () => call('ping'),
@@ -202,10 +419,28 @@ export function sheetBackend(url, key, { onWrite } = {}) {
       for (const t of TABLE_NAMES) tables[t] = data.tables[t] || [];
       return { tables, meta: data.meta || {}, version: data.version || null };
     },
-    async batch(ops) {
-      const data = await call('batch', { ops });
+    async batch(ops, extra = {}) {
+      const data = await call('batch', { ops, ...extra });
       return data.ops;
     },
+    // ---- v17: the Chatbot. `ai` is the only path to the Claude API; the key lives in the Sheet's script (I11). ----
+    async ai(payload) {
+      const data = await callWithTimeout('ai', payload, 30000);
+      return data;
+    },
+    chatDelete: (p) => call('chatDelete', { ...p, via: p.from === 'page' ? '' : 'chat' }),
+    chatRestore: (p) => call('chatRestore', p),
+    async chatDeleted() {
+      return (await call('chatDeleted')).deleted || [];
+    },
+    async chatNames() {
+      return (await call('chatNames')).names || [];
+    },
+    async saveChatNames(rows) {
+      return (await call('saveChatNames', { rows })).names || [];
+    },
+    setAi: (p) => call('setAi', p),
+    aiStatus: () => call('aiStatus'),
     async uploadPhoto({ photo, image, thumb }) {
       const data = await call('uploadPhoto', { photo, image, thumb });
       await blobs.set(`full:${data.row.id}`, image);

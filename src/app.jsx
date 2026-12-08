@@ -1,8 +1,8 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { init, setPendingShare, startAutoSync, useStore } from './store.js';
 import { shareFile } from './export/exports.js';
 import { go, tab, useRoute } from './router.js';
-import { ConfirmHost, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
+import { ConfirmHost, Empty, NavBar, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
 import { FabricDetail, FabricEdit, FabricList } from './screens/fabrics.jsx';
 import { YarnEdit, YarnList } from './screens/yarns.jsx';
 import { RateReview } from './screens/rateReview.jsx';
@@ -19,6 +19,24 @@ import { getIndex } from './store.js';
 
 // The Temporary rates strip sits inside every top bar, so it stays in view while you scroll (B14).
 setNavStrip(TempRatesStrip);
+
+// The Chatbot (1.37.0) loads only when its page is opened; a problem inside it never touches the rest of the app (I9).
+let chatModule = null;
+function ChatLazy() {
+  const [M, setM] = useState(() => chatModule);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (M) return;
+    import('./screens/chat.jsx').then((m) => { chatModule = m.default; setM(() => m.default); }).catch((e) => setErr(e.message || 'Could not load the chat'));
+  }, []);
+  if (M) return <M />;
+  return (
+    <div>
+      <NavBar title="Chatbot" backLabel="Back" backTo="/fabrics" />
+      <Empty title={err ? 'Chat had a problem' : 'Loading…'} text={err ? `${err}. Check the connection and open it again.` : ''} />
+    </div>
+  );
+}
 
 function resolve({ path, query }) {
   const [a, b, c] = path;
@@ -46,6 +64,8 @@ function resolve({ path, query }) {
       return { tab: 'guide', modal: true, el: <Guide key={b || 'home'} topic={b} /> };
     case 'settings':
       return { tab: 'fabrics', modal: true, el: <Settings /> };
+    case 'chat':
+      return { tab: 'fabrics', modal: true, el: <ChatLazy /> };
     case 'changes':
       return { tab: 'fabrics', modal: true, el: <Changes key={query.ref || 'all'} query={query} /> };
     default:
@@ -96,6 +116,13 @@ function onShortcut(e) {
     gAt = 0;
     e.preventDefault();
     go('/yarns/review');
+    return;
+  }
+  if (k === 'c' && gAt && Date.now() - gAt < 1500) {
+    // g then c: the Chatbot (1.37.0)
+    gAt = 0;
+    e.preventDefault();
+    go('/chat');
     return;
   }
   if ((k === 'f' || k === 'y') && gAt && Date.now() - gAt < 1500) {

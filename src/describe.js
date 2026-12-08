@@ -12,7 +12,7 @@ export function sideLabel(lines, idx) {
 }
 
 export function constructionLine(fabric, calc, idx) {
-  const reed = num(fabric.reed);
+  const reed = String(fabric.reed ?? '').trim();
   const rp = reed ? `${reed} × ${calc.ppi ?? '—'}` : `PPI ${calc.ppi ?? '—'}`;
   return `${rp} · ${sideLabel(calc.warp, idx)} × ${sideLabel(calc.weft, idx)}`;
 }

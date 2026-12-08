@@ -2,11 +2,11 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { DEFAULT_TPM_DELTA, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, truthy, yarnDenier, yarnRate } from '../calc.js';
 import { SIDES_PER_MACHINE, spindlesPerSide } from '../machines.js';
 import { rateLabel, yarnSub } from '../describe.js';
-import { canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage } from '../store.js';
+import { canChat, canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage } from '../store.js';
 import { today } from '../schema.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, Row, SearchBox, Section, Segmented, SelectField, TextButton, useWide, History } from '../ui.jsx';
+import { Button, ChatButton, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, Row, SearchBox, Section, Segmented, SelectField, TextButton, useWide, History } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 
 // Amber "Old rate" tag (1.36.0): a base yarn whose rate needs review, or a TPM yarn whose base yarn's does.
@@ -76,7 +76,7 @@ export function YarnList() {
   }, [st.tables, kind, search]);
   return (
     <div>
-      <NavBar large title="Yarns" left={<HelpButton screen="yarns" />} right={<IconButton label="Add yarn" onClick={() => go(`/yarn/new${kind === 'tpm' ? '?kind=tpm' : ''}`)}><Icon.plus size={26} /></IconButton>} />
+      <NavBar large title="Yarns" left={<HelpButton screen="yarns" />} right={<><ChatButton /><IconButton label="Add yarn" onClick={() => go(`/yarn/new${kind === 'tpm' ? '?kind=tpm' : ''}`)}><Icon.plus size={26} /></IconButton></>} />
       <div class="stack flush">
         <SearchBox value={search} onInput={setSearch} placeholder="Search yarns" />
         <div class="pad"><Segmented small label="Yarn kind" options={[{ value: 'all', label: 'All' }, { value: 'base', label: 'Base' }, { value: 'tpm', label: 'TPM' }]} value={kind} onChange={setKind} /></div>
@@ -334,7 +334,7 @@ function YarnEditForm({ id, query }) {
           <UsedIn yarn={existing} idx={idx} tpm={tpm} inUse={!!(usage.fabrics || usage.tpmChildren)} />
           <div class="danger-zone">
             <Button kind="danger" disabled={!!(usage.fabrics || usage.tpmChildren)} onClick={async () => {
-              if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: 'Its rate history goes too, for everyone.', yes: `Delete ${existing.name}`, danger: true }))) return;
+              if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: canChat() ? 'Its rate history and TFO speeds go too, for everyone. The owner can restore it from Settings → Chatbot → Recently deleted for 30 days.' : 'Its rate history goes too, for everyone.', yes: `Delete ${existing.name}`, danger: true }))) return;
               try {
                 await deleteYarn(existing.id);
                 allowLeave();

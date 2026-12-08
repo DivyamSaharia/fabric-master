@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getIndex, me, people, refresh, resetDemo, reviewDaysNow, reviewInfo, saveSettings, setReviewDays, testConnection, toast, useStore } from '../store.js';
+import { aiMeta, aiStatus, canChat, chatRestoreItem, getIndex, listDeleted, me, people, refresh, resetDemo, reviewDaysNow, reviewInfo, saveSettings, setAiSettings, setReviewDays, testConnection, toast, useStore } from '../store.js';
 import { num } from '../calc.js';
 import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Field, Icon, NavBar, NumField, Row, Section, Segmented, Sheet, useWide, whenText } from '../ui.jsx';
+import { Button, Field, Icon, NavBar, NumField, Row, Section, Segmented, Sheet, Toggle, useWide, whenText } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 import { exportListXlsx, openWhatsAppText } from '../export/exports.js';
 import { computeRows } from './fabrics.jsx';
 
-export const APP_VERSION = '1.36.0';
+export const APP_VERSION = '1.37.0';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -207,6 +207,97 @@ function ReviewDaysSection({ owner }) {
   );
 }
 
+// The Chatbot (1.37.0, section 15), owner only: switches, who may use the assistant, limits, use this month, Recently deleted.
+function ChatbotSection({ owner, sheet }) {
+  const st = useStore();
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState('');
+  const [cap, setCap] = useState('');
+  const [budget, setBudget] = useState('');
+  const [busy, setBusy] = useState('');
+  const [deleted, setDeleted] = useState(null);
+  const [list, setList] = useState([]);
+  const meta = aiMeta();
+  async function load() {
+    setError('');
+    try {
+      const r = await aiStatus();
+      setStatus(r);
+      setCap(String(r.settings.dailyCap));
+      setBudget(String(r.settings.monthBudget));
+      if (sheet) setList(await people.list());
+    } catch (e) {
+      setError(e.message);
+    }
+    try {
+      setDeleted(await listDeleted());
+    } catch {
+      setDeleted([]);
+    }
+  }
+  useEffect(() => { if (owner && canChat()) load(); }, [st.settings.url, st.settings.key, owner]);
+  if (!canChat()) return <Section header="Chatbot"><Row label="Needs backend v17" sub="Update the script in your Google Sheet to use the Chatbot." /></Section>;
+  if (!owner) return <Section header="Chatbot" footer="The owner switches the assistant, pictures and deletes through chat on or off."><Row label="Assistant" value={meta.on ? `${meta.left} of ${meta.cap} messages left today` : meta.reason === 'person' ? 'Off for you' : 'Off'} /><Row label="Open the Chatbot" onClick={() => go('/chat')} chevron /></Section>;
+  const set = async (patch, done) => {
+    setBusy('set');
+    try {
+      await setAiSettings(patch);
+      await load();
+      toast(done || 'Saved');
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+    setBusy('');
+  };
+  const s = status ? status.settings : null;
+  const offFor = new Set((s && s.offFor) || []);
+  return (
+    <>
+      <Section header="Chatbot" footer={s ? `Claude ${s.model} reads, ${s.modelRetry} is the retry. Paid from your API credit; the key stays in the Sheet's script.${s.hasKey ? '' : ' No CLAUDE_KEY in the script properties yet.'}` : error || 'Loading…'}>
+        <Row label="Open the Chatbot" onClick={() => go('/chat')} chevron />
+        {s ? (
+          <>
+            <Toggle label="Assistant (everyone)" value={s.on} onChange={(v) => set({ on: v }, v ? 'Assistant on' : 'Assistant off: the basic reader stays')} />
+            <Toggle label="Pictures" value={s.pictures} onChange={(v) => set({ pictures: v })} />
+            <Toggle label="Deletes through chat" value={s.deletes} onChange={(v) => set({ deletes: v })} />
+            <NumField label="Messages per person per day" value={cap} onInput={setCap} />
+            <NumField label="Monthly budget" prefix="$" value={budget} onInput={setBudget} />
+            {num(cap) !== s.dailyCap || num(budget) !== s.monthBudget ? <Row label={busy ? 'Saving…' : 'Save limits'} onClick={() => set({ dailyCap: num(cap), monthBudget: num(budget) }, 'Limits saved')} chevron /> : null}
+          </>
+        ) : null}
+      </Section>
+      {s && sheet ? (
+        <Section header="Who may use the assistant" footer="Everyone with a key can use it unless switched off here. All use is paid from your credit.">
+          {list.map((p) => <Toggle label={p.role === 'owner' ? `${p.name} (you)` : p.name} value={!offFor.has(p.id)} onChange={(v) => { if (p.role === 'owner') return; const next = new Set(offFor); if (v) next.delete(p.id); else next.add(p.id); set({ offFor: [...next] }); }} />)}
+        </Section>
+      ) : null}
+      {status ? (
+        <Section header={`Use in ${status.month}`} footer={`$${status.monthUsd.toFixed(2)} of $${s.monthBudget} this month.`}>
+          {Object.keys(status.usage).length ? Object.entries(status.usage).map(([who, u]) => <Row label={(list.find((p) => p.id === who) || {}).name || who} value={`${u.messages} messages`} valueSub={`$${u.usd.toFixed(3)}`} />) : <Row label="No assistant use yet this month" />}
+        </Section>
+      ) : null}
+      <Section header="Recently deleted" footer="Deleted fabrics and yarns can be restored for 30 days. Photo files stay until then.">
+        {deleted === null ? <Row label="Loading…" /> : null}
+        {deleted && !deleted.length ? <Row label="Nothing deleted in the last 30 days" /> : null}
+        {(deleted || []).map((d) => (
+          <Row label={d.name} sub={`${d.kind} · ${whenText(d.when) || d.when.slice(0, 10)} · ${d.who}${d.from === 'page' ? '' : ' · via chat'}`} value={d.state === 'restored' ? 'Restored' : busy === d.deleteId ? 'Restoring…' : undefined} onClick={d.state === 'restored' ? undefined : async () => {
+            if (!(await askConfirm({ title: `Restore ${d.name}?`, text: 'Everything it had goes back as it was.', yes: `Restore ${d.name}` }))) return;
+            setBusy(d.deleteId);
+            try {
+              const r = await chatRestoreItem(d.deleteId);
+              toast(`Restored ${r.label}${r.leftOut && r.leftOut.length ? ` (left out: ${r.leftOut.join(', ')})` : ''}`);
+              setDeleted(await listDeleted());
+            } catch (e) {
+              toast(e.message, 'error');
+            }
+            setBusy('');
+          }} chevron={d.state !== 'restored'} />
+        ))}
+      </Section>
+    </>
+  );
+}
+
 export function Settings() {
   const st = useStore();
   const wide = useWide();
@@ -289,6 +380,8 @@ export function Settings() {
       {who && who.role === 'owner' && st.settings.mode === 'sheet' ? <People /> : null}
 
       <ReviewDaysSection owner={st.settings.mode !== 'sheet' || (who && who.role === 'owner')} />
+
+      <ChatbotSection owner={st.settings.mode !== 'sheet' || (who && who.role === 'owner')} sheet={st.settings.mode === 'sheet'} />
 
       <Section header="Data" footer="Bulk import: paste rows straight into the Sheet's tabs, keeping the header row. The app picks them up on the next reload.">
         <Row label="Export all fabrics to Excel" onClick={async () => {

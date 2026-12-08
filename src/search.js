@@ -19,6 +19,7 @@ const OTHER_PLACES = [
   ['/guide', 'Guide', 'Help for every screen'], ['/settings', 'Settings', 'Connection, people, what’s new'],
   ['/changes', 'Recent changes', 'Who changed what'],
   ['/yarns/review', 'Yarn rates to review', 'Old rates · Same rate or a new rate · key g then r'],
+  ['/chat', 'Chatbot', 'Add, edit or delete fabrics and yarns in words or from a picture · key g then c'],
 ];
 
 const low = (s) => String(s || '').toLowerCase();
