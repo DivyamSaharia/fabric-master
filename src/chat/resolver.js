@@ -225,8 +225,9 @@ function resolveFabric(draft, ctx) {
           const whole = resolveYarnText(text, side, ctx, null);
           const head = resolveYarnText(glued[1], side, ctx, null);
           if (whole.how !== 'exact' && whole.how !== 'alias' && (head.how === 'exact' || head.how === 'alias')) {
-            st.notes.lines.push(`"${text}" read as ${glued[1]}, weft number ${glued[2]}`);
-            text = glued[1]; number = glued[2];
+            const qid = `glued:weft:${i}`;
+            if (!a[qid]) return question({ id: qid, kind: 'choice', title: `"${text}": is ${glued[2]} the weft number?`, text: `${head.pick.name} is in the master; "${text}" is not.`, options: [{ value: 'number', label: `Yes: ${head.pick.name}, weft number ${glued[2]}` }, { value: 'name', label: `No: "${text}" is the yarn` }] });
+            if (a[qid] === 'number') { st.notes.lines.push(`"${text}" read as ${head.pick.name}, weft number ${glued[2]}`); text = glued[1]; number = glued[2]; }
           }
         }
       }
@@ -673,6 +674,9 @@ function resolveRates(draft, ctx) {
   const raw = draft.raw;
   const rows = [];
   const list = raw.rates && raw.rates.length ? raw.rates.map((r) => ({ item: r.yarn, how: 'set', value: r.rate, date: r.date })) : raw.changes.filter((c) => c.field === 'rate').map((c) => ({ item: c.item, how: c.how, value: c.value, date: (raw.changes.find((d) => d.field === 'rate_date' && tidy(d.item) === tidy(c.item)) || {}).value || '' }));
+  // end gate: a date given for a yarn that has no rate in the message is not silently dropped
+  const strayDate = !(raw.rates && raw.rates.length) && (raw.changes || []).find((d) => d.field === 'rate_date' && !raw.changes.some((c) => c.field === 'rate' && tidy(c.item) === tidy(d.item)));
+  if (strayDate) return question({ id: 'info', kind: 'info', title: `The date "${strayDate.value}" is for ${strayDate.item}, but no rate is given for it.`, text: 'Give the rate and its date for the same yarn.' });
   if (list.length > 20) return question({ id: 'toomany', kind: 'info', title: 'Up to 20 rates at a time.', text: 'Send the rest in another message.' });
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
@@ -801,7 +805,10 @@ function resolveChanges(draft, ctx) {
   for (const c of changes) {
     const col = FABRIC_COL[c.field];
     if (c.field === 'name') { f.name = c.value; f._given.name = true; ticked.name = true; continue; }
-    if (col && c.field === 'weave') { f.weave = weaveOf(c.value) || c.value; ticked.weave = true; continue; }
+    if (col && c.field === 'weave') {
+      if (!weaveOf(c.value)) return question({ id: 'info', kind: 'info', title: `"${c.value}" is not a weave.`, text: 'Weave is Plain, Cam or Dobby.' });
+      f.weave = weaveOf(c.value); ticked.weave = true; continue;
+    }
     if (col && c.field !== 'name') { f[c.field] = val(c, num(t[col])); ticked[c.field] = true; continue; }
     if (c.field === 'warp_yarn' || c.field === 'weft_yarn') {
       const side = c.field === 'warp_yarn' ? 'warp' : 'weft';

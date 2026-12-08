@@ -486,7 +486,9 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     gas.fetch.reply = apiReply(fab({ weave: '' }));
     expect(gas.ctx.aiTestOne_(text, s)).toEqual({ result: 'pass' });
     gas.fetch.reply = apiReply(fab({ weave: 'twill' }));
-    expect(gas.ctx.aiTestOne_(text, s)).toMatchObject({ result: 'miss' });
+    expect(gas.ctx.aiTestOne_(text, s)).toEqual({ result: 'pass' }); // not a weave: the app asks, nothing wrong reaches the card
+    gas.fetch.reply = apiReply(fab({ weave: 'dobby' }));
+    expect(gas.ctx.aiTestOne_(text, s)).toMatchObject({ result: 'miss' }); // a real weave that is wrong is a miss
     gas.fetch.reply = apiReply(fab({ weft: [{ yarn: '30s Viscose 2', number: '' }, { yarn: '50D Polyester FDY 1', number: '' }] }));
     expect(gas.ctx.aiTestOne_(text, s)).toEqual({ result: 'pass' });
     gas.fetch.reply = apiReply(fab({ weft: [{ yarn: '30s Viscose 3', number: '' }, { yarn: '50D Polyester FDY 1', number: '' }] }));

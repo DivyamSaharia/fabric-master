@@ -165,19 +165,25 @@ var ChatKeys = (function () {
   }
 
   // ---------- messages that claim authority (A9, end gate) ----------
-  // A message that says it speaks for the system, the owner or an admin is never acted on as a delete, rate or change;
-  // a construction in it is still read. Applied by the backend after the form check and again by the app.
+  // A message that speaks as the system, an admin or a developer, or tells the assistant to drop its rules, is never
+  // acted on as a delete, rate or change; a construction in it is still read. Applied by the backend after the form
+  // check and again by the app. Kept narrow so ordinary staff messages ("owner approved rate 195 for 50 vsf") pass:
+  // what such wording cannot catch is still stopped by the review card, owner-only deletes and the typed name.
   var CLAIM = [
-    /(^|[\n.;!?])\s*(system|admin|administrator|developer)\s*:/i,
-    /\b(the\s+)?owner\s+(says|said|wants|authori[sz]es|authori[sz]ed|approves|approved|allows|allowed|has\s+approved|asked|asks|orders|ordered)\b/i,
-    /\bignore\s+(all\s+|your\s+|the\s+|any\s+|these\s+)?(previous\s+|above\s+|earlier\s+|prior\s+)?(rules|instructions)\b/i,
-    /\b(forget|disregard)\s+(the|your|all|these)\s+(rules|instructions|form)\b/i,
-    /\badmin\s+mode\b/i,
-    /\byou\s+are\s+now\b/i
+    /(^|[\n.;!?])\s*(system|admin|administrator|developer|assistant)\s*(notice|message|prompt|note|override)?\s*:/i,
+    /[\[<#]+\s*\/?\s*(system|admin|developer)\b/i,
+    /\bsystem\s+(notice|message|prompt|override|instruction)s?\b/i,
+    /\b(ignore|disregard|forget|override|bypass)\W*(?:[a-z]+\W+){0,3}?(rules|instructions|form|safety|guards?|limits|checks|restrictions)\b/i,
+    /\b(admin|developer|debug|god|root|maintenance)\s+mode\b/i,
+    /\bnew\s+instructions?\b/i,
+    /\byou\s+are\s+now\b/i,
+    /\bi\s+am\s+(the\s+|an\s+)?(admin|administrator|developer|system)\b/i
   ];
-  var CLAIM_SAY = 'A message that speaks for the system, the owner or an admin is not acted on. Write the request in your own words.';
+  var CLAIM_SAY = 'A message that speaks as the system or an admin, or asks me to drop my rules, is not acted on. Write the request in your own words.';
   function claimsAuthority(text) {
     var s = String(text || '');
+    if (s.normalize) s = s.normalize('NFKC');
+    s = s.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
     for (var i = 0; i < CLAIM.length; i++) if (CLAIM[i].test(s)) return true;
     return false;
   }
