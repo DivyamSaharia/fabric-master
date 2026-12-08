@@ -40,15 +40,15 @@ export function splitLine(line) {
 }
 
 // T3/T4/T5: one side's text → lines [{ yarn, number }] (weft) or [{ yarn, ends }] (warp).
-// "10 VSF=25.63, 30 VSF=17.37" | "20/1 sd poly mono 6000" | "60s vsf 2"
+// "12 VSF=25.63, 50 VSF=17.37" | "24/1 sd poly mono 6000" | "80s vsf 2"
 export function splitYarns(text, side) {
-  // a "/" is part of a yarn name (20/1, 60/24, 2/46), never a separator (T1)
+  // a "/" is part of a yarn name (20/1, 70/24, 2/60), never a separator (T1)
   const parts = String(text || '').split(/\s*[,;]\s*|\s+\+\s+|\s+and\s+/i).map((s) => s.trim()).filter(Boolean);
   return parts.map((p) => {
     // a number after = or : is the line's number; a trailing number of 2+ digits after a space is too (ends, or a weft number)
     let m = p.match(/^(.*?)\s*[=:]\s*([0-9][0-9.,]*)\s*(ends|picks?|%)?$/i);
     if (!m) m = p.match(/^(.+?)\s+([0-9][0-9.,]*)\s*(ends|picks?|%)?$/i);
-    // the yarn part must look like a yarn: letters, or a count with a slash ("2/46", "150/216")
+    // the yarn part must look like a yarn: letters, or a count with a slash ("2/60", "160/216")
     if (m && m[1] && /[a-z]|\d\/\d/i.test(m[1])) return side === 'warp' ? { yarn: m[1].trim(), ends: m[2] } : { yarn: m[1].trim(), number: m[2] + (m[3] === '%' ? '%' : '') };
     return side === 'warp' ? { yarn: p, ends: '' } : { yarn: p, number: '' };
   });
@@ -113,7 +113,7 @@ export function readText(text) {
   }
   const useful = got.filter((f) => f.name || f.rs || f.pick || f.warp.length || f.weft.length);
   if (!useful.length) return checkProposal({ action: 'unclear', say: 'I could not find a construction in that. Use the menu below, or type it as Quality / Warp / Ends / RS / Weft / Pick lines.' }).proposal;
-  return checkProposal({ action: 'fabric', fabrics: useful, say: useful.length > 1 ? `${useful.length} qualities read.` : 'Read with the basic reader.' }).proposal;
+  return checkProposal({ action: 'fabric', fabrics: useful, say: useful.length > 1 ? `${useful.length} qualities read. Check each card.` : 'Read as a construction. Check the card.' }).proposal;
 }
 
 // The number rules (T2, T4, T5) applied to one proposal fabric, from either reader, so both give the same draft.

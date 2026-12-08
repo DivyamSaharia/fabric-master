@@ -191,12 +191,12 @@ export function demoProposal(message) {
   const m = String(message || '').trim();
   const low = m.toLowerCase();
   let d;
-  if ((d = low.match(/^(?:delete|remove)\s+(?:the\s+)?(?:(fabric|yarn)\s+)?(.+)$/))) return checkProposal({ action: d[1] === 'yarn' ? 'delete_yarn' : 'delete_fabric', delete: { kind: d[1] || '', item: d[2] }, say: 'A delete.' }).proposal;
-  if ((d = low.match(/^restore\s+(.+)$/))) return checkProposal({ action: 'restore', delete: { kind: '', item: d[1] }, say: 'A restore.' }).proposal;
-  if ((d = m.match(/^(?:make|set|change)\s+(.+?)\s+(pick|ppi|rs|reed|price|weave)\s+(?:to\s+)?(.+)$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: d[2].toLowerCase() === 'ppi' ? 'pick' : d[2].toLowerCase(), how: 'set', value: d[3] }], say: 'A change.' }).proposal;
-  if ((d = m.match(/^([+-]\s*\d+(?:\.\d+)?)\s*%?\s+on\s+(.+)$/i))) return checkProposal({ action: 'rates', changes: [{ item: d[2], field: 'rate', how: /%/.test(d[1]) ? 'percent' : 'add', value: d[1].replace(/\s/g, '') }], say: 'A rate change.' }).proposal;
-  if ((d = m.match(/^(.+?)\s+(?:is|rate)\s+(?:₹|rs\.?\s*)?(\d+(?:\.\d+)?)(?:\s+from\s+(.+))?$/i))) return checkProposal({ action: 'rates', rates: [{ yarn: d[1], rate: d[2], date: d[3] || '' }], say: 'A yarn rate.' }).proposal;
-  if ((d = m.match(/^add\s+yarn\s+(.+)$/i))) return checkProposal({ action: 'yarn', yarn: { name: d[1] }, say: 'A new yarn.' }).proposal;
+  if ((d = low.match(/^(?:delete|remove)\s+(?:the\s+)?(?:(fabric|yarn)\s+)?(.+)$/))) return checkProposal({ action: d[1] === 'yarn' ? 'delete_yarn' : 'delete_fabric', delete: { kind: d[1] || '', item: d[2] }, say: 'I read this as a delete. Check the card.' }).proposal;
+  if ((d = low.match(/^restore\s+(.+)$/))) return checkProposal({ action: 'restore', delete: { kind: '', item: d[1] }, say: 'I read this as a restore.' }).proposal;
+  if ((d = m.match(/^(?:make|set|change)\s+(.+?)\s+(pick|ppi|rs|reed|price|weave)\s+(?:to\s+)?(.+)$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: d[2].toLowerCase() === 'ppi' ? 'pick' : d[2].toLowerCase(), how: 'set', value: d[3] }], say: 'I read this as a change to the open draft.' }).proposal;
+  if ((d = m.match(/^([+-]\s*\d+(?:\.\d+)?)\s*%?\s+on\s+(.+)$/i))) return checkProposal({ action: 'rates', changes: [{ item: d[2], field: 'rate', how: /%/.test(d[1]) ? 'percent' : 'add', value: d[1].replace(/\s/g, '') }], say: 'I read this as a yarn rate change. Check the card.' }).proposal;
+  if ((d = m.match(/^(.+?)\s+(?:is|rate)\s+(?:₹|rs\.?\s*)?(\d+(?:\.\d+)?)(?:\s+from\s+(.+))?$/i))) return checkProposal({ action: 'rates', rates: [{ yarn: d[1], rate: d[2], date: d[3] || '' }], say: 'I read this as a new yarn rate. Check the card.' }).proposal;
+  if ((d = m.match(/^add\s+yarn\s+(.+)$/i))) return checkProposal({ action: 'yarn', yarn: { name: d[1] }, say: 'I read this as a new yarn.' }).proposal;
   const read = readText(m);
   if (read.action === 'fabric') return read;
   return checkProposal({ action: 'outside' }).proposal;

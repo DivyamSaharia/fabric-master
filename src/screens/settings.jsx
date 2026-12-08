@@ -251,13 +251,14 @@ function ChatbotSection({ owner, sheet }) {
   };
   const s = status ? status.settings : null;
   const offFor = new Set((s && s.offFor) || []);
+  const modelName = (m) => { const x = String(m || '').match(/(haiku|sonnet|opus)-?(\d+)?-?(\d+)?/i); return x ? `${x[1][0].toUpperCase()}${x[1].slice(1)}${x[2] ? ` ${x[2]}${x[3] ? `.${x[3]}` : ''}` : ''}` : m; };
   return (
     <>
-      <Section header="Chatbot" footer={s ? `Claude ${s.model} reads, ${s.modelRetry} is the retry. Paid from your API credit; the key stays in the Sheet's script.${s.hasKey ? '' : ' No CLAUDE_KEY in the script properties yet.'}` : error || 'Loading…'}>
+      <Section header="Chatbot" footer={s ? `The assistant reads with Claude (${modelName(s.model)}; a second reading by ${modelName(s.modelRetry)} when needed), paid from your API credit. The Claude key is kept only in the Sheet's script, never on a phone.${s.hasKey ? '' : ' No Claude key yet: add CLAUDE_KEY in the script properties (Extensions → Apps Script → Project Settings).'}` : error || 'Loading…'}>
         <Row label="Open the Chatbot" onClick={() => go('/chat')} chevron />
         {s ? (
           <>
-            <Toggle label="Assistant (everyone)" value={s.on} onChange={(v) => set({ on: v }, v ? 'Assistant on' : 'Assistant off: the basic reader stays')} />
+            <Toggle label="Assistant" sub="for everyone with a key; switch people off below" value={s.on} onChange={(v) => set({ on: v }, v ? 'Assistant on' : 'Assistant off: the basic reader stays')} />
             <Toggle label="Pictures" value={s.pictures} onChange={(v) => set({ pictures: v })} />
             <Toggle label="Deletes through chat" value={s.deletes} onChange={(v) => set({ deletes: v })} />
             <NumField label="Messages per person per day" value={cap} onInput={setCap} />

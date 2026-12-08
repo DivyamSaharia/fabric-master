@@ -282,7 +282,7 @@ export const TOPICS = [
       'Fill in the boxes still needed, such as the weave.',
       'Read the card. It shows exactly what will be written. Tap **Save**.',
       'For a change, type it in words: "make Gajji Silk 64 pick 78".',
-      'For a rate: "60s vsf is 190 from 5 Dec".',
+      'For a rate: "30s viscose is 190 from 5 Dec".',
     ],
     tips: [
       'Nothing is written until you tap Save on a card. The assistant only reads; the app checks and writes.',

@@ -7,7 +7,7 @@
 // the review card when there is none.
 import { nameLike, matchYarn, parseMaster, constructionLike, constructionOf } from './match.js';
 import { fabricKey, parseYarn, yarnKey } from './keys.js';
-import { parseNumber, rsFrom, weftMode, weightKgPer100 } from './reader.js';
+import { parseNumber, readText, rsFrom, weftMode, weightKgPer100 } from './reader.js';
 import { DEFAULT_TPM_DELTA, NE_TO_DENIER, fabricLabel, isTpm, num, rsText, stripRfd, yarnDenier } from '../calc.js';
 import { newId, today } from '../schema.js';
 
@@ -80,8 +80,8 @@ export function resolveYarnText(text, side, ctx, target) {
   // Y4: on the "Changes to X" path, X's yarn on that side heads the candidates
   if (target && m.how !== 'exact' && m.how !== 'alias') {
     const own = (ctx.idx.linesByFabric[target.id] || []).filter((l) => l.side === side).map((l) => ctx.idx.yarnsById[l.yarn_id]).filter(Boolean);
-    const extra = own.filter((y) => !m.options.some((o) => o.yarn.id === y.id)).map((y) => ({ yarn: y, p: parseYarn(y.name), tier: 2, why: `${labelOf(target)} uses it here` }));
-    const marked = m.options.map((o) => (own.some((y) => y.id === o.yarn.id) ? { ...o, why: `${labelOf(target)} uses it here`, tier: Math.min(o.tier, 2) } : o));
+    const extra = own.filter((y) => !m.options.some((o) => o.yarn.id === y.id)).map((y) => ({ yarn: y, p: parseYarn(y.name), tier: -1, why: `${labelOf(target)} uses it here` }));
+    const marked = m.options.map((o) => (own.some((y) => y.id === o.yarn.id) ? { ...o, why: `${labelOf(target)} uses it here`, tier: -1 } : o));
     const options = [...extra, ...marked].sort((a, b) => a.tier - b.tier);
     if (options.length) return { ...m, how: 'ask', pick: null, options };
   }
@@ -205,6 +205,8 @@ function resolveFabric(draft, ctx) {
     }
   }
   for (const x of parts) if (!target || x.f.id !== target.id) st.notes.lines.push(`Similar name: ${labelOf(x.f)}`);
+  // F7a: once the fabric itself is found, names that only sound alike are lines on the card, not questions
+  if (own) for (const x of alike) if (x.f.id !== own.f.id && !a[`same:${x.f.id}`]) st.notes.lines.push(`Sounds like: ${labelOf(x.f)}`);
   }
   // --- yarns (section 9) ---
   const sides = { warp: raw.warp || [], weft: raw.weft || [] };
@@ -448,7 +450,7 @@ export function buildCard(draft, ctx, s) {
     if (r && g !== null) rm += (g / 1000) * (num(r.rate) + (l.master && isTpm(l.master) ? (num(l.master.tpm_delta) ?? DEFAULT_TPM_DELTA) : 0));
     else rmOk = false;
   }
-  const sanity = gpmOk && gpm ? `${gpm.toFixed(1)} g/m${f.greige_width ? `, GSM ${(gpm / (f.greige_width * 0.0254)).toFixed(1)}` : f.rs ? `, GSM ${(gpm / (f.rs * 0.0254)).toFixed(1)} on reed space` : ''}${rmOk ? `, RM ₹${rm.toFixed(2)}/m` : ''}` : '';
+  const sanity = gpmOk && gpm ? `${gpm.toFixed(1)} g/m${f.greige_width ? `, GSM ${(gpm / (f.greige_width * 0.0254)).toFixed(1)}` : f.rs ? `, GSM ${(gpm / (f.rs * 0.0254)).toFixed(1)} on reed space` : ''}${rmOk ? `, raw material ₹${rm.toFixed(2)}/m` : ''}` : '';
   const yarnLines = (side) => lines[side].filter((l) => l.how !== 'blank').map((l) => ({ key: l.key, side, text: l.text, name: l.master ? l.master.name : l.newYarn ? l.newYarn.name : l.text, isNew: l.how === 'new', yarnId: l.yarnId, ends: side === 'warp' ? parseNumber(l.ends).value : undefined, share: side === 'weft' ? shareOf(l, wm) : undefined, number: l.number, newYarn: l.newYarn, newBase: l.newBase || null }));
   const card = {
     mode, target, title: mode === 'edit' ? `Changes to ${labelOf(target)}` : `New fabric: ${fabricLabel({ name: f.name, reed_space_in: f.rs, finish: f.finish })}`,
@@ -646,13 +648,13 @@ function pickItem(draft, text, ctx, qid, kinds, title) {
     if (f) return { kind: 'fabric', item: f };
     if (y) return { kind: 'yarn', item: y };
   }
-  if (!found) return { question: question({ id: qid, kind: 'search', title: title || `Which item is "${text}"?`, text: 'Nothing in the master has this name. Search for it.', kinds }) };
+  if (!found) return { question: question({ id: qid, kind: 'search', title: title || `Which fabric or yarn is "${text}"?`, text: 'Nothing in the master has this name. Search for it, or say it another way.', kinds }) };
   if (found.pick) return { question: question({ id: qid, kind: 'choice', title: `Which one is "${text}"?`, options: found.pick.map((x) => ({ value: x.item.id, label: itemLabel(x), sub: x.kind === 'fabric' ? constructionText(x.item, ctx) : '' })) }) };
   if (found.maybe) return { question: question({ id: qid, kind: 'choice', title: `"${text}" is not in the master. Did you mean one of these?`, options: [...found.maybe.map((x) => ({ value: x.item.id, label: itemLabel(x) })), { value: 'none', label: 'None of these' }], kinds, search: true }) };
   return found;
 }
 
-// E8/E9/E11: "60s vsf is 190 from 5 Dec", "+5 on 30 VSF", "3% up on 150/216" → rate rows with their ticks.
+// E8/E9/E11: "80s vsf is 190 from 5 Dec", "+5 on 50 VSF", "3% up on 160/216" → rate rows with their ticks.
 function resolveRates(draft, ctx) {
   const raw = draft.raw;
   const rows = [];
@@ -681,13 +683,39 @@ function resolveRates(draft, ctx) {
     if (to === null || !(to > 0)) return question({ id: 'info', kind: 'info', title: `No rate in "${r.value}".`, text: 'Give the rate per kg.' });
     const date = dateFrom(r.date, ctx.now || today());
     if (date > (ctx.now || today())) return question({ id: 'info', kind: 'info', title: "A yarn rate can't be dated after today.", text: `${r.date} is in the future.` });
-    const row = { key: `rate:${i}`, yarn, from: cur, to, date, ticked: draft.ticks && draft.ticks[`rate:${i}`] !== undefined ? draft.ticks[`rate:${i}`] : true, big: cur !== null && Math.abs(to - cur) / cur > 0.25, id: draft.ids.rates[`rate:${i}`] || (draft.ids.rates[`rate:${i}`] = newId('r')) };
+    const row = { key: `rate:${i}`, yarn, from: cur, to, date, ticked: draft.ticks && draft.ticks[`rate:${i}`] !== undefined ? draft.ticks[`rate:${i}`] : true, big: cur !== null && Math.abs(to - cur) / cur > 0.25, id: draft.ids.rates[`rate:${i}`] || (draft.ids.rates[`rate:${i}`] = newId('r')), updatedAt: yarn.updated_at || '', fromId: current ? current.id : '' };
     // K6: a change over 25% asks once, per row
     if (row.big && !draft.confirmed[row.key] && row.ticked) return question({ id: `big:${i}`, kind: 'confirm', title: `${yarn.name}: ₹${cur} → ₹${to} is a change of ${Math.round((Math.abs(to - cur) / cur) * 100)}%. Right?`, options: [{ value: 'yes', label: 'Yes, that is right' }, { value: 'no', label: 'No, leave it out' }], confirmKey: row.key, untick: row.key });
     rows.push(row);
   }
   const card = { kind: 'rates', title: rows.filter((r) => r.yarn).length === 1 ? `Yarn rate: ${rows.find((r) => r.yarn).yarn.name}` : `${rows.filter((r) => r.yarn).length} yarn rates`, rows, canSave: rows.some((r) => r.yarn && r.ticked), nothing: !rows.some((r) => r.yarn) };
   return { type: 'review', card };
+}
+
+// S1 for a rates card: what the card showed, as a string, so a save can tell whether the master moved meanwhile
+// (a new rate on another device changes `from`, and so `to` for a +5 or a 3% change).
+export function ratesCardKey(card) {
+  return (card.rows || []).filter((r) => r.yarn).map((r) => [r.yarn.id, r.from, r.to, r.date, r.fromId].join('|')).join('\n');
+}
+
+// A7, A9, X2, enforced by code: a picture, or a message the basic reader finds a whole construction in, can only add or
+// change the quality it shows, whatever the AI called it; "all", "every" and the like name no single item.
+const BULK = /^(?:all|every|each|any)\b|\b(?:all|every)\s+(?:the\s+)?(?:fabrics|yarns|rates|qualities|items)\b|\bevery(?:thing|one)\b/i;
+const fullConstruction = (f) => f.warp.length + f.weft.length > 0 && [f.name, f.rs, f.pick, f.warp.length, f.weft.length].filter(Boolean).length >= 3;
+export function guardProposal(p, { pic = false, message = '' } = {}) {
+  if (p.action === 'outside' || p.action === 'unclear') return { p };
+  const byReader = !pic && message && p.action !== 'draft' ? readText(message) : null;
+  const readerFabrics = byReader && byReader.action === 'fabric' ? byReader.fabrics.filter(fullConstruction) : [];
+  const isConstruction = p.fabrics.length > 0 || readerFabrics.length > 0;
+  if (pic && !p.fabrics.length) return { refuse: 'A picture can only add or change the quality it shows.' };
+  let note = '';
+  if ((pic || isConstruction) && (p.rates.length || p.changes.length || p['delete'].kind || !['fabric', 'draft'].includes(p.action))) {
+    p = { ...p, action: 'fabric', fabrics: p.fabrics.length ? p.fabrics : readerFabrics, rates: [], changes: [], delete: { kind: '', item: '' } };
+    note = 'Only the construction was read; the rest of that message was left alone.';
+  }
+  const bulk = BULK.test(p['delete'].item || '') || p.rates.some((r) => BULK.test(r.yarn || '')) || p.changes.some((c) => BULK.test(c.item || ''));
+  if (bulk) return { refuse: 'One at a time: name the fabric or yarn.' };
+  return { p, note };
 }
 
 // E11: "5 Dec" → the latest such day not after today; "2026-12-05", "5/12", "05-12-2026" also read.
@@ -707,12 +735,17 @@ export function dateFrom(text, now) {
     mm = s.match(/^(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?$/);
     if (mm) { d = Number(mm[1]); m = Number(mm[2]); y = mm[3] ? Number(mm[3].length === 2 ? `20${mm[3]}` : mm[3]) : null; }
   }
-  if (!d || !m || m < 1 || m > 12) return now;
+  if (!d || !m || m < 1 || m > 12 || d > 31) return now;
+  // a day that month does not have (31 Nov, 29 Feb in most years) is not a date
+  const real = (yy) => { const t = new Date(Date.UTC(yy, m - 1, d)); return t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
   if (y === null) {
     const yr = Number(now.slice(0, 4));
-    const cand = `${yr}-${p(m)}-${p(d)}`;
-    y = cand > now ? yr - 1 : yr;
-  }
+    for (let k = 0; k < 8; k++) {
+      const cand = `${yr - k}-${p(m)}-${p(d)}`;
+      if (cand <= now && real(yr - k)) { y = yr - k; break; }
+    }
+    if (y === null) return now;
+  } else if (!real(y)) return now;
   return `${y}-${p(m)}-${p(d)}`;
 }
 
@@ -870,7 +903,7 @@ function resolveDelete(draft, ctx) {
   if (!ctx.owner) return question({ id: 'info', kind: 'info', title: 'Only the owner can delete through chat.' });
   if (ctx.deletesOff) return question({ id: 'info', kind: 'info', title: 'Deletes through chat are switched off in Settings.' });
   const kinds = raw.delete.kind === 'yarn' ? ['yarn'] : raw.delete.kind === 'fabric' ? ['fabric'] : ['fabric', 'yarn'];
-  const picked = pickItem(draft, raw.delete.item, ctx, 'item', kinds, `Which ${kinds.length === 1 ? kinds[0] : 'item'} is "${raw.delete.item}"?`);
+  const picked = pickItem(draft, raw.delete.item, ctx, 'item', kinds, `Which ${kinds.length === 1 ? kinds[0] : 'fabric or yarn'} is "${raw.delete.item}"?`);
   if (picked.question) return picked.question;
   const idx = ctx.idx;
   if (picked.kind === 'yarn') {

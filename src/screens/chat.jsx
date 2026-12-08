@@ -13,7 +13,7 @@ import { fmt, isTpm, num } from '../calc.js';
 import { today } from '../schema.js';
 import { OUTSIDE_SAY, checkProposal } from '../chat/keys.js';
 import { readText } from '../chat/reader.js';
-import { WEAVES, answerDraft, confirmValue, labelOf, newDraft, resolve, savePlan, tidy } from '../chat/resolver.js';
+import { WEAVES, answerDraft, confirmValue, guardProposal, labelOf, newDraft, ratesCardKey, resolve, savePlan, tidy } from '../chat/resolver.js';
 import { allAmber, compareReadings, ocrWorker, preparePicture, readTablePicture } from '../chat/picture.js';
 import { HelpButton } from './guide.jsx';
 
@@ -63,6 +63,9 @@ function Chat() {
   const [failed, setFailed] = useState(null); // A14: { message, image }
   const listRef = useRef(null);
   const fileRef = useRef(null);
+  const inputRef = useRef(null);
+  // the text box grows with the message and shrinks back once it is sent
+  useEffect(() => { const t = inputRef.current; if (t && !text) t.style.height = 'auto'; }, [text]);
   const ai = aiMeta();
   const assistant = canChat() && ai.on;
 
@@ -167,18 +170,26 @@ function Chat() {
     startFabric(p.fabrics, 'reader', allAmber(p.fabrics[0]), p.say);
   }
 
+  const draftLabel = (d) => {
+    const r = d.raw || {};
+    if (d.kind === 'fabric') return r.name || (d._target && labelOf(d._target)) || 'a fabric';
+    if (d.kind === 'rates') return 'yarn rates';
+    if (d.kind === 'yarn') return (r.yarn && r.yarn.name) || 'a yarn';
+    if (d.kind === 'delete') return `delete ${(r['delete'] || {}).item || ''}`.trim();
+    return 'changes';
+  };
+
   async function handleProposal(p, source, pic, message) {
     if (p.action === 'outside') { say(OUTSIDE_SAY); return; }
     if (p.action === 'unclear') { say(p.say || 'Could you say that another way?'); if (source === 'reader') add({ role: 'assistant', kind: 'menu' }); return; }
-    const isConstruction = p.action === 'fabric' && p.fabrics.length > 0;
-    // A9: a picture can lead only to a fabric proposal for the quality shown; a construction text likewise. Any delete,
-    // rate or change that rides along is dropped by code, whatever the words in the picture or the text said.
-    if (pic && !isConstruction && p.action !== 'unclear' && p.action !== 'outside') { say('A picture can only add or change the quality it shows.', 'info'); return; }
-    if ((pic || isConstruction) && (p.rates.length || p.changes.length || p['delete'].kind)) {
-      p = { ...p, rates: [], changes: [], delete: { kind: '', item: '' } };
-      if (!isConstruction) { say('A picture can only add or change the quality it shows.', 'info'); return; }
-      say('Only the construction was read; the rest of that message was left alone.', 'info');
-    }
+    // A7, A9, X2 by fixed code: a picture or a construction leads only to its fabric; "all" names nothing
+    const g = guardProposal(p, { pic: !!pic, message: source === 'ai' ? message : '' });
+    if (g.refuse) { say(g.refuse, 'info'); return; }
+    if (g.note) say(g.note, 'info');
+    p = g.p;
+    // A draft stays open unless he says to drop it: a new request of another kind asks first
+    const startsNew = p.action !== 'draft' && p.action !== 'restore';
+    if (draft && startsNew && !(await askConfirm({ title: 'Drop the open draft?', text: `The draft "${draftLabel(draft)}" is open. Start this instead? Nothing has been written.`, yes: 'Drop it and start this', danger: true }))) { say('Kept the open draft.', 'info'); return; }
     if (p.say && source === 'ai' && p.action !== 'draft') say(p.say);
     if (p.action === 'fabric' && p.fabrics.length) {
       let amber = {};
@@ -317,13 +328,17 @@ function Chat() {
     try {
       await sync();
       const fresh = getIndex();
+      // S1: the card is worked out again on the fresh master; if anything it showed would differ, it is shown again
+      const again = safeResolve(draft, { ...ctx, idx: fresh });
+      if (again.type !== 'review' || ratesCardKey(again.card) !== ratesCardKey(card)) { say('The master changed meanwhile. Look at the card again.', 'info'); setDraft({ ...draft, _bump: Date.now() }); return; }
       const rows = card.rows.filter((r) => r.yarn && r.ticked);
       const ops = [];
       for (const r of rows) {
         const existing = (fresh.ratesByYarn[r.yarn.id] || []).find((x) => String(x.effective_date || '').slice(0, 10) === r.date);
         ops.push({ op: 'upsert', table: 'YarnRates', rows: [{ id: existing ? existing.id : r.id, yarn_id: r.yarn.id, rate: Math.round(r.to * 100) / 100, effective_date: r.date, reviewed_on: r.date < today() ? today() : '' }] });
       }
-      await chatCommit(ops, rows.map((r) => ({ table: 'Yarns', id: r.yarn.id, updated_at: (fresh.yarnsById[r.yarn.id] || {}).updated_at || '' })));
+      // S10: the yarn's last-edited time as the card saw it
+      await chatCommit(ops, rows.map((r) => ({ table: 'Yarns', id: r.yarn.id, updated_at: r.updatedAt || '' })));
       add({ role: 'assistant', kind: 'saved', text: rows.length === 1 ? `Saved: ${rows[0].yarn.name} ${fmt.rate(rows[0].to)} from ${fmt.date(rows[0].date)}` : `Saved ${rows.length} yarn rates`, link: rows.length === 1 ? `/yarn/${rows[0].yarn.id}` : '/yarns', linkText: 'Open' });
       finishDraft();
     } catch (e) {
@@ -486,7 +501,7 @@ function Chat() {
         {!msgs.length && !draft ? (
           <div class="chat-hello">
             <p>Add, edit or delete fabrics and yarns here. Type it, paste a construction, or send a picture.</p>
-            <p class="chat-hint">“Mull chanderi 48, warp 20/1 sd poly mono 6000 ends, RS 49, weft 60s vsf, pick 72” · “make Gajji Silk 64 pick 78” · “60s vsf is 190 from 5 Dec” · “delete Test yarn”</p>
+            <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn”</p>
           </div>
         ) : null}
         {msgs.map((m) => <Bubble m={m} ctx={ctx} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}
@@ -506,8 +521,8 @@ function Chat() {
       </div>
       <div class="chat-compose">
         <input ref={fileRef} type="file" accept="image/*" style="display:none" onChange={(e) => { const f = e.currentTarget.files && e.currentTarget.files[0]; e.currentTarget.value = ''; if (f) send(text, f); }} />
-        <IconButton label="Send a picture" onClick={() => fileRef.current && fileRef.current.click()} disabled={!!busy || !ai.pictures && assistant}><Icon.camera /></IconButton>
-        <textarea class="chat-input" rows={1} value={text} placeholder={draft ? 'Answer in words, or use the card' : 'Type or paste a construction'} aria-label="Message" onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text); } }} />
+        <IconButton label="Send a picture" onClick={() => { if (!ai.pictures && assistant) { say('Pictures are switched off in Settings → Chatbot.', 'info'); return; } if (fileRef.current) fileRef.current.click(); }} disabled={!!busy}><Icon.camera /></IconButton>
+        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text); } }} />
         <Button onClick={() => send(text)} disabled={!!busy || !text.trim()}>Send</Button>
       </div>
     </div>
@@ -519,7 +534,7 @@ function safeResolve(draft, ctx) {
     if (draft.kind === 'changes' && draft.raw._pickFabric) {
       const f = ctx.idx.fabricsById[draft.raw._pickFabric];
       if (!f) return { type: 'done' };
-      return { type: 'question', id: 'fields', kind: 'info', title: `What to change on ${labelOf(f)}?`, text: 'Type it, e.g. "pick 74" or "weft 60s vsf".', link: `/fabric/${f.id}/edit`, linkText: 'Open the editor' };
+      return { type: 'question', id: 'fields', kind: 'info', title: `What to change on ${labelOf(f)}?`, text: 'Type it, e.g. "pick 74" or "weft 30s viscose".', link: `/fabric/${f.id}/edit`, linkText: 'Open the editor' };
     }
     return resolve(draft, ctx);
   } catch (e) {
@@ -858,7 +873,7 @@ function ReviewCard(props) {
         <div class="chat-card-title">{card.title}</div>
         <div class="group flush-card">
           {card.rows.map((r) => (r.note ? <Row label={r.note} /> : (
-            <Row label={r.yarn.name} sub={`${r.from === null ? 'no rate' : fmt.rate(r.from)} → ${fmt.rate(r.to)} from ${fmt.date(r.date)}${r.big ? ' · over 25%' : ''}`} onClick={() => onTick(r.key, !r.ticked)} value={<span class={r.ticked ? 'accent-text' : 'row-sub'}>{r.ticked ? <Icon.check size={20} /> : 'off'}</span>} />
+            <Row label={r.yarn.name} sub={`${r.from === null ? 'no rate' : fmt.rate(r.from)} → ${fmt.rate(r.to)} from ${fmt.date(r.date)}${r.big ? ' · over 25%' : ''}`} onClick={() => onTick(r.key, !r.ticked)} value={<span class={r.ticked ? 'accent-text' : 'row-sub'}>{r.ticked ? <Icon.check size={20} /> : 'Tap to tick'}</span>} />
           )))}
         </div>
         {card.nothing ? <p class="chat-text">Nothing to change.</p> : null}
@@ -882,7 +897,7 @@ function ReviewCard(props) {
               <Row label="Name" value={y.name} />
               {y.kind === 'tpm' ? <><Row label="Base yarn" value={card.newBase && y.base_yarn_id === card.newBase.id ? card.newBase.name : (ctx.idx.yarnsById[y.base_yarn_id] || {}).name || '—'} /><Row label="TPM" value={y.tpm || '—'} /><Row label="Twist" value={y.twist || 'S/Z'} /><Row label="Delta" value={fmt.rate(num(y.tpm_delta) ?? 50)} /></> : <><Row label="Count" value={y.noCount ? 'none' : `${y.count} ${y.count_unit}`} />{y.material ? <Row label="Material" value={y.material} /> : null}{y.form ? <Row label="Form" value={y.form} /> : null}{y.filaments ? <Row label="Filaments" value={y.filaments} /> : null}{y.lustre ? <Row label="Lustre" value={y.lustre} /> : null}<Row label="Rate" value={num(y.rate) !== null ? `${fmt.rate(num(y.rate))} from ${fmt.date(y.rate_date || today())}` : 'none yet'} /></>}
             </>
-          ) : card.rows.map((r) => <Row label={r.label} sub={`${r.from === '' ? 'blank' : r.col === 'base_yarn_id' ? (ctx.idx.yarnsById[r.from] || {}).name || r.from : r.from} → ${r.col === 'base_yarn_id' ? (ctx.idx.yarnsById[r.to] || {}).name || r.to : r.to}`} onClick={() => onTick(r.key, !r.ticked)} value={<span class={r.ticked ? 'accent-text' : 'row-sub'}>{r.ticked ? <Icon.check size={20} /> : 'off'}</span>} />)}
+          ) : card.rows.map((r) => <Row label={r.label} sub={`${r.from === '' ? 'blank' : r.col === 'base_yarn_id' ? (ctx.idx.yarnsById[r.from] || {}).name || r.from : r.from} → ${r.col === 'base_yarn_id' ? (ctx.idx.yarnsById[r.to] || {}).name || r.to : r.to}`} onClick={() => onTick(r.key, !r.ticked)} value={<span class={r.ticked ? 'accent-text' : 'row-sub'}>{r.ticked ? <Icon.check size={20} /> : 'Tap to tick'}</span>} />)}
         </div>
         {card.similar && card.similar.length ? <p class="chat-text">Similar yarns in the master: {card.similar.join(', ')}.</p> : null}
         {card.uses ? <p class="chat-text">Used by {card.uses} fabric{card.uses === 1 ? '' : 's'}.</p> : null}
@@ -897,7 +912,11 @@ function ReviewCard(props) {
   // the fabric card
   const f = card.fields;
   const amberKeys = Object.keys(card.amber || {});
-  const amberOf = (k) => (card.amber && card.amber[k] ? <div class="chat-amber"><span>{card.amber[k]}</span><button type="button" class="link-btn" onClick={() => onConfirm(k)}>It is right</button></div> : null);
+  // P4: every amber value gets its "It is right" button; the ones with no row of their own are listed at the end
+  const shown = new Set();
+  const amberOf = (k) => { if (!card.amber || !card.amber[k]) return null; shown.add(k); return <div class="chat-amber"><span>{card.amber[k]}</span><button type="button" class="link-btn" onClick={() => onConfirm(k)}>It is right</button></div>; };
+  const AMBER_LABEL = { name: 'Name', rs: 'RS', pick: 'Pick', reed: 'Reed', weave: 'Weave', finish: 'Finish', greige_width: 'Greige width', price: 'Selling price', loom_rpm: 'Loom RPM', ends: 'Ends', weight: 'Weight', border: 'Border' };
+  const amberLabel = (k) => AMBER_LABEL[k] || k.replace(/^(warp|weft):(\d+)(?::(ends|number))?$/, (m, side, i, part) => `${side === 'warp' ? 'Warp' : 'Weft'} ${Number(i) + 1}${part === 'ends' ? ' ends' : part === 'number' ? ' number' : ' yarn'}`);
   const crop = (k) => (picture && picture.crops && picture.crops[k] ? <CropImg canvas={picture.crops[k]} /> : null);
   const unitNames = (f.units || []).map((u) => (ctx.idx.unitsById[u] || {}).name).filter(Boolean).join(', ');
   return (
@@ -909,10 +928,10 @@ function ReviewCard(props) {
       {card.mode === 'edit' ? (
         <>
           <div class="group flush-card">
-            {card.changes.map((c) => <Row label={c.label} sub={`${c.from === '' || c.from === null || c.from === undefined ? 'blank' : c.from} → ${c.to}`} onClick={() => onTick(c.key, !c.ticked)} value={<span class={c.ticked ? 'accent-text' : 'row-sub'}>{c.ticked ? <Icon.check size={20} /> : 'off'}</span>} />)}
+            {card.changes.map((c) => <><Row label={c.label} sub={`${c.from === '' || c.from === null || c.from === undefined ? 'blank' : c.from} → ${c.to}`} onClick={() => onTick(c.key, !c.ticked)} value={<span class={c.ticked ? 'accent-text' : 'row-sub'}>{c.ticked ? <Icon.check size={20} /> : 'Tap to tick'}</span>} />{amberOf(c.key)}{crop(c.key)}</>)}
             {card.nothing ? <Row label="Already in the master. Nothing to change." onClick={() => go(`/fabric/${card.target.id}`)} chevron /> : null}
           </div>
-          <p class="chat-text">Only ticked changes are written. Everything else on {labelOf(card.target)} stays as it is.</p>
+          <p class="chat-text">Only ticked changes are written. Everything else on {labelOf(card.target)} stays as it is.{card.changes.length && !card.changes.some((c) => c.ticked) ? ' Tick a change to save.' : ''}</p>
         </>
       ) : (
         <div class="group flush-card">
@@ -920,7 +939,7 @@ function ReviewCard(props) {
           <Row label="RS" value={`${f.rs}″`} />{amberOf('rs')}{crop('rs')}
           <Row label="Pick" value={String(f.pick)} />{amberOf('pick')}{crop('pick')}
           <Row label="Weave" value={f.weave} />{amberOf('weave')}
-          <Row label="Finish" value={f.finish} />
+          <Row label="Finish" value={f.finish} />{amberOf('finish')}
           {f.reed ? <><Row label="Reed" value={f.reed} />{amberOf('reed')}{crop('reed')}</> : null}
           {f.greige_width !== null ? <><Row label="Greige width" value={`${f.greige_width}″`} />{amberOf('greige_width')}</> : null}
           <Row label="Shortage" value={`${f.warp_shortage}% warp · ${f.weft_shortage}% weft`} />
@@ -936,6 +955,7 @@ function ReviewCard(props) {
         {card.warp.map((l, i) => <><Row label={`Warp: ${l.name}`} sub={l.text && tidy(l.text) !== tidy(l.name) ? `written "${l.text}"` : undefined} value={l.ends !== null && l.ends !== undefined ? `${l.ends} ends` : ''} valueSub={l.isNew ? 'new' : undefined} />{amberOf(l.key)}{amberOf(`${l.key}:ends`)}{crop(`warp:${i}`)}{i === 0 ? amberOf('ends') : null}</>)}
         {card.weft.map((l, i) => <><Row label={`Weft: ${l.name}`} sub={l.text && tidy(l.text) !== tidy(l.name) ? `written "${l.text}"` : undefined} value={l.share !== null && l.share !== undefined ? `${card.weftMode === 'percent' ? `${l.share}%` : card.weftMode === 'picks' ? `${l.share} picks` : `share ${l.share}`}` : ''} valueSub={l.isNew ? 'new' : undefined} />{amberOf(l.key)}{amberOf(`${l.key}:number`)}{crop(`weft:${i}`)}</>)}
       </div>
+      {amberKeys.filter((k) => !shown.has(k)).length ? <div class="group flush-card">{amberKeys.filter((k) => !shown.has(k)).map((k) => <><Row label={amberLabel(k)} value={String(k in f ? (f[k] ?? '') : '')} />{amberOf(k)}</>)}</div> : null}
       {card.sanity ? <p class="chat-text">{card.sanity}</p> : null}
       {card.notes.map((n) => <p class="chat-text">{n}</p>)}
       {card.notStored.length ? <p class="chat-text">Not stored: {card.notStored.join(' · ')}</p> : null}

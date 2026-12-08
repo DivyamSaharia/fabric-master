@@ -21,7 +21,7 @@ var ChatKeys = (function () {
   var SPUN = { VSF: 1, SPUN: 1, SIRO: 1, COTTON: 1, RP: 1, LIVA: 1, LENZING: 1, ECOVERO: 1, CCW: 1, KANSAL: 1, TIGER: 1, COMPACT: 1, VORTEX: 1, SLUB: 1, FC: 1 };
   var TWIST = { S: 1, Z: 1, 'S/Z': 1, SZ: 1, 'Z/S': 1 };
 
-  // "20/1 sd poly mono" → { num: 20, fil: 1, ply: null, tpm: null, twist: '', words: ['MONO','POLY','SD'], role: '', cls: 'fil' }
+  // "24/1 sd poly mono" → { num: 20, fil: 1, ply: null, tpm: null, twist: '', words: ['MONO','POLY','SD'], role: '', cls: 'fil' }
   // The count number is the one in the name (the stored count is the costing denier, so it is not used).
   function parseYarn(name) {
     var s = String(name || '').toUpperCase().replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -69,7 +69,7 @@ var ChatKeys = (function () {
   var SPELL = { GAJI: 'GAJJI', GAIJI: 'GAJJI', CREPE: 'CRAPE', CRAP: 'CRAPE', SATTIN: 'SATIN', TWIL: 'TWILL', ORGANJA: 'ORGANZA' };
   var BLEND = { PV: 1, PP: 1, NV: 1, NC: 1, VV: 1, NN: 1, 'P*P': 1, 'P*V': 1, 'V*V': 1, 'N*V': 1, 'N*N': 1 };
 
-  // "mull chanderi 48" (RS 49, isNew) → { words: ['MULL','CHANDERI'], core, nums: [], text: 'MULL CHANDERI', sound: 'ML CNDR', rsLabel: 48 }
+  // "mull kanderi 48" (RS 49, isNew) → { words: ['MULL','CHANDERI'], core, nums: [], text: 'MULL KANDERI', sound: 'ML CNDR', rsLabel: 48 }
   // isNew: a name being typed in; its trailing number within 2 of the RS is taken as an RS label (asked about when it
   // is not the RS itself). A stored name loses a trailing number only when it is the rounded RS (as fabricLabel does).
   function fabricKey(name, rs, isNew) {

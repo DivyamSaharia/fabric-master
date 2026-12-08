@@ -339,10 +339,10 @@ export function Segmented({ options, value, onChange, small, label }) {
   );
 }
 
-export function Toggle({ label, value, onChange }) {
+export function Toggle({ label, sub, value, onChange }) {
   return (
     <div class="row">
-      <div class="row-main"><div class="row-label">{label}</div></div>
+      <div class="row-main"><div class="row-label">{label}</div>{sub ? <div class="row-sub">{sub}</div> : null}</div>
       <button type="button" class={`switch ${value ? 'on' : ''}`} aria-pressed={value ? 'true' : 'false'} aria-label={label} onClick={() => onChange(!value)}>
         <span />
       </button>

@@ -135,11 +135,11 @@ describe('Chatbot screen', () => {
 
   it('Settings has the Chatbot section with switches, limits and Recently deleted; the assistant can be switched off (A13)', async () => {
     await open('#/settings');
-    await screen.findByText('Assistant (everyone)');
+    await screen.findByText('Assistant');
     expect(screen.getByText('Deletes through chat')).toBeTruthy();
     expect(screen.getByText('Messages per person per day')).toBeTruthy();
     expect(screen.getByText('Recently deleted')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant (everyone)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
     await screen.findByText('Assistant off: the basic reader stays');
     cleanup();
     await open('#/chat');

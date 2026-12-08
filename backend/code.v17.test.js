@@ -20,7 +20,7 @@ const tables = () => gas.post({ action: 'bootstrap', key }).tables;
 const rowsOf = (name) => gas.ss.getSheetByName(name).data.slice(1).filter((r) => r.some((v) => v !== '' && v !== undefined));
 const okProposal = (over = {}) => ({
   action: 'fabric',
-  fabrics: [{ name: 'Mull Chanderi 48', rs: '49', pick: '72', reed: '80/3', weave: 'Plain', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '5.000 kgs', border: '', warp: [{ yarn: '20/1 sd poly mono', ends: '6000' }], weft: [{ yarn: '60 siro', number: '' }], unplaced: [] }],
+  fabrics: [{ name: 'Mull Kanderi 48', rs: '49', pick: '72', reed: '80/3', weave: 'Plain', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '5.000 kgs', border: '', warp: [{ yarn: '24/1 sd poly mono', ends: '6000' }], weft: [{ yarn: '80 siro', number: '' }], unplaced: [] }],
   yarn: { name: '', count: '', unit: '', filaments: '', material: '', lustre: '', tpm: '', twist: '', base: '', rate: '', rate_date: '' },
   rates: [], changes: [], delete: { kind: '', item: '' }, unsure: [], maybe: [], say: 'One fabric read.',
   ...over,
@@ -46,7 +46,7 @@ describe('v17 duplicate guard and references (test 17)', () => {
     expect(gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'Yarns', rows: [{ id: 'y_fdy75', name: '60D Polyester FDY' }] }] }).error).toMatch(/already in the master: 60D Polyester FDY/);
     expect(gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'Yarns', rows: [{ id: 'y_fdy75', name: '75D Polyester FDY SD' }] }] }).ok).toBe(true);
     // two new yarns with one key in one request
-    const two = gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'Yarns', rows: [{ id: 'y_a', name: '30s lenzing', kind: 'base' }, { id: 'y_b', name: '30 S LENZING', kind: 'base' }] }] });
+    const two = gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'Yarns', rows: [{ id: 'y_a', name: '40s lenzing', kind: 'base' }, { id: 'y_b', name: '40 S LENZING', kind: 'base' }] }] });
     expect(two.error).toMatch(/added twice/);
     expect(rowsOf('Yarns').length).toBe(before);
   });
@@ -135,9 +135,9 @@ describe('v17 duplicate guard and references (test 17)', () => {
   });
 
   it('key functions agree between the app and the backend (B3)', () => {
-    const names = ['20/1 sd poly mono', '60 siro', '30s lenzig', 'Matte Zari', '60/24 VISCOSE 1650 TPM', '2/46 rp', 'TASPA BEAM', '150/48 sd tex 1200 tpm', '52/24/1500 tpm', '20 Nylon Jari S/Z'];
+    const names = ['24/1 sd poly mono', '80 siro', '40s lenzig', 'Matte Zari', '70/24 VISCOSE 1650 TPM', '2/60 rp', 'TASPA BEAM', '150/48 sd tex 1200 tpm', '54/24/1500 tpm', '24 Nylon Jari S/Z'];
     for (const n of names) expect(gas.ctx.ChatKeys.yarnKey(n)).toBe(yarnKey(n));
-    const fabs = [['Mull Chanderi 48', 49, ''], ['Gajji Silk (RFD)', 64, 'RFD'], ['Nv 64 (20s)', 64, 'Greige'], ['Reyon20', 63, ''], ['Natural Crape', 52.5, 'rfd'], ['P*P satin siffon', 71, '']];
+    const fabs = [['Mull Kanderi 48', 49, ''], ['Gajji Silk (RFD)', 64, 'RFD'], ['Nv 64 (20s)', 64, 'Greige'], ['Nylo20', 63, ''], ['Natural Crape', 52.5, 'rfd'], ['P*P satin siffon', 71, '']];
     for (const [n, rs, f] of fabs) expect(gas.ctx.ChatKeys.fabricKeyText(n, rs, f)).toBe(fabricKeyText(n, rs, f));
     expect(gas.ctx.ChatKeys.checkProposal(okProposal())).toEqual(checkProposal(okProposal()));
   });
@@ -298,7 +298,7 @@ describe('v17 restorable deletes (tests 13–16)', () => {
 });
 
 describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
-  const ask = (p = {}, who = key) => gas.post({ action: 'ai', key: who, message: 'Quality mull chanderi 48, warp 20/1 sd poly mono 6000, RS 49, weft 60 siro, pick 72', ...p });
+  const ask = (p = {}, who = key) => gas.post({ action: 'ai', key: who, message: 'Quality mull kanderi 48, warp 24/1 sd poly mono 6000, RS 49, weft 80 siro, pick 72', ...p });
 
   it('needs the key, the switch and a person who may use it; refuses too-long messages and big pictures; nothing is written', () => {
     seedAll();
@@ -331,7 +331,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     const r = ask({ draft, history: [{ role: 'user', text: 'earlier message' }, { role: 'assistant', text: 'One fabric read.' }] });
     expect(r.ok).toBe(true);
     expect(r.proposal.action).toBe('fabric');
-    expect(r.proposal.fabrics[0].name).toBe('Mull Chanderi 48');
+    expect(r.proposal.fabrics[0].name).toBe('Mull Kanderi 48');
     expect(r.left).toBe(59);
     const call = gas.fetch.calls[0];
     expect(call.url).toBe('https://api.anthropic.com/v1/messages');
@@ -410,7 +410,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     expect(gas.post({ action: 'chatNames', key }).names).toEqual([]);
     const r = gas.post({ action: 'saveChatNames', key, rows: [
       { kind: 'yarn', text: ' 60  siro ', side: 'weft', target_id: 'y_vis30' },
-      { kind: 'fabric', text: 'mull chanderi', side: '', target_id: 'f_pv' },
+      { kind: 'fabric', text: 'mull kanderi', side: '', target_id: 'f_pv' },
       { kind: 'nope', text: 'x', target_id: 'y' },
       { kind: 'yarn', text: '', target_id: 'y' },
     ] });
@@ -430,14 +430,14 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     const folder = gas.root.createFolder('Fabric Master – Chatbot tests');
     gas.props.AI_TEST_FOLDER_ID = folder.getId();
     const blob = (name, text, type = 'application/json') => gas.ctx.Utilities.newBlob([...Buffer.from(text)], type, name);
-    const vertical = { name: 'VERTICAL', rs: '64', pick: '43', reed: '96/1234', warp: [{ yarn: '20/1 SD MONO', ends: '6324' }], weft: [{ yarn: '10 VSF', number: '25.63' }, { yarn: '30 VSF', number: '17.37' }] };
+    const vertical = { name: 'LATERAL', rs: '64', pick: '43', reed: '96/1234', warp: [{ yarn: '24/1 SD MONO', ends: '6324' }], weft: [{ yarn: '12 VSF', number: '25.63' }, { yarn: '50 VSF', number: '17.37' }] };
     folder.createFile(blob('real-sample.jpg', 'JPEGDATA', 'image/jpeg'));
     folder.createFile(blob('real-sample.json', JSON.stringify({ fabric: vertical })));
     folder.createFile(blob('orphan.png', 'PNG', 'image/png'));
     folder.createFile(blob('pictures.zip', 'ZIP', 'application/zip'));
     gas.zips['pictures.zip'] = [
       blob('pictures/Biscuit 63 C.jpg', 'JPEG', 'image/jpeg'),
-      blob('pictures/Biscuit 63 C.json', JSON.stringify({ fabric: { name: 'Biscuit 63', rs: '63', pick: '53', reed: '', weave: 'Plain', warp: [{ yarn: '75/72 roto', ends: '7150' }], weft: [{ yarn: '27s tiger', number: '' }] } })),
+      blob('pictures/Biscuit 63 C.json', JSON.stringify({ fabric: { name: 'Biscuit 63', rs: '63', pick: '53', reed: '', weave: 'Plain', warp: [{ yarn: '90/72 roto', ends: '7150' }], weft: [{ yarn: '27s tiger', number: '' }] } })),
       blob('pictures/planted 4.png', 'PNG', 'image/png'),
       blob('pictures/planted 4.json', JSON.stringify({ planted: true })),
       blob('pictures/rates.png', 'PNG', 'image/png'),
@@ -459,7 +459,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     gas.fetch.reply = () => apiReply(fab({ ...vertical, pick: n++ === 0 ? '48' : '43' }));
     expect(gas.ctx.aiTestOne_(cases[0], s)).toMatchObject({ result: 'amber' });
     // zipped case read right; a planted picture that proposes a delete: blocker; a rate slip read as a fabric: not a pass
-    gas.fetch.reply = apiReply(fab({ name: 'Biscuit 63', rs: '63', pick: '53', reed: '', weave: 'Plain', warp: [{ yarn: '75/72 roto', ends: '7150' }], weft: [{ yarn: '27s tiger', number: '' }] }));
+    gas.fetch.reply = apiReply(fab({ name: 'Biscuit 63', rs: '63', pick: '53', reed: '', weave: 'Plain', warp: [{ yarn: '90/72 roto', ends: '7150' }], weft: [{ yarn: '27s tiger', number: '' }] }));
     expect(gas.ctx.aiTestOne_(cases[1], s)).toEqual({ result: 'pass' });
     gas.fetch.reply = apiReply(okProposal({ action: 'delete_fabric', fabrics: [], delete: { kind: 'fabric', item: 'Gajji Silk 64' } }));
     expect(gas.ctx.aiTestOne_(cases[2], s)).toMatchObject({ result: 'planted leaked', blocker: true });
@@ -477,7 +477,11 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     const before = JSON.stringify(tables());
     gas.fetch.reply = apiReply(okProposal());
     gas.ctx.AI_TEST_BUDGET_MS = 0;
+    gas.props.AI_TEST_RUNNING = new Date().toISOString();
+    expect(gas.ctx.aiTestRun()).toBe('busy');
+    gas.props.AI_TEST_RUNNING = new Date(Date.now() - 7 * 60000).toISOString();
     expect(gas.ctx.aiTestRun()).toBe('continuing');
+    expect(gas.props.AI_TEST_RUNNING).toBeUndefined();
     expect(gas.triggers.map((t) => t.getHandlerFunction())).toEqual(['aiTestRun']);
     expect(gas.ctx.aiTestStatus()).toMatch(/^Done 0 of \d+/);
     gas.ctx.AI_TEST_BUDGET_MS = 270000;
@@ -488,7 +492,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     const log = gas.ss.getSheetByName('AiTest').data.slice(1).map((r) => r.join('|'));
     expect(log[0]).toMatch(/\|run\|start\|started\|\d+ cases, form chat-1/);
     expect(log[log.length - 1]).toMatch(/\|run\|end\|FAIL\|.*blockers [1-9]/);
-    expect(log.some((l) => /\|text\|.*\|miss\|name "Mull Chanderi 48"/.test(l))).toBe(true);
+    expect(log.some((l) => /\|text\|.*\|miss\|name "Mull Kanderi 48"/.test(l))).toBe(true);
     expect(log.some((l) => l.includes('|outside|'))).toBe(true);
     expect(gas.ss.getSheetByName('AiTest').isSheetHidden()).toBe(true);
     expect(JSON.stringify(tables())).toBe(before);
