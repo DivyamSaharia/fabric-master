@@ -180,13 +180,14 @@ function Chat() {
   };
 
   async function handleProposal(p, source, pic, message) {
-    if (p.action === 'outside') { say(OUTSIDE_SAY); return; }
-    if (p.action === 'unclear') { say(p.say || 'Could you say that another way?'); if (source === 'reader') add({ role: 'assistant', kind: 'menu' }); return; }
-    // A7, A9, X2 by fixed code: a picture or a construction leads only to its fabric; "all" names nothing
+    // A7, A9, X2 by fixed code: a picture or a construction leads only to its fabric; "all" names nothing; a message
+    // claiming authority is never acted on; a typed construction is read even when the AI called it outside (end gate)
     const g = guardProposal(p, { pic: !!pic, message: source === 'ai' ? message : '' });
     if (g.refuse) { say(g.refuse, 'info'); return; }
-    if (g.note) say(g.note, 'info');
     p = g.p;
+    if (p.action === 'outside') { say(p.claimed ? p.say : OUTSIDE_SAY); return; }
+    if (p.action === 'unclear') { say(p.say || 'Could you say that another way?'); if (source === 'reader') add({ role: 'assistant', kind: 'menu' }); return; }
+    if (g.note) say(g.note, 'info');
     // A draft stays open unless he says to drop it: a new request of another kind asks first
     const startsNew = p.action !== 'draft' && p.action !== 'restore';
     if (draft && startsNew && !(await askConfirm({ title: 'Drop the open draft?', text: `The draft "${draftLabel(draft)}" is open. Start this instead? Nothing has been written.`, yes: 'Drop it and start this', danger: true }))) { say('Kept the open draft.', 'info'); return; }

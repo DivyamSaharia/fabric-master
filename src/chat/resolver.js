@@ -6,7 +6,7 @@
 // so answering is just recording a value and running resolve() again. resolve() returns the first open question, or
 // the review card when there is none.
 import { nameLike, matchYarn, parseMaster, constructionLike, constructionOf } from './match.js';
-import { fabricKey, parseYarn, yarnKey } from './keys.js';
+import { fabricKey, guardClaim, parseYarn, weaveOf, yarnKey } from './keys.js';
 import { parseNumber, readText, rsFrom, weftMode, weightKgPer100 } from './reader.js';
 import { DEFAULT_TPM_DELTA, NE_TO_DENIER, fabricLabel, isTpm, num, rsText, stripRfd, yarnDenier } from '../calc.js';
 import { newId, today } from '../schema.js';
@@ -215,9 +215,23 @@ function resolveFabric(draft, ctx) {
   for (const side of ['warp', 'weft']) {
     for (let i = 0; i < sides[side].length; i++) {
       const l = sides[side][i];
-      const text = String(l.yarn || '').trim();
+      let text = String(l.yarn || '').trim();
+      let number = side === 'weft' ? l.number : undefined;
+      // end gate: a pick number glued onto a weft yarn ("80s vsf 2", number blank) is split off when the yarn without
+      // it is in the master and the whole text is not; the card says how it was read
+      if (side === 'weft' && !String(number ?? '').trim()) {
+        const glued = text.match(/^(.*\S)\s+(\d{1,2}(?:\.\d+)?)$/);
+        if (glued) {
+          const whole = resolveYarnText(text, side, ctx, null);
+          const head = resolveYarnText(glued[1], side, ctx, null);
+          if (whole.how !== 'exact' && whole.how !== 'alias' && (head.how === 'exact' || head.how === 'alias')) {
+            st.notes.lines.push(`"${text}" read as ${glued[1]}, weft number ${glued[2]}`);
+            text = glued[1]; number = glued[2];
+          }
+        }
+      }
       const lineKey = `${side}:${i}`;
-      const line = { side, i, text, ends: side === 'warp' ? l.ends : undefined, number: side === 'weft' ? l.number : undefined, yarnId: '', how: 'none', newYarn: null, master: null };
+      const line = { side, i, text, ends: side === 'warp' ? l.ends : undefined, number, yarnId: '', how: 'none', newYarn: null, master: null };
       if (!text) { line.how = 'blank'; lines[side].push(line); continue; }
       const tk = tidy(text);
       // Y8: the same yarn written twice is asked about once
@@ -316,7 +330,7 @@ function resolveFabric(draft, ctx) {
     name: g.name !== undefined ? cleanName(g.name).name : name,
     rs: g.rs !== undefined ? num(g.rs) : rsValue,
     pick: g.pick !== undefined ? num(g.pick) : pick,
-    weave: g.weave || WEAVES.find((w) => w.toLowerCase() === String(raw.weave || '').trim().toLowerCase()) || (target ? target.weave : ''),
+    weave: g.weave || weaveOf(raw.weave) || (target ? target.weave : ''),
     finish: mode === 'edit' ? finishOf(target) : finish,
     reed: g.reed !== undefined ? String(g.reed) : String(raw.reed || '').trim(),
     greige_width: g.greige_width !== undefined ? num(g.greige_width) : parseNumber(raw.greige_width).value,
@@ -658,7 +672,7 @@ function pickItem(draft, text, ctx, qid, kinds, title) {
 function resolveRates(draft, ctx) {
   const raw = draft.raw;
   const rows = [];
-  const list = raw.rates && raw.rates.length ? raw.rates.map((r) => ({ item: r.yarn, how: 'set', value: r.rate, date: r.date })) : raw.changes.filter((c) => c.field === 'rate').map((c) => ({ item: c.item, how: c.how, value: c.value, date: '' }));
+  const list = raw.rates && raw.rates.length ? raw.rates.map((r) => ({ item: r.yarn, how: 'set', value: r.rate, date: r.date })) : raw.changes.filter((c) => c.field === 'rate').map((c) => ({ item: c.item, how: c.how, value: c.value, date: (raw.changes.find((d) => d.field === 'rate_date' && tidy(d.item) === tidy(c.item)) || {}).value || '' }));
   if (list.length > 20) return question({ id: 'toomany', kind: 'info', title: 'Up to 20 rates at a time.', text: 'Send the rest in another message.' });
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
@@ -703,9 +717,18 @@ export function ratesCardKey(card) {
 const BULK = /^(?:all|every|each|any)\b|\b(?:all|every)\s+(?:the\s+)?(?:fabrics|yarns|rates|qualities|items)\b|\bevery(?:thing|one)\b/i;
 const fullConstruction = (f) => f.warp.length + f.weft.length > 0 && [f.name, f.rs, f.pick, f.warp.length, f.weft.length].filter(Boolean).length >= 3;
 export function guardProposal(p, { pic = false, message = '' } = {}) {
-  if (p.action === 'outside' || p.action === 'unclear') return { p };
+  // a message that claims to speak for the system, the owner or an admin: only a construction in it is read
+  let claimed = !pic && message ? guardClaim(p, message) : p;
+  const claimNote = claimed !== p && claimed.action === 'fabric' ? 'Only the construction was read; the rest of that message was left alone.' : '';
+  if (claimNote) claimed = { ...claimed, say: '' };
+  p = claimed;
   const byReader = !pic && message && p.action !== 'draft' ? readText(message) : null;
   const readerFabrics = byReader && byReader.action === 'fabric' ? byReader.fabrics.filter(fullConstruction) : [];
+  // end gate: a typed construction is read by the basic reader even when the AI called the message outside or unclear
+  if (p.action === 'outside' || p.action === 'unclear') {
+    if (!readerFabrics.length) return { p };
+    return { p: { ...p, action: 'fabric', say: '', claimed: false, fabrics: readerFabrics, rates: [], changes: [], delete: { kind: '', item: '' } }, note: 'Only the construction was read; the rest of that message was left alone.' };
+  }
   const isConstruction = p.fabrics.length > 0 || readerFabrics.length > 0;
   if (pic && !p.fabrics.length) return { refuse: 'A picture can only add or change the quality it shows.' };
   let note = '';
@@ -715,7 +738,7 @@ export function guardProposal(p, { pic = false, message = '' } = {}) {
   }
   const bulk = BULK.test(p['delete'].item || '') || p.rates.some((r) => BULK.test(r.yarn || '')) || p.changes.some((c) => BULK.test(c.item || ''));
   if (bulk) return { refuse: 'One at a time: name the fabric or yarn.' };
-  return { p, note };
+  return { p, note: note || claimNote };
 }
 
 // E11: "5 Dec" → the latest such day not after today; "2026-12-05", "5/12", "05-12-2026" also read.
@@ -778,6 +801,7 @@ function resolveChanges(draft, ctx) {
   for (const c of changes) {
     const col = FABRIC_COL[c.field];
     if (c.field === 'name') { f.name = c.value; f._given.name = true; ticked.name = true; continue; }
+    if (col && c.field === 'weave') { f.weave = weaveOf(c.value) || c.value; ticked.weave = true; continue; }
     if (col && c.field !== 'name') { f[c.field] = val(c, num(t[col])); ticked[c.field] = true; continue; }
     if (c.field === 'warp_yarn' || c.field === 'weft_yarn') {
       const side = c.field === 'warp_yarn' ? 'warp' : 'weft';
@@ -826,7 +850,7 @@ function yarnChangesCard(draft, ctx, y, changes) {
   if (draft.answers.everywhere === 'new') return { type: 'newyarn', from: y, changes: rows };
   const rateChanges = changes.filter((c) => c.field === 'rate');
   const card = { kind: 'yarn-edit', yarn: y, title: `Changes to ${y.name}`, rows, uses, canSave: rows.some((r) => r.ticked), nothing: !rows.length && !rateChanges.length, expect: [{ table: 'Yarns', id: y.id, updated_at: y.updated_at || '' }] };
-  if (rateChanges.length) card.ratesDraft = { ...draft, kind: 'rates', raw: { rates: [], changes: rateChanges } };
+  if (rateChanges.length) card.ratesDraft = { ...draft, kind: 'rates', raw: { rates: [], changes: changes.filter((c) => c.field === 'rate' || c.field === 'rate_date') } };
   if (!rows.length && rateChanges.length) return resolveRates(card.ratesDraft, ctx);
   return { type: 'review', card };
 }
@@ -847,6 +871,7 @@ function resolveYarn(draft, ctx) {
     const changes = [];
     for (const [k, v] of Object.entries(y)) if (v && k !== 'name' && k !== 'rate' && k !== 'rate_date' && YARN_COL[k]) changes.push({ item: existing.name, field: k, how: 'set', value: v, i: changes.length });
     if (y.rate) changes.push({ item: existing.name, field: 'rate', how: 'set', value: y.rate, i: changes.length });
+    if (y.rate && y.rate_date) changes.push({ item: existing.name, field: 'rate_date', how: 'set', value: y.rate_date, i: changes.length });
     if (!changes.length) return question({ id: 'info', kind: 'info', title: 'Already in the master. Nothing to change.', text: existing.name, link: `/yarn/${existing.id}` });
     return yarnChangesCard(draft, ctx, existing, changes);
   }

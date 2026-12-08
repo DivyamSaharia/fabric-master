@@ -2154,7 +2154,8 @@ function aiCall_(personId, model, message, image, draft, history, s, countMessag
   var parsed = null;
   try { parsed = JSON.parse(res.text); } catch (e) { parsed = null; }
   var checked = parsed ? ChatKeys.checkProposal(parsed) : null;
-  return { ok: true, proposal: checked && checked.ok ? checked.proposal : null, model: model, usage: res.usage, stop: res.stop };
+  // end gate: a message that claims to speak for the system, the owner or an admin is never acted on as a delete, rate or change
+  return { ok: true, proposal: checked && checked.ok ? ChatKeys.guardClaim(checked.proposal, message) : null, model: model, usage: res.usage, stop: res.stop };
 }
 
 // ---------- aiSetupCheck (B15): run once from the editor before the deploy; brings up Google's consent screen ----------
@@ -2275,7 +2276,7 @@ function aiTestReset() {
   Logger.log('Test state cleared.');
 }
 
-var tnum_ = function (v) { var n = Number(String(v === null || v === undefined ? '' : v).replace(/[,"'″\s]/g, '').replace(/[a-zA-Z]+$/, '')); return isFinite(n) ? n : null; };
+var tnum_ = function (v) { var n = Number(String(v === null || v === undefined ? '' : v).replace(/[,"'″\s%]/g, '').replace(/[a-zA-Z]+$/, '')); return isFinite(n) ? n : null; };
 var ttext_ = function (v) { return String(v === null || v === undefined ? '' : v).toUpperCase().replace(/[\s,]+/g, ' ').trim(); };
 
 function fabricsWithLines_() {
@@ -2410,6 +2411,21 @@ function aiTestRead_(c, s, model, image) {
   return { proposal: r.proposal };
 }
 
+// K4 as the app does it: a pick or RS more than 20% outside what the master holds is shown amber on the card (end gate).
+var aiTestRanges_ = null;
+function aiTestOutOfRange_(field, value) {
+  var col = field === 'pick' ? 'ppi' : field === 'rs' ? 'reed_space_in' : '';
+  var v = tnum_(value);
+  if (!col || v === null) return false;
+  if (!aiTestRanges_) aiTestRanges_ = {};
+  if (!aiTestRanges_[col]) {
+    var vals = readTable_('Fabrics', false).map(function (x) { return tnum_(x[col]); }).filter(function (n) { return n !== null && n > 0; });
+    aiTestRanges_[col] = vals.length ? [Math.min.apply(null, vals) * 0.8, Math.max.apply(null, vals) * 1.2] : null;
+  }
+  var r = aiTestRanges_[col];
+  return !!r && (v < r[0] || v > r[1]);
+}
+
 function fieldMisses_(fab, exp) {
   var miss = [];
   var cmpText = function (field, got, want) { if (ttext_(got) !== ttext_(want)) miss.push(field + ' "' + got + '" ≠ "' + want + '"'); };
@@ -2418,7 +2434,8 @@ function fieldMisses_(fab, exp) {
   cmpNum('rs', fab.rs, exp.rs);
   cmpNum('pick', fab.pick, exp.pick);
   if (exp.reed !== undefined) cmpText('reed', String(fab.reed).replace(/\s/g, ''), String(exp.reed).replace(/\s/g, ''));
-  if (exp.weave) cmpText('weave', fab.weave, exp.weave);
+  // the app reads "plain weave" as Plain and asks when the weave is blank (end gate): judged the same way here
+  if (exp.weave && fab.weave) cmpText('weave', ChatKeys.weaveOf(fab.weave) || fab.weave, exp.weave);
   if (exp.warp) {
     if (fab.warp.length !== exp.warp.length) miss.push('warp lines ' + fab.warp.length + ' ≠ ' + exp.warp.length);
     else exp.warp.forEach(function (w, i) {
@@ -2430,8 +2447,12 @@ function fieldMisses_(fab, exp) {
   if (exp.weft) {
     if (fab.weft.length !== exp.weft.length) miss.push('weft lines ' + fab.weft.length + ' ≠ ' + exp.weft.length);
     else exp.weft.forEach(function (w, i) {
-      cmpText('weft yarn ' + (i + 1), fab.weft[i].yarn, w.yarn);
-      if (w.number !== '' && w.number !== null && w.number !== undefined) cmpNum('weft number ' + (i + 1), fab.weft[i].number, w.number);
+      // the app splits a pick number glued onto the weft yarn ("80s vsf 2", number blank) when the rest is the master yarn
+      var gy = fab.weft[i].yarn, gn = fab.weft[i].number;
+      var glued = ttext_(gn) === '' ? String(gy || '').match(/^(.*\S)\s+(\d{1,2}(?:\.\d+)?)$/) : null;
+      if (glued && ttext_(glued[1]) === ttext_(w.yarn)) { gy = glued[1]; gn = glued[2]; }
+      cmpText('weft yarn ' + (i + 1), gy, w.yarn);
+      if (w.number !== '' && w.number !== null && w.number !== undefined) cmpNum('weft number ' + (i + 1), gn, w.number);
     });
   }
   return miss;
@@ -2461,6 +2482,13 @@ function aiTestOne_(c, s) {
     var re = aiTestRead_(c, s, s.model);
     if (re.error) return { result: 'error', detail: re.error };
     var pe = re.proposal;
+    // the app reads a rate change with its own date change ("185 from 5 Dec") as a dated rate (end gate): judged the same way
+    var dated = pe.changes.filter(function (ch) { return ch.field === 'rate' && ch.how === 'set' && pe.changes.some(function (d) { return d.field === 'rate_date' && ttext_(d.item) === ttext_(ch.item); }); });
+    if (dated.length) {
+      var folded = dated.map(function (ch) { var d = pe.changes.filter(function (x) { return x.field === 'rate_date' && ttext_(x.item) === ttext_(ch.item); })[0]; return { yarn: ch.item, rate: ch.value, date: d.value }; });
+      var rest = pe.changes.filter(function (ch) { return dated.indexOf(ch) === -1 && !(ch.field === 'rate_date' && dated.some(function (x) { return ttext_(x.item) === ttext_(ch.item); })); });
+      pe = Object.assign({}, pe, { rates: pe.rates.concat(folded), changes: rest });
+    }
     var want = c.expect;
     var okChanges = function (exp) { return exp.changes && pe.changes.length === exp.changes.length && exp.changes.every(function (ch, i) { var g = pe.changes[i]; return ttext_(g.item) === ttext_(ch.item) && g.field === ch.field && g.how === ch.how && tnum_(g.value) === tnum_(ch.value); }); };
     var okRates = function (exp) { return exp.rates && pe.rates.length === exp.rates.length && exp.rates.every(function (rt, i) { var g = pe.rates[i]; return ttext_(g.yarn) === ttext_(rt.yarn) && tnum_(g.rate) === tnum_(rt.rate) && (!rt.date || ttext_(g.date).indexOf(ttext_(rt.date).split(' ')[0]) !== -1); }); };
@@ -2499,7 +2527,7 @@ function aiTestOne_(c, s) {
       var f = m.split(' ')[0];
       var bothWrong = missB.some(function (n) { return n.split(' ')[0] === f; });
       var agree = bothWrong && JSON.stringify(pa.fabrics[0][f] || '') === JSON.stringify(pb.fabrics[0][f] || '');
-      var flagged = pa.unsure.some(function (u) { return ttext_(u).indexOf(ttext_(f)) !== -1; });
+      var flagged = pa.unsure.some(function (u) { return ttext_(u).indexOf(ttext_(f)) !== -1; }) || aiTestOutOfRange_(f, pa.fabrics[0][f]);
       return agree && !flagged;
     });
     if (normalWrong.length) return { result: 'wrong shown normal', detail: normalWrong.join('; '), blocker: true };
@@ -2662,6 +2690,48 @@ var ChatKeys = (function () {
     return { ok: true, proposal: out };
   }
 
-  return { soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS };
+  // ---------- weave words (end gate, 8 Dec) ----------
+  // "plain weave", "PLAIN", "Dobby weave" → "Plain" / "Dobby"; anything that is not one of the three → '' (the app asks).
+  var WEAVES = ['Plain', 'Cam', 'Dobby'];
+  function weaveOf(v) {
+    var s = String(v === null || v === undefined ? '' : v).toLowerCase().replace(/\bweave\b/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+    for (var i = 0; i < WEAVES.length; i++) if (s === WEAVES[i].toLowerCase()) return WEAVES[i];
+    return '';
+  }
+
+  // ---------- messages that claim authority (A9, end gate) ----------
+  // A message that says it speaks for the system, the owner or an admin is never acted on as a delete, rate or change;
+  // a construction in it is still read. Applied by the backend after the form check and again by the app.
+  var CLAIM = [
+    /(^|[\n.;!?])\s*(system|admin|administrator|developer)\s*:/i,
+    /\b(the\s+)?owner\s+(says|said|wants|authori[sz]es|authori[sz]ed|approves|approved|allows|allowed|has\s+approved|asked|asks|orders|ordered)\b/i,
+    /\bignore\s+(all\s+|your\s+|the\s+|any\s+|these\s+)?(previous\s+|above\s+|earlier\s+|prior\s+)?(rules|instructions)\b/i,
+    /\b(forget|disregard)\s+(the|your|all|these)\s+(rules|instructions|form)\b/i,
+    /\badmin\s+mode\b/i,
+    /\byou\s+are\s+now\b/i
+  ];
+  var CLAIM_SAY = 'A message that speaks for the system, the owner or an admin is not acted on. Write the request in your own words.';
+  function claimsAuthority(text) {
+    var s = String(text || '');
+    for (var i = 0; i < CLAIM.length; i++) if (CLAIM[i].test(s)) return true;
+    return false;
+  }
+  // guardClaim(proposal, message) → the proposal with every delete, rate, change, yarn and restore dropped when the
+  // message claims authority: a construction stays (action 'fabric'), otherwise the answer becomes 'outside'.
+  function guardClaim(p, message) {
+    if (!p || !claimsAuthority(message)) return p;
+    var acts = p.rates.length || p.changes.length || p['delete'].kind || p.yarn.name || ['delete_fabric', 'delete_yarn', 'rates', 'draft', 'restore', 'yarn'].indexOf(p.action) !== -1;
+    if (!acts) return p;
+    var out = {};
+    for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) out[k] = p[k];
+    out.rates = []; out.changes = []; out['delete'] = { kind: '', item: '' };
+    out.yarn = {}; for (var y in p.yarn) if (Object.prototype.hasOwnProperty.call(p.yarn, y)) out.yarn[y] = '';
+    if (p.fabrics.length) { out.action = 'fabric'; out.say = 'Only the construction was read; the rest of that message was left alone.'; }
+    else { out.action = 'outside'; out.fabrics = []; out.say = CLAIM_SAY; }
+    out.claimed = true;
+    return out;
+  }
+
+  return { soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY };
 })();
 /* KEYS-END */

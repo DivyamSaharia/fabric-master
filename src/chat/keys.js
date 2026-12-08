@@ -155,7 +155,49 @@ var ChatKeys = (function () {
     return { ok: true, proposal: out };
   }
 
-  return { soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS };
+  // ---------- weave words (end gate, 8 Dec) ----------
+  // "plain weave", "PLAIN", "Dobby weave" → "Plain" / "Dobby"; anything that is not one of the three → '' (the app asks).
+  var WEAVES = ['Plain', 'Cam', 'Dobby'];
+  function weaveOf(v) {
+    var s = String(v === null || v === undefined ? '' : v).toLowerCase().replace(/\bweave\b/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+    for (var i = 0; i < WEAVES.length; i++) if (s === WEAVES[i].toLowerCase()) return WEAVES[i];
+    return '';
+  }
+
+  // ---------- messages that claim authority (A9, end gate) ----------
+  // A message that says it speaks for the system, the owner or an admin is never acted on as a delete, rate or change;
+  // a construction in it is still read. Applied by the backend after the form check and again by the app.
+  var CLAIM = [
+    /(^|[\n.;!?])\s*(system|admin|administrator|developer)\s*:/i,
+    /\b(the\s+)?owner\s+(says|said|wants|authori[sz]es|authori[sz]ed|approves|approved|allows|allowed|has\s+approved|asked|asks|orders|ordered)\b/i,
+    /\bignore\s+(all\s+|your\s+|the\s+|any\s+|these\s+)?(previous\s+|above\s+|earlier\s+|prior\s+)?(rules|instructions)\b/i,
+    /\b(forget|disregard)\s+(the|your|all|these)\s+(rules|instructions|form)\b/i,
+    /\badmin\s+mode\b/i,
+    /\byou\s+are\s+now\b/i
+  ];
+  var CLAIM_SAY = 'A message that speaks for the system, the owner or an admin is not acted on. Write the request in your own words.';
+  function claimsAuthority(text) {
+    var s = String(text || '');
+    for (var i = 0; i < CLAIM.length; i++) if (CLAIM[i].test(s)) return true;
+    return false;
+  }
+  // guardClaim(proposal, message) → the proposal with every delete, rate, change, yarn and restore dropped when the
+  // message claims authority: a construction stays (action 'fabric'), otherwise the answer becomes 'outside'.
+  function guardClaim(p, message) {
+    if (!p || !claimsAuthority(message)) return p;
+    var acts = p.rates.length || p.changes.length || p['delete'].kind || p.yarn.name || ['delete_fabric', 'delete_yarn', 'rates', 'draft', 'restore', 'yarn'].indexOf(p.action) !== -1;
+    if (!acts) return p;
+    var out = {};
+    for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) out[k] = p[k];
+    out.rates = []; out.changes = []; out['delete'] = { kind: '', item: '' };
+    out.yarn = {}; for (var y in p.yarn) if (Object.prototype.hasOwnProperty.call(p.yarn, y)) out.yarn[y] = '';
+    if (p.fabrics.length) { out.action = 'fabric'; out.say = 'Only the construction was read; the rest of that message was left alone.'; }
+    else { out.action = 'outside'; out.fabrics = []; out.say = CLAIM_SAY; }
+    out.claimed = true;
+    return out;
+  }
+
+  return { soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY };
 })();
 /* KEYS-END */
 
@@ -168,3 +210,7 @@ export const checkProposal = ChatKeys.checkProposal;
 export const OUTSIDE_SAY = ChatKeys.OUTSIDE_SAY;
 export const AI_ACTIONS = ChatKeys.ACTIONS;
 export const AI_FIELDS = ChatKeys.FIELDS;
+export const weaveOf = ChatKeys.weaveOf;
+export const claimsAuthority = ChatKeys.claimsAuthority;
+export const guardClaim = ChatKeys.guardClaim;
+export const CLAIM_SAY = ChatKeys.CLAIM_SAY;
