@@ -44,7 +44,7 @@ describe('keys: parseYarn, yarnKey, fabricKey (test 1)', () => {
     expect(fabricKey('Nv (40s)', 64, false)).toMatchObject({ text: 'NV', nums: ['40'] });
     expect(fabricKey('gaji silk 64', 64, true).text).toBe('GAJJI SILK');
     expect(fabricKey('Nylo /64', 49, false)).toMatchObject({ text: 'NYLO', nums: ['64'] });
-    expect(fabricKey('Sample 999', 67, true)).toMatchObject({ text: 'SAMPLE', nums: ['999'], rsLabel: null });
+    expect(fabricKey('Sample 777', 67, true)).toMatchObject({ text: 'SAMPLE', nums: ['777'], rsLabel: null });
     expect(fabricKeyText('Natural Crape', 52.5, '')).toBe('NATURAL CRAPE##53#Greige');
     expect(fabricKeyText('Natural Crape 53', 53, 'Greige')).toBe('NATURAL CRAPE##53#Greige');
     expect(fabricKeyText('Gajji Silk (RFD)', 64.4, 'rfd')).toBe('GAJJI SILK##64#RFD');
@@ -88,7 +88,7 @@ describe('matchers (test 1, section 9 sample rows, section 8 rows)', () => {
     expect(nameLike(k('Rangila', 65, true), k('Rangila Twill', 54))).toBe('part');
     expect(nameLike(k('Nylo 20', 49, true), k('Nylo 30', 49))).toBe('no');
     expect(nameLike(k('Nylo 20', 49), k('Nylo20', 63))).toBe('same');
-    expect(nameLike(k('PV Coral', 53), k('Nv coral', 69))).toBe('part'); // shown, never asked
+    expect(nameLike(k('PV Pebble', 53), k('Nv pebble', 69))).toBe('part'); // shown, never asked
     expect(nameLike(k('Organza', 50, true), k('Organza Twill', 50))).toBe('part');
   });
 

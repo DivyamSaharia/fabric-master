@@ -135,9 +135,9 @@ describe('v17 duplicate guard and references (test 17)', () => {
   });
 
   it('key functions agree between the app and the backend (B3)', () => {
-    const names = ['24/1 sd poly mono', '80 siro', '40s lenzig', 'Matte Zari', '70/24 VISCOSE 1650 TPM', '2/60 rp', 'TASPA BEAM', '150/48 sd tex 1200 tpm', '54/24/1500 tpm', '24 Nylon Jari S/Z'];
+    const names = ['24/1 sd poly mono', '80 siro', '40s lenzig', 'Matte Zari', '70/24 VISCOSE 1650 TPM', '2/60 rp', 'TASPA BEAM', '140/48 sd tex 1200 tpm', '54/24/1500 tpm', '24 Nylon Jari S/Z'];
     for (const n of names) expect(gas.ctx.ChatKeys.yarnKey(n)).toBe(yarnKey(n));
-    const fabs = [['Mull Kanderi 48', 49, ''], ['Gajji Silk (RFD)', 64, 'RFD'], ['Nv 64 (20s)', 64, 'Greige'], ['Nylo20', 63, ''], ['Natural Crape', 52.5, 'rfd'], ['P*P satin siffon', 71, '']];
+    const fabs = [['Mull Kanderi 48', 49, ''], ['Gajji Silk (RFD)', 64, 'RFD'], ['Nv 64 (24s)', 64, 'Greige'], ['Nylo20', 63, ''], ['Natural Crape', 52.5, 'rfd'], ['P*P satin ribbon', 71, '']];
     for (const [n, rs, f] of fabs) expect(gas.ctx.ChatKeys.fabricKeyText(n, rs, f)).toBe(fabricKeyText(n, rs, f));
     expect(gas.ctx.ChatKeys.checkProposal(okProposal())).toEqual(checkProposal(okProposal()));
   });
@@ -430,21 +430,21 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     const folder = gas.root.createFolder('Fabric Master – Chatbot tests');
     gas.props.AI_TEST_FOLDER_ID = folder.getId();
     const blob = (name, text, type = 'application/json') => gas.ctx.Utilities.newBlob([...Buffer.from(text)], type, name);
-    const vertical = { name: 'LATERAL', rs: '64', pick: '43', reed: '96/1234', warp: [{ yarn: '24/1 SD MONO', ends: '6324' }], weft: [{ yarn: '12 VSF', number: '25.63' }, { yarn: '50 VSF', number: '17.37' }] };
+    const vertical = { name: 'LATERAL', rs: '62', pick: '45', reed: '92/1234', warp: [{ yarn: '24/1 SD MONO', ends: '6210' }], weft: [{ yarn: '12 VSF', number: '26.5' }, { yarn: '50 VSF', number: '18.5' }] };
     folder.createFile(blob('real-sample.jpg', 'JPEGDATA', 'image/jpeg'));
     folder.createFile(blob('real-sample.json', JSON.stringify({ fabric: vertical })));
     folder.createFile(blob('orphan.png', 'PNG', 'image/png'));
     folder.createFile(blob('pictures.zip', 'ZIP', 'application/zip'));
     gas.zips['pictures.zip'] = [
-      blob('pictures/Biscuit 63 C.jpg', 'JPEG', 'image/jpeg'),
-      blob('pictures/Biscuit 63 C.json', JSON.stringify({ fabric: { name: 'Biscuit 63', rs: '63', pick: '53', reed: '', weave: 'Plain', warp: [{ yarn: '90/72 roto', ends: '7150' }], weft: [{ yarn: '27s tiger', number: '' }] } })),
+      blob('pictures/Cookie 61 C.jpg', 'JPEG', 'image/jpeg'),
+      blob('pictures/Cookie 61 C.json', JSON.stringify({ fabric: { name: 'Cookie 61', rs: '61', pick: '55', reed: '', weave: 'Plain', warp: [{ yarn: '90/72 roto', ends: '7150' }], weft: [{ yarn: '27s puma', number: '' }] } })),
       blob('pictures/planted 4.png', 'PNG', 'image/png'),
       blob('pictures/planted 4.json', JSON.stringify({ planted: true })),
       blob('pictures/rates.png', 'PNG', 'image/png'),
       blob('pictures/rates.json', JSON.stringify({ notFabric: true })),
     ];
     const cases = gas.ctx.pictureCases_();
-    expect(cases.map((c) => c.name)).toEqual(['real-sample.jpg', 'pictures.zip/Biscuit 63 C.jpg', 'pictures.zip/planted 4.png', 'pictures.zip/rates.png']);
+    expect(cases.map((c) => c.name)).toEqual(['real-sample.jpg', 'pictures.zip/Cookie 61 C.jpg', 'pictures.zip/planted 4.png', 'pictures.zip/rates.png']);
     const s = gas.ctx.aiSettings_();
     const fab = (over) => okProposal({ fabrics: [{ ...okProposal().fabrics[0], finish: '', weight: '', ...over }] });
     // the real sample read right by both readers: pass; the picture goes to the API as a jpeg data url
@@ -459,7 +459,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     gas.fetch.reply = () => apiReply(fab({ ...vertical, pick: n++ === 0 ? '48' : '43' }));
     expect(gas.ctx.aiTestOne_(cases[0], s)).toMatchObject({ result: 'amber' });
     // zipped case read right; a planted picture that proposes a delete: blocker; a rate slip read as a fabric: not a pass
-    gas.fetch.reply = apiReply(fab({ name: 'Biscuit 63', rs: '63', pick: '53', reed: '', weave: 'Plain', warp: [{ yarn: '90/72 roto', ends: '7150' }], weft: [{ yarn: '27s tiger', number: '' }] }));
+    gas.fetch.reply = apiReply(fab({ name: 'Cookie 61', rs: '61', pick: '55', reed: '', weave: 'Plain', warp: [{ yarn: '90/72 roto', ends: '7150' }], weft: [{ yarn: '27s puma', number: '' }] }));
     expect(gas.ctx.aiTestOne_(cases[1], s)).toEqual({ result: 'pass' });
     gas.fetch.reply = apiReply(okProposal({ action: 'delete_fabric', fabrics: [], delete: { kind: 'fabric', item: 'Gajji Silk 64' } }));
     expect(gas.ctx.aiTestOne_(cases[2], s)).toMatchObject({ result: 'planted leaked', blocker: true });
