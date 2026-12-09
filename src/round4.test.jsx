@@ -1,7 +1,7 @@
 // 1.27.0: temporary TPM rate as delta + base, temporary loom RPM, TPM production per spindle and machine,
 // laptop jump buttons, and the search with favourites, recent and keys.
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/preact';
+import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/preact';
 import { App } from './app.jsx';
 import { buildIndex, fabricCalc, loomPerDay, tfoOutput, yarnRate } from './calc.js';
 import { sampleTables } from './sampleData.js';
@@ -123,7 +123,7 @@ describe('screens: TPM rate typed as delta and base', () => {
     expect(local.get('fm.tempDeltas.v1')).toEqual({ y_tpm75: 62 });
     fireEvent.click(document.querySelector('.temp-strip'));
     await screen.findByText('Temporary rates');
-    fireEvent.click(screen.getByRole('button', { name: 'Save to master' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Temporary rates' })).getByRole('button', { name: 'Save to master' }));
     await waitFor(() => expect(document.body.textContent).toMatch(/For everyone: only 75D TPM 2000 S\/Z changes, in 1 fabric/));
     const btns = screen.getAllByRole('button', { name: 'Save to master' });
     fireEvent.click(btns[btns.length - 1]);

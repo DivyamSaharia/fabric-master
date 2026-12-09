@@ -127,15 +127,16 @@ export const TOPICS = [
     shot: 'temp-rates.webp',
     steps: [
       'Open a fabric and scroll to **Yarn rates**.',
-      'Type a price in **Temporary rate** under the yarn.',
+      'Type a price in **Temporary rate** under the yarn, or tap **−₹5**, **−₹1**, **+₹1** or **+₹5**.',
       'Every figure on the page changes at once.',
-      'Tap **Reset** next to the rate to go back to the master rate.',
+      'Under the yarns you see what changed against the master: raw material cost, realisation, profit and loom realisation.',
+      'Tap **Save to master** there to save every temporary yarn rate on this fabric, dated today. Tap **Reset to master** to drop them.',
     ],
     tips: [
       'A temporary rate stays on this phone or laptop only. Others do not see it.',
       'It applies to every fabric that uses that yarn, until you reset it.',
       'An amber strip at the top reminds you while one is on.',
-      'Tap **Save to master** in that strip to make it the real rate for everyone.',
+      'You can also tap **Save to master** in that strip, one yarn at a time.',
       'Under its base yarn, a TPM yarn has a **Temporary TPM rate** line. It has two boxes: **Delta** and **Base rate**.',
       'The delta box changes this TPM yarn only. The base rate box changes the base yarn, so every yarn and fabric on it moves.',
       'The line shows base + delta = TPM rate, so you see what each part does.',
@@ -443,6 +444,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.38.0', 'Yarn rates on the fabric page now work like Try a sale rate. Set a temporary yarn rate, or tap the ₹ steps, and see raw material cost, realisation, profit and loom realisation against the master. Save to master and Reset to master sit right there.'],
   ['1.37.0', 'The Chatbot: add, edit or delete fabrics and yarns in plain words, from a pasted construction or from a picture. The assistant reads; the app matches names, checks for doubles and writes only what the card shows, after your tap. Deletes on the fabric and yarn pages can now be restored for 30 days from Settings. Reed is kept as written, like 80/3.'],
   ['1.36.0', 'Yarn rate review: a yarn rate nobody has entered or checked for 30 days gets an amber warning. Open Yarns, then Yarn rates to review. Tap Same rate if it still holds, or enter a new rate. The warning shows on yarns, fabrics, Ranking, the Planner and Detailed shares, never in Basic. A yarn rate can no longer be dated after today.'],
   ['1.35.0', 'Sale rate history: every price change is now its own row, also two on the same day. Tap a rate to see its realisation at the yarn rates of its date, next to the rate in use today, with the yarns whose rates have changed since. This replaces the View at picker. Every pop-up now also closes with the phone’s back gesture or a pull down from its top.'],

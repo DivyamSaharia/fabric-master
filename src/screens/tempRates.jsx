@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { askConfirm } from '../confirm.js';
 import { fmt, loomPerDay, loomRealisation, num, priceForPick } from '../calc.js';
 import {
-  activeTempPrices, activeTempRates, activeTempRpms, baseImpact, clearAllTempPrices, clearAllTempRates, clearAllTempRpms, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm,
+  activeTempPrices, activeTempRates, activeTempRpms, baseImpact, clearAllTempPrices, clearFabricTempYarns, fabricTempYarnPlan, saveFabricTempYarns, clearAllTempRates, clearAllTempRpms, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm,
   getState, saveTempPriceToMaster, saveTempRateToMaster, saveTempRpmToMaster, saveTpmTempToMaster, setTempDelta, setTempPrice, setTempRate, setTempRpm, toast, todayIst, tpmSavePlan, useStore,
 } from '../store.js';
 import { Button, Icon, Row, Section, Sheet, TextButton } from '../ui.jsx';
@@ -215,15 +215,99 @@ function TempBox({ value, placeholder, onSet, onClear, error, label, prefix = '�
   );
 }
 
-// Temporary rate input for a base yarn on the fabric page.
-// temp: its temporary rate or null. placeholder: the rate it has without one.
-export function TempRateRow({ yarn, temp, placeholder }) {
+// Temporary rate input for a base yarn on the fabric page, with ₹ steps like the sale rate (1.38.0).
+// temp: its temporary rate or null. placeholder: the rate it has without one. inUse: the rate the page uses
+// without a temporary one (a picked older rate, else the current one); the steps start from it.
+const YARN_STEPS = [-5, -1, 1, 5];
+export function TempRateRow({ yarn, temp, placeholder, inUse = placeholder }) {
+  const from = temp ?? inUse;
+  const step = (d) => { if (from !== null && from !== undefined) setTempRate(yarn.id, Math.max(1, Math.round((from + d) * 100) / 100)); };
   return (
-    <label class="row field cmp">
-      <span class="row-label">Temporary rate <span class="hint">{yarn.name}</span></span>
-      <TempBox value={temp} placeholder={placeholder} label={`Temporary rate for ${yarn.name}`} error="Temporary rate must be a number above zero"
-        onSet={(v) => setTempRate(yarn.id, v)} onClear={() => clearTempRate(yarn.id)} />
-    </label>
+    <>
+      <label class="row field cmp">
+        <span class="row-label">Temporary rate <span class="hint">{yarn.name}</span></span>
+        <TempBox value={temp} placeholder={placeholder} label={`Temporary rate for ${yarn.name}`} error="Temporary rate must be a number above zero"
+          onSet={(v) => setTempRate(yarn.id, v)} onClear={() => clearTempRate(yarn.id)} />
+      </label>
+      {from !== null && from !== undefined ? (
+        <div class="row price-try yarn-try">
+          <div class="chips price-chips">
+            {YARN_STEPS.map((d) => (
+              <button type="button" class="chip" onClick={() => step(d)} aria-label={`${d < 0 ? 'Lower' : 'Raise'} ${yarn.name} by ${Math.abs(d)} rupees per kg`}>{d < 0 ? '−' : '+'}₹{Math.abs(d)}</button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+// Fabric page Yarn rates (1.38.0): what this fabric's temporary yarn rates change, like Try a sale rate, with
+// Reset to master and Save to master for all of them at once. Shown only while one is set.
+// calc: the page's calc. master: the same without temporary yarn rates and deltas (a temporary sale rate or RPM
+// and any picked older rate stay in both). unit: a unit with a cost per pick, or null.
+// widths: [{ width, loom }] the loom widths the page shows; loom metres do not change with a yarn rate.
+export function TempYarnCompare({ fabric, sources, calc, master, unit, widths }) {
+  const [busy, setBusy] = useState(false);
+  const active = sources.some((s) => s.temp !== null || s.tpm.some((t) => t.tempDelta !== null));
+  if (!active) return null;
+  const rfd = calc.finish === 'RFD';
+  const per = rfd ? 'RFD m' : 'm';
+  const k = unit ? num(unit.cost_per_pick) : null;
+  const profit = (c) => (k !== null && c.realisationNetPerPick !== null ? c.realisationNetPerPick - k : null);
+  const diff = (a, b, f) => {
+    if (a === null || b === null || a === undefined || b === undefined) return undefined;
+    const d = b - a;
+    if (Math.abs(d) < 1e-9) return 'no change';
+    return `${d > 0 ? '+' : '−'}${f(Math.abs(d))} vs master`;
+  };
+  // up is good, except for a cost
+  const cls = (a, b, cost) => (a === null || b === null || a === undefined || b === undefined || Math.abs(b - a) < 1e-9 ? '' : (b > a) !== !!cost ? 'good' : 'bad');
+  const v = (x, f, tail = '') => (x === null || x === undefined ? '—' : `${f(x)}${tail}`);
+  const cmp = [
+    [`Raw material cost per ${rfd ? 'greige m' : 'm'}`, v(calc.rmCost, fmt.rs), master.rmCost, calc.rmCost, fmt.rs, true],
+    ['Realisation with VATAV', v(calc.realisationNetPerPick, fmt.pick, ' / pick'), master.realisationNetPerPick, calc.realisationNetPerPick, fmt.pick],
+    [`Realisation per ${per}`, v(calc.realisationNetPerM, fmt.rs), master.realisationNetPerM, calc.realisationNetPerM, fmt.rs],
+    ...(k !== null ? [[`Profit at ${unit.name}`, v(profit(calc), fmt.signedPick, ' / pick'), profit(master), profit(calc), fmt.pick]] : []),
+  ];
+  for (const w of widths || []) {
+    const a = loomRealisation(master, w.loom), b = loomRealisation(calc, w.loom);
+    if (b === null) continue;
+    cmp.push([`Loom realisation${w.width ? ` · ${fmt.int(w.width)} cm` : ''}`, `${fmt.rs(b, 0)} / day`, a, b, (x) => fmt.rs(x, 0)]);
+  }
+
+  async function toMaster() {
+    const plan = fabricTempYarnPlan(sources);
+    const lines = [
+      ...plan.bases.map((b) => `${b.yarn.name} ${fmt.rate(b.rate)}/kg from ${fmt.date(todayIst())} (now ${b.masterRate === null ? 'no rate' : `${fmt.rate(b.masterRate)}/kg`}${b.replacesToday !== null ? `; replaces today's ${fmt.rate(b.replacesToday)}/kg` : ''})`),
+      ...plan.tpms.map((t) => `${t.yarn.name} delta ${fmt.rate(t.newDelta)}/kg (now ${fmt.rate(t.oldDelta)}/kg)`),
+    ];
+    const n = lines.length;
+    const ok = await askConfirm({
+      title: `Save ${n === 1 ? 'this yarn rate' : `${n} yarn rate changes`} to master?`,
+      text: `${lines.join('. ')}. For everyone: that changes ${plural(plan.yarns, 'yarn', 'yarns')} and ${plural(plan.fabrics, 'fabric', 'fabrics')}. The temporary rates are removed afterwards.`,
+      yes: 'Save to master',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await saveFabricTempYarns(sources);
+    } catch (e) {
+      toast(e.message || 'Could not save the rate', 'error');
+    }
+    setBusy(false);
+  }
+
+  return (
+    <>
+      {cmp.map(([label, value, a, b, f, cost]) => (
+        <Row label={label} value={<span class={`strong ${cls(a, b, cost)}`}>{value}</span>} valueSub={diff(a, b, f)} />
+      ))}
+      <div class="row temp-price-actions">
+        <Button kind="secondary" onClick={() => clearFabricTempYarns(sources)} disabled={busy}>Reset to master</Button>
+        <Button onClick={toMaster} busy={busy} disabled={busy}>Save to master</Button>
+      </div>
+    </>
   );
 }
 

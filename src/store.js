@@ -279,6 +279,43 @@ export async function saveTempRateToMaster(yarnId) {
   clearTempRate(yarnId);
 }
 
+// Fabric page (1.38.0): every temporary yarn rate that sets this fabric's cost, saved in one go.
+// sources: rateSources() of the fabric. Base yarns with a temporary rate get a new rate dated today; TPM yarns with a
+// temporary delta get that delta (their base's temporary rate is saved as the base yarn's own line).
+// Returns { bases: [{ yarn, rate, masterRate, replacesToday }], tpms: [{ yarn, newDelta, oldDelta }], fabrics, yarns }.
+export function fabricTempYarnPlan(sources, idx = getIndex()) {
+  const bases = sources.filter((s) => num(state.tempRates[s.yarn.id]) !== null).map((s) => {
+    const t = (idx.ratesByYarn[s.yarn.id] || []).find((r) => String(r.effective_date).slice(0, 10) === today());
+    return { yarn: s.yarn, rate: round2(num(state.tempRates[s.yarn.id])), masterRate: latestMasterRate(idx, s.yarn.id), replacesToday: t ? num(t.rate) : null };
+  });
+  const tpms = sources.flatMap((s) => s.tpm).filter((t) => num(state.tempDeltas[t.yarn.id]) !== null)
+    .map((t) => ({ yarn: t.yarn, newDelta: round2(num(state.tempDeltas[t.yarn.id])), oldDelta: tpmDelta(t.yarn) }));
+  // everything the save moves: each base yarn with the TPM yarns made from it, and each TPM yarn whose delta changes
+  const ids = new Set(tpms.map((t) => t.yarn.id));
+  for (const b of bases) {
+    ids.add(b.yarn.id);
+    for (const y of idx.tables.Yarns || []) if (isTpm(y) && y.base_yarn_id === b.yarn.id) ids.add(y.id);
+  }
+  const fabrics = new Set((idx.tables.FabricYarns || []).filter((l) => ids.has(l.yarn_id) && idx.fabricsById[l.fabric_id]).map((l) => l.fabric_id));
+  return { bases, tpms, yarns: ids.size, fabrics: fabrics.size };
+}
+
+// Writes the plan above: base rates first, then TPM deltas. What was saved stops being temporary.
+export async function saveFabricTempYarns(sources) {
+  const plan = fabricTempYarnPlan(sources);
+  for (const b of plan.bases) await saveTempRateToMaster(b.yarn.id);
+  for (const t of plan.tpms) await saveTpmTempToMaster(t.yarn.id, false);
+  return plan;
+}
+
+// Clears every temporary yarn rate and delta that sets this fabric's cost.
+export function clearFabricTempYarns(sources) {
+  for (const s of sources) {
+    clearTempRate(s.yarn.id);
+    for (const t of s.tpm) clearTempDelta(t.yarn.id);
+  }
+}
+
 // ---------- temporary sale rates (this device only) ----------
 function writeTempPrices(next) {
   if (Object.keys(next).length) local.set(TEMP_PRICES_KEY, next);

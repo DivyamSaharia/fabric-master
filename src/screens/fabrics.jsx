@@ -12,7 +12,7 @@ import { loadListState, saveListState, savedScroll, saveScroll } from '../listSt
 import { Badge, Button, ChatButton, Chip, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, PhotoImg, Row, SearchBox, SearchPicker, Section, Segmented, Sheet, Swatch, TextButton, Toggle, classBadge, openSection, useWide, BrandHero, History } from '../ui.jsx';
 import { GuideHint, HelpButton } from './guide.jsx';
 import { FABRIC_SECTIONS } from '../search.js';
-import { TempPriceSection, TempRateRow, TempRpmSection, TempTpmRow } from './tempRates.jsx';
+import { TempPriceSection, TempRateRow, TempRpmSection, TempTpmRow, TempYarnCompare } from './tempRates.jsx';
 import { SaleRatesSection } from './saleRates.jsx';
 import { saleHistory } from '../saleRates.js';
 import { NO_MONEY, exportFabricPdf, exportFabricXlsx, exportListXlsx, openWhatsAppText, preloadExports, whatsappText } from '../export/exports.js';
@@ -595,6 +595,8 @@ export function FabricDetail({ id }) {
   const calcMaster = calc.priceTemp ? fabricCalc(fv, { ...idx, tempPrices: {} }, null, older ? livePicks : undefined) : calc;
   // Same page without this fabric's temporary loom RPM.
   const calcRpmMaster = calc.rpmTemp ? fabricCalc(fv, { ...idx, tempRpms: {} }, null, older ? livePicks : undefined) : calc;
+  // Same page without temporary yarn rates and deltas (1.38.0); a picked older rate stays.
+  const calcYarnMaster = tempSources.length ? fabricCalc(fv, { ...idx, tempRates: {}, tempDeltas: {} }, null, older ? livePicks : undefined) : calc;
   const photos = idx.photosByFabric[id] || [];
   const units = unitsOf(id, idx);
   const spinUnit = units.find((u) => unitHasTfo(calc, u, idx)) || units[0] || null;
@@ -816,7 +818,7 @@ export function FabricDetail({ id }) {
       <TempRpmSection fabric={fabric} calc={calc} master={calcRpmMaster} unit={dayUnit} widths={dayTiles.map((d) => ({ width: d.width, panna: d.panna }))} />
 
       {sources.length ? (
-        <Section header="Yarn rates" footer="Pick an older rate, or type a temporary rate (this device only)." guide="temp-rates">
+        <Section header="Yarn rates" footer="Pick an older rate, or try a temporary rate: this device only, and it moves every fabric using that yarn." guide="temp-rates">
           {sources.map((src) => (
             <>
             <label class={`row field${src.dates.length ? ' stacked' : ''}`}>
@@ -836,7 +838,8 @@ export function FabricDetail({ id }) {
                 <span class="row-value"><span class="row-sub">No rate yet</span></span>
               )}
             </label>
-            <TempRateRow yarn={src.yarn} temp={src.temp} placeholder={src.dates.length ? src.dates[0].rate : null} />
+            <TempRateRow yarn={src.yarn} temp={src.temp} placeholder={src.dates.length ? src.dates[0].rate : null}
+              inUse={livePicks[src.yarn.id] ? (src.dates.find((d) => d.date === livePicks[src.yarn.id]) || src.dates[0]).rate : src.dates.length ? src.dates[0].rate : null} />
             {src.tpm.map((t) => {
               const picked = livePicks[src.yarn.id] ? src.dates.find((d) => d.date === livePicks[src.yarn.id]) : null;
               const bm = picked ? picked.rate : src.dates.length ? src.dates[0].rate : null;
@@ -844,6 +847,14 @@ export function FabricDetail({ id }) {
             })}
             </>
           ))}
+          <TempYarnCompare
+            fabric={fabric}
+            sources={sources}
+            calc={calc}
+            master={calcYarnMaster}
+            unit={units.find((u) => num(u.cost_per_pick) !== null) || null}
+            widths={dayUnit ? lrTiles.map((t) => ({ width: t.width, loom: t.l })) : []}
+          />
         </Section>
       ) : null}
 
