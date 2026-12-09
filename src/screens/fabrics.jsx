@@ -854,6 +854,7 @@ export function FabricDetail({ id }) {
             master={calcYarnMaster}
             unit={units.find((u) => num(u.cost_per_pick) !== null) || null}
             widths={dayUnit ? lrTiles.map((t) => ({ width: t.width, loom: t.l })) : []}
+            onSaved={(ids) => setPicks((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !ids.includes(k))))}
           />
         </Section>
       ) : null}

@@ -247,7 +247,7 @@ export function TempRateRow({ yarn, temp, placeholder, inUse = placeholder }) {
 // calc: the page's calc. master: the same without temporary yarn rates and deltas (a temporary sale rate or RPM
 // and any picked older rate stay in both). unit: a unit with a cost per pick, or null.
 // widths: [{ width, loom }] the loom widths the page shows; loom metres do not change with a yarn rate.
-export function TempYarnCompare({ fabric, sources, calc, master, unit, widths }) {
+export function TempYarnCompare({ fabric, sources, calc, master, unit, widths, onSaved }) {
   const [busy, setBusy] = useState(false);
   const active = sources.some((s) => s.temp !== null || s.tpm.some((t) => t.tempDelta !== null));
   if (!active) return null;
@@ -291,9 +291,10 @@ export function TempYarnCompare({ fabric, sources, calc, master, unit, widths })
     if (!ok) return;
     setBusy(true);
     try {
-      await saveFabricTempYarns(sources);
+      const done = await saveFabricTempYarns(sources);
+      if (onSaved) onSaved(done.bases.map((b) => b.yarn.id));
     } catch (e) {
-      toast(e.message || 'Could not save the rate', 'error');
+      toast(e.message || 'Could not save the yarn rates. Nothing was saved.', 'error');
     }
     setBusy(false);
   }

@@ -300,11 +300,20 @@ export function fabricTempYarnPlan(sources, idx = getIndex()) {
   return { bases, tpms, yarns: ids.size, fabrics: fabrics.size };
 }
 
-// Writes the plan above: base rates first, then TPM deltas. What was saved stops being temporary.
+// Writes the plan above in one save (all or nothing): a dated base rate for today per base yarn, and the delta per
+// TPM yarn. Then what was saved stops being temporary.
 export async function saveFabricTempYarns(sources) {
-  const plan = fabricTempYarnPlan(sources);
-  for (const b of plan.bases) await saveTempRateToMaster(b.yarn.id);
-  for (const t of plan.tpms) await saveTpmTempToMaster(t.yarn.id, false);
+  const idx = getIndex();
+  const plan = fabricTempYarnPlan(sources, idx);
+  const ops = [];
+  for (const b of plan.bases) ops.push(...yarnOps(b.yarn, b.rate, today(), idx).ops.filter((o) => o.table === 'YarnRates'));
+  if (plan.tpms.length) ops.push({ op: 'upsert', table: 'Yarns', rows: plan.tpms.map((t) => ({ ...t.yarn, tpm_delta: t.newDelta })) });
+  if (!ops.length) return plan;
+  await commit(ops);
+  for (const b of plan.bases) clearTempRate(b.yarn.id);
+  for (const t of plan.tpms) clearTempDelta(t.yarn.id);
+  const n = plan.bases.length + plan.tpms.length;
+  toast(n === 1 ? 'Yarn rate saved' : `${n} yarn rate changes saved`);
   return plan;
 }
 
