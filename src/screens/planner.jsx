@@ -871,7 +871,7 @@ function ReedChips({ rr, label, onChange, onMaster }) {
         <button type="button" class="link-btn to-master" aria-label={`Save reed ${p.count} of ${label} to master`} onClick={() => onMaster(p.count)}>{rr.parts.filter((x) => !x.inMaster).length > 1 ? `Save ${p.count} to master` : 'Save to master'}</button>
       ))}
       {rr.missing > 0 && rr.mode === 'split' ? <span class="reed-warn amb">{reedPlural(rr.missing)} without a reed</span> : null}
-      {rr.over > 0 ? <span class="reed-warn bad">{reedPlural(rr.over)} more than the row's {fmt.int(rr.looms)}</span> : null}
+      {rr.over > 0 ? <span class="reed-warn bad">{reedPlural(rr.over)} too many for this row's {fmt.int(rr.looms)}</span> : null}
     </div>
   );
 }

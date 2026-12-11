@@ -127,7 +127,7 @@ describe('the Planner', () => {
     expect(stored().reeds).toEqual({ 'f_moss:lg1': { 96: 'all', 88: '10' } });
     // more than the row: main 0, "too many"
     fireEvent.input(screen.getByLabelText('Looms on reed 88'), { target: { value: '25' } });
-    await screen.findByText(/5 looms too many/);
+    await waitFor(() => expect(screen.getAllByText(/5 looms too many/).length).toBe(2)); // pop-up head and the row line say the same
     expect(screen.getByLabelText('Reed 96 takes the rest').textContent).toContain('0 looms');
     fireEvent.input(screen.getByLabelText('Looms on reed 88'), { target: { value: '10' } });
     // a third reed, typed; then untick the main: the next reed (88, on the fabric) becomes main
@@ -262,5 +262,20 @@ describe('the photo import', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Put in working plan' }));
     await waitFor(() => expect(onApply).toHaveBeenCalled());
     expect(onApply.mock.calls[0][0].reeds).toEqual({});
+  });
+});
+
+describe('1.43.1 review: a split holding the main reed as all, in the Planner Excel', () => {
+  it('the Reed cell and the Reeds block count main = the rest', async () => {
+    const { computePlan } = await import('./planner.js');
+    const { planWorkbookRows } = await import('./export/planExport.js');
+    const idx = buildIndex(tables());
+    const p = planOf([['f_moss', 'lg1', 14]], { 'f_moss:lg1': { 96: 'all', 88: '4' } });
+    const reeds = reedUse(p, idx);
+    const rows = planWorkbookRows(computePlan(p, idx), { name: 'x', date: '2026-12-12' }, { money: false, reeds });
+    expect(rows.Looms[0].Reed).toBe('96 × 10, 88 × 4');
+    const used = Object.fromEntries(rows.Reeds.filter((r) => r['Loom width cm'] === 190).map((r) => [r['Reed count'], r.Used]));
+    expect(used[96]).toBe(10);
+    expect(used[88]).toBe(4);
   });
 });
