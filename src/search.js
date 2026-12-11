@@ -19,6 +19,7 @@ const OTHER_PLACES = [
   ['/guide', 'Guide', 'Help for every screen'], ['/settings', 'Settings', 'Connection, people, what’s new'],
   ['/changes', 'Recent changes', 'Who changed what'],
   ['/yarns/review', 'Yarn rates to review', 'Old rates · Same rate or a new rate · key g then r'],
+  ['/fabrics/compare', 'Compare spindles', 'TPM fabrics side by side: spindles, realisation per pick, per side realisation'],
   ['/chat', 'Chatbot', 'Add, edit or delete fabrics and yarns in words or from a picture · key g then c'],
 ];
 

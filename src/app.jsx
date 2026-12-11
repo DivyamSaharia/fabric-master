@@ -4,6 +4,7 @@ import { shareFile } from './export/exports.js';
 import { go, parse, tab, useRoute } from './router.js';
 import { ConfirmHost, Empty, NavBar, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
 import { FabricDetail, FabricEdit, FabricList } from './screens/fabrics.jsx';
+import { Compare } from './screens/compare.jsx';
 import { YarnEdit, YarnList } from './screens/yarns.jsx';
 import { RateReview } from './screens/rateReview.jsx';
 import { UnitDetail, UnitEdit, UnitList } from './screens/units.jsx';
@@ -88,6 +89,9 @@ function resolve({ path, query }) {
       return { tab: 'fabrics', modal: true, el: <ChatLazy /> };
     case 'changes':
       return { tab: 'fabrics', modal: true, el: <Changes key={query.ref || 'all'} query={query} /> };
+    case 'fabrics':
+      if (b === 'compare') return { tab: 'fabrics', el: <Compare key="compare" query={query} /> };
+      return { tab: 'fabrics', el: <FabricList query={query} /> };
     default:
       return { tab: 'fabrics', el: <FabricList query={query} /> };
   }

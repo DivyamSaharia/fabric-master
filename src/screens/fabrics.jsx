@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, spindleRequirement, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
+import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, spindleRequirement, compareStart, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
@@ -304,6 +304,7 @@ export function FabricList({ query }) {
         right={
           <>
             <ChatButton />
+            <IconButton label="Compare spindles" onClick={() => go(comparePath({ unit: unitId !== 'all' ? unitId : '' }))}><Icon.spindle /></IconButton>
             <IconButton label="Export list to Excel" onClick={exportList} disabled={busy || !rows.length}><Icon.share /></IconButton>
             <IconButton label="Add fabric" onClick={() => go('/fabric/new')}><Icon.plus size={26} /></IconButton>
           </>
@@ -555,6 +556,17 @@ function JumpBar({ hasUnits }) {
 // unit page with Add speed filled in for that yarn and TFO type.
 export const rpmPath = (fabricId, field) => `/fabric/${fabricId}/edit?focus=${field === 'loom_rpm_dp' ? 'rpm_dp' : 'rpm'}`;
 export const speedPath = (unitId, yarnId, typeId) => `/unit/${unitId}?speedYarn=${encodeURIComponent(yarnId)}&speedType=${encodeURIComponent(typeId || '')}`;
+// Compare (1.41.0): f = fabric ids (comma list), unit, width (compareWidths key), type (TFO type id), looms (1 = left out).
+export const comparePath = ({ f = '', unit = '', width = '', type = '', looms = 1 } = {}) => {
+  const q = new URLSearchParams();
+  if (f) q.set('f', f);
+  if (unit) q.set('unit', unit);
+  if (width) q.set('width', width);
+  if (type) q.set('type', type);
+  if (num(looms) && num(looms) !== 1) q.set('looms', String(looms));
+  const t = q.toString();
+  return `/fabrics/compare${t ? `?${t}` : ''}`;
+};
 export function FixLink({ to, children }) {
   return (
     <button type="button" class="link-btn fix-link" onClick={(e) => { e.preventDefault(); e.stopPropagation(); go(to); }}>
@@ -1057,6 +1069,8 @@ const rpmFixText = (row) => `Set ${row.noRpm === 'loom_rpm_dp' ? 'double' : 'sin
 export function SpindleRequirement({ units, fabric, calc, idx }) {
   const phone = usePhone();
   const reqs = calc.tpmLines.length ? units.map((u) => spindleRequirement(calc, fabric, u, idx)).filter(Boolean) : [];
+  // Compare opens on master figures (temporary rates clear on the way), so its preset width ignores a temporary RPM
+  const startCalc = calc.rpmTemp ? fabricCalc(fabric, { ...idx, tempRpms: {} }) : calc;
   if (!reqs.length) return null;
   const cell = (c, unit) => {
     if (c.state === 'value') return <span class="tnum strong">{fmt.int(Math.round(c.value))}</span>;
@@ -1071,8 +1085,11 @@ export function SpindleRequirement({ units, fabric, calc, idx }) {
       {reqs.map((req) => { const unit = req.unit; return (
       <div class="unit-card sreq">
         <div class="unit-head">
-          <div class="row-label strong">{unit.name}</div>
-          <div class="row-sub">{req.perSide !== null ? `${fmt.int(req.perSide)} spindles per side · ` : ''}shortage included</div>
+          <div>
+            <div class="row-label strong">{unit.name}</div>
+            <div class="row-sub">{req.perSide !== null ? `${fmt.int(req.perSide)} spindles per side · ` : ''}shortage included</div>
+          </div>
+          <FixLink to={comparePath({ f: fabric.id, ...compareStart(startCalc, fabric, unit, idx) })}>Compare</FixLink>
         </div>
         {!req.rows.length ? <div class="row-sub">No loom groups of this unit can run this fabric.</div> : null}
         {req.rows.length && !phone ? (

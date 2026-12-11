@@ -69,6 +69,7 @@ export const TOPICS = [
       'Scroll to **Production centre** for metres and yarn per loom per day.',
       'Scroll to **Units · profit per pick** to compare units.',
       'Scroll to **Spindle requirement** for the spindles one loom needs on each TFO type.',
+      'Tap **Compare** on its unit card to set this fabric beside others.',
     ],
     tips: [
       '**With VATAV** is realisation after the VATAV discount. This is the figure used everywhere.',
@@ -340,6 +341,37 @@ export const TOPICS = [
     related: ['planner', 'words'],
   },
   {
+    id: 'compare',
+    title: 'Compare spindles',
+    screen: 'compare',
+    purpose: 'TPM fabrics side by side: spindles per loom, realisation per pick and per side realisation.',
+    steps: [
+      'On a fabric page, tap **Compare** on a unit card in **Spindle requirement**.',
+      'Or tap the spindle button at the top of **Fabrics**.',
+      'Pick the unit, the loom width and the TFO type.',
+      'Tap **Add fabric** to add more TPM fabrics. Each gets its own column.',
+      'Tap ✕ beside a name to take that fabric off.',
+      'Type a number in **Looms** to see the spindles for that many looms.',
+    ],
+    tips: [
+      'Warp and weft spindles are the same figures as on the fabric page.',
+      'Per side realisation shows what one TFO side earns in a day on that fabric.',
+      'It does not take off any cost. It is not spindle profitability.',
+      'The warp and weft figures each stand alone. Do not add them.',
+      'A missing TFO speed, loom RPM or sale rate shows as a green link. Tap it to set it.',
+      'The address keeps your fabrics and choices. Share or bookmark it to open the same view.',
+      'Only master rates are used. Temporary rates clear when you leave a fabric.',
+    ],
+    how: [
+      'Spindles = kg of that side\'s TPM yarn one loom uses per day ÷ kg one spindle twists per day.',
+      'Realisation per kg of TPM yarn = realisation per pick with VATAV × PPI ÷ kg of TPM yarn per metre.',
+      'Warp and weft TPM yarn count together in that kg, shortage included.',
+      'Per side realisation = realisation per kg of TPM yarn × kg one side twists per day on that type.',
+      'It does not change with the loom width or RPM.',
+    ],
+    related: ['fabric', 'units'],
+  },
+  {
     id: 'ranking',
     title: 'Ranking',
     screen: 'ranking',
@@ -453,6 +485,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.41.0', 'Compare: TPM fabrics side by side for one unit, loom width and TFO type. See warp and weft spindles per loom, realisation per pick and per side realisation. Open it from Compare on a fabric\'s Spindle requirement card, or the spindle button on Fabrics.'],
   ['1.40.1', 'Spindle requirement: the spindles per side figure now follows the TFO types. When a unit\'s types differ, each column header shows its own figure.'],
   ['1.40.0', 'A new Spindle requirement section on the fabric page: for each loom width, the spindles one loom needs on every TFO type, warp and weft apart. A missing TFO speed or loom RPM is a link in its own cell. The spindle lines are gone from TFO per side and from the unit cards.'],
   ['1.39.0', 'Temporary rates are now for trying only: they clear when you leave the fabric. TFO per side shows the spindles one loom needs. A missing TFO speed or loom RPM is a link that takes you where to set it. A loom width with no RPM stays folded. In the Planner, filter yarn consumption by Base or TPM, see the TPM balance as a % of consumption, and save an RPM you typed to the master.'],

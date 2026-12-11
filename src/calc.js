@@ -687,6 +687,93 @@ export function spindleRequirement(calc, fabric, unit, idx) {
   return { unit, tiles, rows, perSide: perSides.length === 1 ? perSides[0] : perSides.length ? null : 252, warpYarns: calc.tpmLines.filter((x) => x.line.side === 'warp').map((x) => x.yarn.name), weftYarns: calc.tpmLines.filter((x) => x.line.side !== 'warp').map((x) => x.yarn.name) };
 }
 
+// ---------- Compare (1.41.0) ----------
+// Loom widths of a unit for the Compare screen: one per make × width (a dobby and a plain group of a width are one),
+// narrowest first. key = "<width>" when only one make has that width, else "<width>-<make>".
+export function compareWidths(unit, idx) {
+  const out = [];
+  for (const g of (idx.loomGroupsByUnit[(unit && unit.id) || ''] || [])) {
+    const width = num(g.reed_width_cm);
+    const make = String(g.make || '').trim();
+    if (width === null) continue;
+    let w = out.find((o) => o.width === width && o.make.toLowerCase() === make.toLowerCase());
+    if (!w) out.push((w = { width, make, sheddings: [], looms: null }));
+    const sh = String(g.shedding || '').trim();
+    if (sh && !w.sheddings.includes(sh)) w.sheddings.push(sh);
+    if (num(g.looms) !== null) w.looms = (w.looms || 0) + num(g.looms);
+  }
+  out.sort((a, b) => a.width - b.width || a.make.localeCompare(b.make));
+  for (const w of out) w.key = out.filter((o) => o.width === w.width).length > 1 ? `${fmtCm(w.width)}-${w.make}` : fmtCm(w.width);
+  return out;
+}
+
+// Realisation per kg of the fabric's TPM yarn (warp and weft TPM yarns together, shortage included):
+// realisation with VATAV per greige metre (per pick × PPI, as in loomRealisation) ÷ kg of TPM yarn in a greige metre.
+// It does not depend on the loom: metres per day cancel out. Null with no TPM yarn, no realisation or a yarn weight missing.
+export function realisationPerTpmKg(calc) {
+  if (!calc.tpmLines.length || calc.realisationNetPerPick === null || !calc.ppi) return null;
+  if (calc.tpmLines.some((x) => x.gpm === null)) return null;
+  const kgPerM = calc.tpmLines.reduce((s, x) => s + x.gpm, 0) / 1000;
+  return kgPerM > 0 ? (calc.realisationNetPerPick * calc.ppi) / kgPerM : null;
+}
+
+// Where "Compare ›" on a fabric's Spindle requirement card opens: that unit, the first loom width with an RPM for this
+// fabric (else its first width), the unit's first TFO type.
+export function compareStart(calc, fabric, unit, idx) {
+  const req = spindleRequirement(calc, fabric, unit, idx);
+  if (!req) return null;
+  const row = req.rows.find((r) => r.cells.length) || req.rows[0] || null;
+  const widths = compareWidths(unit, idx);
+  const w = row ? widths.find((x) => x.width === row.width && x.make.toLowerCase() === row.make.toLowerCase()) : widths[0];
+  return { unit: unit.id, width: w ? w.key : '', type: req.tiles.length ? req.tiles[0].type.id : '' };
+}
+
+// One fabric's column on the Compare screen, for one unit × loom width × TFO type.
+// Spindles come from spindleRequirement (the fabric page's matrix), so both always agree.
+// Per side realisation (₹ per TFO side per day) for warp and for weft = realisation per kg of the fabric's TPM yarn
+// × kg of that side's TPM yarn one side of a machine twists per day on that type. With two TPM yarns on one side,
+// "kg one side twists" is their mix: the side's kg per metre ÷ the sides that kg needs (Σ gpm ÷ Σ gpm/kgPerSide).
+// Cell states as in spindleRequirement: none · value · speed (fix: speedYarn) · blank; realisation adds 'norealisation'.
+export function spindleCompare(calc, fabric, unit, idx, { width, make = null, typeId } = {}) {
+  const base = { fabric, calc, realisationPerPick: calc.realisationNetPerPick, perKg: realisationPerTpmKg(calc), warpYarns: [], weftYarns: [] };
+  base.warpYarns = calc.tpmLines.filter((x) => x.line.side === 'warp').map((x) => x.yarn.name);
+  base.weftYarns = calc.tpmLines.filter((x) => x.line.side !== 'warp').map((x) => x.yarn.name);
+  if (!calc.tpmLines.length) return { ...base, state: 'notpm', reason: 'No TPM yarn in this fabric' };
+  const req = spindleRequirement(calc, fabric, unit, idx);
+  if (!req) return { ...base, state: 'notfo', reason: 'No TFO at this unit' };
+  const tile = req.tiles.find((t) => t.type.id === typeId) || null;
+  if (!tile) return { ...base, state: 'notype', reason: 'TFO type not found' };
+  const same = (r) => r.width === num(width) && (make === null || r.make.toLowerCase() === String(make).toLowerCase());
+  const row = req.rows.find(same) || null;
+  // per side realisation, worked out per side on this TFO type (does not need a loom row)
+  const sideReal = (name) => {
+    const lines = calc.tpmLines.filter((x) => x.line.side === name);
+    if (!lines.length) return { state: 'none', value: null };
+    let gpm = 0, sides = 0, fix = null, blank = false;
+    for (const x of lines) {
+      const y = tile.yarns.find((o) => o.yarn.id === x.yarn.id);
+      if (!y || !y.kgPerSide) { if (!fix) fix = x.yarn.id; continue; }
+      if (x.gpm === null) { blank = true; continue; }
+      gpm += x.gpm;
+      sides += x.gpm / y.kgPerSide;
+    }
+    if (fix) return { state: 'speed', value: null, speedYarn: fix };
+    if (blank || !sides) return { state: 'blank', value: null };
+    if (base.perKg === null) return { state: 'norealisation', value: null };
+    const kgPerSide = gpm / sides;
+    return { state: 'value', value: base.perKg * kgPerSide, kgPerSide };
+  };
+  const out = { ...base, unit, type: tile.type, perSide: tile.perSide, row, sideReal: { warp: sideReal('warp'), weft: sideReal('weft') } };
+  if (!row) {
+    const dobby = String((fabric && fabric.weave) || '').toLowerCase() === 'dobby';
+    return { ...out, state: 'noloom', reason: dobby ? 'Dobby fabric: no dobby looms of this width' : 'No looms of this width' };
+  }
+  if (row.noRpm) return { ...out, state: 'norpm', rpmField: row.noRpm, reason: row.reason };
+  if (!row.cells.length) return { ...out, state: 'noloom', reason: row.reason || 'Cannot run on this loom' };
+  const cell = row.cells.find((c) => c.type.id === typeId);
+  return { ...out, state: 'ok', spindles: { warp: cell.warp, weft: cell.weft } };
+}
+
 // ---------- formatting ----------
 export const fmt = {
   rs: (v, dp = 2) => (v === null || v === undefined ? '—' : `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`),

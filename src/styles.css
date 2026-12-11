@@ -948,3 +948,29 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
 .sreq-card { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--sep, var(--card-edge)); }
 .sreq-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sr-line { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 15px; }
+
+/* Compare (1.41.0) */
+.sreq .unit-head .fix-link { font-size: 13px; white-space: nowrap; }
+.cmp-add { display: flex; padding: 0 16px; margin: 4px 0 8px; }
+.cmp-chips { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 6px; padding-bottom: 10px; }
+.cmp-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cmp-table { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+.cmp-table th, .cmp-table td { padding: 8px 8px; text-align: right; vertical-align: middle; font-weight: 500; }
+.cmp-table tbody tr > * { border-top: 1px solid var(--sep, var(--card-edge)); }
+.cmp-table .cmp-first { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; padding-left: 0; min-width: 116px; max-width: 150px; }
+.cmp-table .cmp-fab { min-width: 104px; max-width: 170px; vertical-align: bottom; }
+.cmp-fab-head { display: flex; justify-content: flex-end; align-items: flex-start; gap: 6px; }
+.cmp-name { font-size: 13px; font-weight: 600; text-align: right; padding: 0; line-height: 1.25; }
+.cmp-x { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 18px; background: var(--bg); color: var(--text-2); padding: 0; margin: -6px -6px -6px 0; cursor: pointer; }
+.cmp-table .cmp-fab .sr-sub { margin-top: 2px; }
+.cmp-span { vertical-align: middle; }
+.cmp-table .fix-link { font-size: 13px; text-align: right; }
+.cmp-yarn { font-size: 12px; color: var(--text-2); text-align: right; }
+.cmp-swipe { display: none; font-size: 12px; color: var(--text-2); padding: 6px 0 2px; }
+@media (max-width: 700px) {
+  .cmp-swipe { display: block; }
+  .cmp-table .cmp-first { min-width: 92px; max-width: 108px; padding-right: 6px; }
+  .cmp-table .cmp-first .sr-name { font-size: 12px; }
+  .cmp-table .cmp-first .sr-sub { font-size: 11px; }
+  .cmp-table .cmp-fab { min-width: 112px; }
+}
