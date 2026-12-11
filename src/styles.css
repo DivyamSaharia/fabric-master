@@ -1046,3 +1046,11 @@ button.rchip { cursor: pointer; }
 .reed-opt.other { grid-template-columns: 28px 1fr 120px; }
 .reed-other { display: flex; gap: 6px; align-items: center; }
 .reed-other .pbox { width: 72px; }
+.reed-sum-text { display: flex; flex-direction: column; gap: 2px; }
+.reed-sum-title { font-weight: 700; }
+.reed-sum-line { font-weight: 600; }
+.reed-sum-line.bad { color: var(--bad); }
+.reed-sum:not(.bad) .reed-sum-line { color: var(--amber); }
+.reed-looms { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.reed-looms-hint { font-size: 11px; color: var(--amber); text-align: right; }
+.reed-sum.bad .reed-sum-line:not(.bad) { color: var(--amber); }

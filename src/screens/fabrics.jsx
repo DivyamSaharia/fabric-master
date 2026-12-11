@@ -1591,6 +1591,7 @@ function FabricEditForm({ id, focus }) {
   }, []);
   const [reeds, setReeds] = useState(() => (reedStart.length || focus !== 'reed' ? reedStart : [{ id: null, reed_count: '', ends_per_dent: '', is_default: true }]));
   // a reed text that is not a reed count, on a fabric without reed rows: kept as written until a reed is added
+  const mismatch = existing ? reedMismatch(id, idx) : null;
   const unreadReed = existing && !reedStart.length && String(existing.reed ?? '').trim() !== '' && !parseReed(existing.reed) ? String(existing.reed).trim() : '';
   // Beam length typed per slot (unit + make + width), keyed by the slot's first loom group.
   const [beams, setBeams] = useState(() => {
@@ -1648,7 +1649,11 @@ function FabricEditForm({ id, focus }) {
     setBusy(true);
     try {
       const clean = lines.filter((l) => l.yarn_id);
-      const reedList = unreadReed && !reeds.length ? undefined : reeds.map((r) => ({ id: r.id || null, reed_count: String(r.reed_count ?? '').trim(), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: !!r.is_default }));
+      // the list as it opened, on a fabric whose Sheet text disagrees with its rows: rows and Sheet text are left alone, so
+      // the amber line on the fabric page still asks which one to keep (nothing settled silently, design section 4)
+      const untouched = JSON.stringify(reeds) === JSON.stringify(reedStart);
+      const keepAsIs = (unreadReed && !reeds.length) || (untouched && mismatch);
+      const reedList = keepAsIs ? undefined : reeds.map((r) => ({ id: r.id || null, reed_count: String(r.reed_count ?? '').trim(), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: !!r.is_default }));
       const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList);
       allowLeave();
       if (existing) back(`/fabric/${fid}`);
@@ -1698,7 +1703,7 @@ function FabricEditForm({ id, focus }) {
         <Field label="End use" value={f.end_use} onInput={up('end_use')} placeholder="Optional" />
       </Section>
 
-      <ReedsEdit reeds={reeds} setReeds={setReeds} unread={unreadReed} focus={focus === 'reed'} />
+      <ReedsEdit reeds={reeds} setReeds={setReeds} unread={unreadReed} mismatch={mismatch} focus={focus === 'reed'} />
 
       <Section header="Construction" footer="Shortage % covers crimp and wastage.">
         <NumField label="Pick (PPI)" required value={f.ppi} onInput={up('ppi')} />
@@ -1770,7 +1775,7 @@ function FabricEditForm({ id, focus }) {
 
 // The editor's Reeds list (1.43.0): Reed count, Ends per dent, a Default mark and remove, then Add another reed.
 // The first reed added is the default; removing the default makes the next one the default.
-function ReedsEdit({ reeds, setReeds, unread, focus }) {
+function ReedsEdit({ reeds, setReeds, unread, mismatch, focus }) {
   const set = (i, patch) => setReeds((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const makeDefault = (i) => setReeds((rs) => rs.map((r, j) => ({ ...r, is_default: j === i })));
   const remove = (i) => setReeds((rs) => {
@@ -1782,6 +1787,7 @@ function ReedsEdit({ reeds, setReeds, unread, focus }) {
   return (
     <Section id="sec-reeds" header="Reeds" footer="The reed count decides which reed is needed. Ends per dent is a note for the plant; it can be a pattern such as 1234. Neither changes ends, weight or cost.">
       {unread ? <div class="row"><div class="row-main"><div class="row-sub amber-text">The reed is written as “{unread}”, which is not a reed count. Add the reed below; until then it stays as written.</div></div></div> : null}
+      {mismatch ? <div class="row"><div class="row-main"><div class="row-sub amber-text">The Sheet says {mismatch.sheet || 'no reed'}. Change a reed here to save these reeds over it, or choose on the fabric page.</div></div></div> : null}
       {reeds.map((r, i) => (
         <div class="line reed-line">
           <div class="line-bottom reed-fields">

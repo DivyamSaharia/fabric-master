@@ -340,6 +340,8 @@ describe('Planner PDF and Excel', () => {
     expect(reedCell(reeds.rows['f_moss:lg1'])).toBe('96 × 7, 88 × 7');
     expect(reedCell(reeds.rows['f_vn:lg1'])).toBe('88');
     expect(reedCell(null)).toBe('—');
+    // a reed ticked with 0 looms is left out of the cell
+    expect(reedCell({ mode: 'split', parts: [{ count: 96, looms: 14 }, { count: 84, looms: 0 }] })).toBe('96 × 14');
     for (const money of [true, false]) {
       const rows = planWorkbookRows(model, { name: 'x', date: '2026-12-11' }, { money, reeds });
       expect(Object.keys(rows).slice(0, 3)).toEqual(['Summary', 'Looms', 'Reeds']);
@@ -423,6 +425,16 @@ describe('the screens', () => {
     const sec = await waitFor(() => { const el = document.querySelector('#sec-construction'); expect(within(el).getByText('Other reeds')).toBeTruthy(); return el; });
     expect(within(sec).getByText('Other reeds')).toBeTruthy();
     expect(within(sec).getByText('76')).toBeTruthy();
+  });
+
+  it('an editor save that leaves the reeds as they opened keeps a Sheet disagreement for the fabric page to settle', async () => {
+    await open('#/fabric/f_moss/edit', tables((x) => { x.Fabrics.find((f) => f.id === 'f_moss').reed = '88/3'; }));
+    await screen.findByText(/The Sheet says 88\/3/);
+    fireEvent.input(screen.getByLabelText('Design note'), { target: { value: 'Crepe weave, 2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(getIndex().fabricsById.f_moss.design_note).toBe('Crepe weave, 2'));
+    expect(getIndex().fabricsById.f_moss.reed_sheet).toBe('88/3');
+    expect(getIndex().reedsByFabric.f_moss.map((r) => r.reed_count)).toEqual([96, 88]);
   });
 
   it('the same reed twice is refused on save', async () => {

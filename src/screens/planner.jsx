@@ -773,15 +773,15 @@ const reedPlural = (n) => `${fmt.int(n)} ${n === 1 ? 'loom' : 'looms'}`;
 // One line at the top of the Planner when a reed is short, has no stock entered, or looms have no reed, so it is seen
 // without scrolling. Also offers Save all for reeds the plan uses that are not in master.
 function ReedSummary({ reeds, onSaveAll }) {
-  // shortages first, then reeds with no stock, then looms with no reed
+  // one line per problem, loom width first: shortages, then reeds with no stock, then looms with no reed
   const shorts = [], noStock = [], noReed = [];
   for (const w of reeds.widths) {
-    const at = `at ${fmt.int(w.width)} cm`;
+    const at = `${fmt.int(w.width)} cm`;
     for (const l of w.lines) {
-      if (l.short) shorts.push(`${l.count} short by ${fmt.int(-l.left)} ${at}`);
-      else if (l.noStock) noStock.push(`${l.count} has no stock entered ${at}`);
+      if (l.short) shorts.push({ t: `${at}: reed ${l.count} short by ${fmt.int(-l.left)}`, bad: true });
+      else if (l.noStock) noStock.push({ t: `${at}: reed ${l.count} has no stock entered` });
     }
-    if (w.noReed) noReed.push(`${reedPlural(w.noReed.looms)} with no reed ${at}`);
+    if (w.noReed) noReed.push({ t: `${at}: ${reedPlural(w.noReed.looms)} with no reed` });
   }
   const bits = [...shorts, ...noStock, ...noReed];
   const bad = shorts.length > 0;
@@ -790,7 +790,12 @@ function ReedSummary({ reeds, onSaveAll }) {
   const jump = () => { const el = document.querySelector('.reedcard'); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   return (
     <div class={`notice reed-sum ${bad ? 'bad' : ''}`}>
-      {bits.length ? <button type="button" class="link-btn reed-sum-text" onClick={jump}>Reeds: {bits.join(' · ')}</button> : null}
+      {bits.length ? (
+        <button type="button" class="link-btn reed-sum-text" onClick={jump}>
+          <span class="reed-sum-title">Reeds</span>
+          {bits.map((x) => <span class={`reed-sum-line ${x.bad ? 'bad' : ''}`}>{x.t}</span>)}
+        </button>
+      ) : null}
       {n ? <div class="reed-sum-save">{n} {n === 1 ? 'reed' : 'reeds'} not in master · <button type="button" class="link-btn" onClick={onSaveAll}>Save all ›</button></div> : null}
     </div>
   );
@@ -844,14 +849,14 @@ function ReedChips({ rr, label, onChange, onMaster }) {
       <span class="reed-k">Reed</span>
       {rr.mode === 'none' ? <button type="button" class="rchip amb" onClick={onChange} aria-label={`Set reed ${label}`}>Set reed</button> : null}
       {rr.parts.map((p) => (
-        <>
-          <span class={`rchip ${!p.inMaster ? 'amb' : p.short ? 'bad' : ''}`}>
-            <b>{p.count}</b>{rr.mode === 'split' ? ` · ${reedPlural(p.looms)}` : ''}{!p.inMaster ? ' · not in master' : ''}
-          </span>
-          {!p.inMaster ? <button type="button" class="link-btn to-master" aria-label={`Save reed ${p.count} of ${label} to master`} onClick={() => onMaster(p.count)}>Save to master</button> : null}
-        </>
+        <span class={`rchip ${!p.inMaster ? 'amb' : p.short ? 'bad' : ''}`}>
+          <b>{p.count}</b>{rr.mode === 'split' ? ` · ${reedPlural(p.looms)}` : ''}{!p.inMaster ? ' · not in master' : ''}
+        </span>
       ))}
       <button type="button" class="link-btn" aria-label={`Change reed ${label}`} onClick={onChange}>Change ›</button>
+      {rr.parts.filter((p) => !p.inMaster).map((p) => (
+        <button type="button" class="link-btn to-master" aria-label={`Save reed ${p.count} of ${label} to master`} onClick={() => onMaster(p.count)}>{rr.parts.filter((x) => !x.inMaster).length > 1 ? `Save ${p.count} to master` : 'Save to master'}</button>
+      ))}
       {rr.missing > 0 && rr.mode === 'split' ? <span class="reed-warn amb">{reedPlural(rr.missing)} without a reed</span> : null}
       {rr.over > 0 ? <span class="reed-warn bad">{reedPlural(rr.over)} more than the row's {fmt.int(rr.looms)}</span> : null}
     </div>
@@ -925,7 +930,12 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
                   {!o.onFabric ? <span class="tag amb">Not on this fabric</span> : null}
                   <span class="reed-opt-sub">{sub(o)}</span>
                 </button>
-                {split && on ? <NumBox value={lines[o.count] === 'all' ? '' : lines[o.count] ?? ''} label={`Looms on reed ${o.count}`} onChange={(v) => setLooms(o.count, v)} /> : <span />}
+                {split && on ? (
+                  <div class="reed-looms">
+                    <NumBox value={lines[o.count] === 'all' ? '' : lines[o.count] ?? ''} label={`Looms on reed ${o.count}`} onChange={(v) => setLooms(o.count, v)} />
+                    {!(num(lines[o.count]) > 0) ? <span class="reed-looms-hint">Enter looms</span> : null}
+                  </div>
+                ) : <span />}
               </div>
             );
           })}
@@ -978,7 +988,7 @@ function ReedMasterSheet({ target, onClose, setPlan }) {
       {q ? (
         <section class="section">
           <p class="confirm-text">{names} {q.members.length === 1 ? 'gets' : 'get'} reed {count}, for everyone. The default now is {qr.def}{qr.others.length ? `; other reeds ${qr.others.join(', ')}` : ''}. Ends per dent stays blank; fill it on the fabric page.</p>
-          <p class="confirm-text">Make it the default: no loom in this plan changes reed. Other saved plans are not rewritten; their rows of this quality that set no reed follow the default.</p>
+          <p class="confirm-text">As the default, no loom in this plan changes reed. Other saved plans keep their reeds; their rows with no reed follow the new default.</p>
           <div class="confirm-btns">
             <Button busy={busy} onClick={() => run(false)}>Add as another reed</Button>
             <Button kind="secondary" disabled={busy} onClick={() => run(true)}>Make it the default</Button>

@@ -25,7 +25,8 @@ const rowReedOf = (reeds, b, x) => (reeds ? reeds.rows[reedKey(x.fabricId, b.gro
 export function reedCell(rr) {
   if (!rr || !rr.parts.length) return '—';
   if (rr.mode !== 'split') return String(rr.parts[0].count);
-  return rr.parts.map((p) => `${p.count} × ${fmt.int(p.looms)}`).join(', ');
+  const parts = rr.parts.some((p) => p.looms > 0) ? rr.parts.filter((p) => p.looms > 0) : rr.parts;
+  return parts.map((p) => `${p.count} × ${fmt.int(p.looms)}`).join(', ');
 }
 // One block per loom width: [{ width, rows: [{ reed, used, stock, left, note }] }], widths with nothing left out.
 export function reedBlocks(reeds) {
@@ -135,7 +136,8 @@ export async function exportPlanPdf(model, metaIn, { money = true, reeds = null 
 
   const table = (title, head, body, opts = {}) => {
     if (!body.length) return;
-    if (y > PH - 30) {
+    // opts.whole (1.43.0): a short table that should not split across pages (about 6.5 mm a row with its title)
+    if (y > PH - 30 || (opts.whole && y + 12 + (body.length + 1) * 6.5 > PH - 12)) {
       doc.addPage();
       y = 16;
     }
@@ -173,7 +175,7 @@ export async function exportPlanPdf(model, metaIn, { money = true, reeds = null 
   for (const rb of reedBlocks(reeds)) {
     table(`Reeds · ${n0(rb.width)} cm`, ['Reed count', 'Used', 'Stock', 'Left'], rb.rows.map((x) => [
       String(x.reed), n0(x.used), x.stock === null ? '—' : n0(x.stock), x.left === null ? '—' : x.left < 0 ? `−${n0(-x.left)} short` : n0(x.left),
-    ]), { note: 'one reed per running loom', width: 120 });
+    ]), { note: 'one reed per running loom', width: 120, whole: true });
   }
   table('Production by quality', ['Quality', 'Looms', 'Metres / day', 'Share', 'Running on'], [
     ...model.production.map((x) => [x.q.label, n0(x.looms), n0(x.metres), model.totals.metresPerDay ? `${n1((x.metres / model.totals.metresPerDay) * 100)}%` : '—', x.byGroup.map((g) => `${groupLabel(g.group)} ${n0(g.looms)}`).join(', ')]),
