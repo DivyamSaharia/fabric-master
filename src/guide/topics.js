@@ -485,6 +485,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.42.0', 'Planner TFO: each TPM yarn row now shows what the looms in the plan use of it per day, and its balance.'],
   ['1.41.0', 'Compare: TPM fabrics side by side for one unit, loom width and TFO type. See warp and weft spindles per loom, realisation per pick and per side realisation. Open it from Compare on a fabric\'s Spindle requirement card, or the spindle button on Fabrics.'],
   ['1.40.1', 'Spindle requirement: the spindles per side figure now follows the TFO types. When a unit\'s types differ, each column header shows its own figure.'],
   ['1.40.0', 'A new Spindle requirement section on the fabric page: for each loom width, the spindles one loom needs on every TFO type, warp and weft apart. A missing TFO speed or loom RPM is a link in its own cell. The spindle lines are gone from TFO per side and from the unit cards.'],

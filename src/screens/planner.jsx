@@ -299,6 +299,11 @@ export function Planner() {
   };
   const hasInputs = plan.looms.length || plan.sides.length || plan.receipts.length || nSettings;
   const t = model.totals;
+  // 1.42.0: consumption and balance per TPM yarn beside each TFO row (whole plan, not per TFO type)
+  const balOf = (id) => (model.balance || []).find((b) => b.yarn.id === id) || null;
+  const useOf = (id) => { const b = balOf(id); return b ? b.consumption : 0; };
+  const balText = (id) => { const b = balOf(id); if (!b) return '—'; const v = b.balance; return `${v > 0.005 ? '+' : v < -0.005 ? '−' : ''}${kg(Math.abs(v))}`; };
+  const balClass = (id) => { const b = balOf(id); return b && b.balance < -0.005 ? 'bad strong' : b && b.balance > 0.005 ? 'good strong' : 'strong'; };
   const hasTfo = model.hasTfo;
   // display only: how many planned looms each kind of tile covers (no change to any figure)
   const plannedRows = model.groups.flatMap((g) => g.rows).filter((r) => r.looms > 0);
@@ -439,6 +444,7 @@ export function Planner() {
 
       {hasTfo ? <section class="section">
         <h2 class="section-header">TFO</h2>
+        <p class="section-footer ptfo-note">Consumption = what all looms in the plan use of the yarn per day, shortage included. Balance = output on every TFO type + received − consumption.</p>
         {model.types.map((b) => (
           <div class="pcard">
             <div class="pcard-head">
@@ -448,7 +454,7 @@ export function Planner() {
             {b.rows.length ? (
               wide ? (
                 <table class="ftable ptable">
-                  <thead><tr><th class="txt"><span class="th">Yarn</span></th><th><span class="th">Sides</span></th><th><span class="th">TFO RPM</span></th><th><span class="th">kg / side / day</span></th><th><span class="th">Output kg/day</span></th><th><span class="th" /></th></tr></thead>
+                  <thead><tr><th class="txt"><span class="th">Yarn</span></th><th><span class="th">Sides</span></th><th><span class="th">TFO RPM</span></th><th><span class="th">kg / side / day</span></th><th><span class="th">Output kg/day</span></th><th><span class="th" title="What all looms in the plan use of this yarn per day, shortage included">Consumption kg/day</span></th><th><span class="th" title="Output on every TFO type + received − consumption">Balance kg/day</span></th><th><span class="th" /></th></tr></thead>
                   <tbody>
                     {b.rows.map((r) => {
                       const s = r.rpm;
@@ -459,6 +465,8 @@ export function Planner() {
                           <td><SettingBox s={s} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(s)} onSave={() => tfoRpmToMaster(r.yarn, b.type, s)} /></td>
                           <td>{kg(r.perSideKg)}</td>
                           <td class="strong">{kg(r.output)}</td>
+                          <td>{kg(useOf(r.yarn.id))}</td>
+                          <td class={balClass(r.yarn.id)}>{balText(r.yarn.id)}</td>
                           <td><button type="button" class="link-btn danger" onClick={() => removeSide(r.yarn.id, b.type.id)}>Remove</button></td>
                         </tr>
                       );
@@ -477,6 +485,7 @@ export function Planner() {
                       <Labeled label="TFO RPM"><SettingBox s={r.rpm} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={() => tfoRpmToMaster(r.yarn, b.type, r.rpm)} /></Labeled>
                     </div>
                     <div class="pline-out">{kg(r.perSideKg)} per side per day · <b>{kg(r.output)}</b> a day</div>
+                    <div class="pline-out">Looms use {kg(useOf(r.yarn.id))} a day · balance <span class={balClass(r.yarn.id)}>{balText(r.yarn.id)}</span></div>
                   </div>
                 ))
               )

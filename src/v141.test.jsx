@@ -208,3 +208,4 @@ describe('the screen', () => {
     await screen.findByText('Add fabrics to compare');
   });
 });
+
