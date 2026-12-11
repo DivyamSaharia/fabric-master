@@ -89,7 +89,7 @@ describe('Chatbot screen', () => {
   it('outside its job gets the fixed reply; a non-owner cannot delete (I3, X1)', async () => {
     await open('#/chat');
     await send('what is the cost of gajji silk?');
-    await screen.findByText('I can only add, edit or delete fabrics and yarns.');
+    await screen.findByText("I can add, edit or delete fabrics and yarns, and answer questions on the app's data. I can't do that.");
     expect(card()).toBeNull();
   });
 

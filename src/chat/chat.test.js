@@ -139,7 +139,7 @@ describe('the AI form check (test 12, AI-6) and I2', () => {
   it('keeps exactly the form: unknown keys dropped, scalars strings, lists capped, bad enums refused, outside say fixed', () => {
     const r = checkProposal({ ...good(), extra: 'x', fabrics: [{ ...good().fabrics[0], rate: 118, cost: 9, name: 42 }], say: 'y'.repeat(500) });
     expect(r.ok).toBe(true);
-    expect(Object.keys(r.proposal).sort()).toEqual(['action', 'changes', 'delete', 'fabrics', 'maybe', 'rates', 'say', 'unsure', 'yarn']);
+    expect(Object.keys(r.proposal).sort()).toEqual(['action', 'changes', 'delete', 'fabrics', 'maybe', 'question', 'rates', 'say', 'unsure', 'yarn']);
     expect(Object.keys(r.proposal.fabrics[0])).not.toContain('rate');
     expect(r.proposal.fabrics[0].name).toBe('42');
     expect(r.proposal.say.length).toBe(200);
@@ -159,7 +159,7 @@ describe('the AI form check (test 12, AI-6) and I2', () => {
       if (o && typeof o === 'object') { const out = {}; for (const [k, v] of Object.entries(o)) { if (rnd() < 0.15) continue; out[rnd() < 0.1 ? `${k}x` : k] = rnd() < 0.25 ? junk() : damage(v); } if (rnd() < 0.2) out.injected = junk(); return out; }
       return rnd() < 0.3 ? junk() : o;
     };
-    const keys = ['action', 'fabrics', 'yarn', 'rates', 'changes', 'delete', 'unsure', 'maybe', 'say'];
+    const keys = ['action', 'fabrics', 'yarn', 'rates', 'changes', 'delete', 'unsure', 'maybe', 'say', 'question'];
     let passed = 0;
     for (let i = 0; i < 1000; i++) {
       const raw = i % 10 === 0 ? junk() : damage(good());
