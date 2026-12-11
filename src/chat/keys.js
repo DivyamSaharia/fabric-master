@@ -377,7 +377,7 @@ var ChatKeys = (function () {
     if (stripped !== h) return (head + suffix + tail).trim();
     return (head + ' ' + String(Math.round(rs)) + suffix + tail).trim();
   }
-  var ALL_WORDS = /(^|[^a-z])(all|every|sab|saare|sare|har)([^a-z]|$)/i;
+  var ALL_WORDS = /(^|[^a-z])(all|every|sab|sabhi|saare|sare|har)([^a-z]|$)/i;
   // silentPick(text, kind, rows) → the one row the app picks without asking, else null (the app asks).
   // kind 'fabric': exactly one fabric whose label equals the text (else exactly one whose stored name, or name + rounded RS, does);
   // kind 'yarn': exactly one yarn whose tidy name or yarnKey equals the text's;
