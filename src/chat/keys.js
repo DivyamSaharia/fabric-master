@@ -327,7 +327,7 @@ var ChatKeys = (function () {
     var s = String(text === null || text === undefined ? '' : text);
     if (s.normalize) s = s.normalize('NFKC');
     s = s.toLowerCase().replace(/\u2212/g, '-').replace(/[\u2013\u2014]/g, '-');
-    var re = /(^|[^a-z0-9.,])([+-]?)\s*(?:₹|rs\.?)?\s*((?:\d[\d,]*(?:\.\d+)?|\.\d+|[a-z]+)(?:\s+(?:\d[\d,]*(?:\.\d+)?|[a-z]+))*)/g;
+    var re = /(^|[^a-z0-9.,])([+-]?)\s*(?:₹|rs\.?)?\s*((?:\d[\d,]*(?:\.\d+)?|\.\d+|[a-z]+)(?:\s*(?:\d[\d,]*(?:\.\d+)?|[a-z]+))*)/g;
     var words = /^(?:\d|\.\d)/;
     var m;
     while ((m = re.exec(s)) !== null) {
