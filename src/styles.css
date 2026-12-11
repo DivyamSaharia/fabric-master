@@ -1076,6 +1076,7 @@ button.rchip { cursor: pointer; }
 .q-kv .row-label, .q-list .row-label { font-size: 15px; }
 .q-kv .row-value { max-width: 62%; }
 .q-val { color: var(--text); font-weight: 500; }
+.q-val.amber-text { color: var(--amber); }
 .q-title { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 10px 4px 4px; }
 .q-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; padding: 0 4px; }
 .q-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; }
