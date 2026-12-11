@@ -340,7 +340,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     expect(call.body.output_config.format.type).toBe('json_schema');
     const sent = JSON.stringify(call.body);
     // every rate, price and cost from the demo master and the draft must be absent
-    for (const v of [118, 125, 132, 112, 265, 230, 185, 45, 58, 39, 46, 36, 12.5, 9]) expect(sent, String(v)).not.toMatch(new RegExp(`[^0-9.]${String(v).replace('.', '\\.')}[^0-9.]`));
+    for (const v of [118, 125, 132, 112, 265, 230, 185, 45, 58, 39, 46, 36, 12.5, 9]) expect(sent, String(v)).not.toMatch(new RegExp(`[^0-9.A-Z]${String(v).replace('.', '\\.')}[^0-9.]`)); // v19: type ids such as F9 in the menu are not figures
     expect(sent).not.toContain('"price":"45');
     expect(sent).not.toContain('"rate":118');
     expect(sent).not.toContain('"cost":');
@@ -537,8 +537,8 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     expect(gas.triggers.length).toBe(0);
     expect(gas.props.AI_TEST_STATE).toBeUndefined();
     const log = gas.ss.getSheetByName('AiTest').data.slice(1).map((r) => r.join('|'));
-    expect(log[0]).toMatch(/\|run\|start\|started\|\d+ cases, form chat-1/);
-    expect(log[log.length - 1]).toMatch(/\|run\|end\|FAIL\|.*blockers [1-9]/);
+    expect(log[0]).toMatch(/\|run\|start\|started\|\d+ cases, form chat-2/);
+    expect(log[log.length - 1]).toMatch(/\|run\|end\|FAIL\|.*"blockers":[1-9]/);
     expect(log.some((l) => /\|text\|.*\|miss\|name "Mull Kanderi 48"/.test(l))).toBe(true);
     expect(log.some((l) => l.includes('|outside|'))).toBe(true);
     expect(gas.ss.getSheetByName('AiTest').isSheetHidden()).toBe(true);
@@ -556,7 +556,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     expect(lines).toContain('Model claude-haiku-5-5 valid: yes');
     expect(lines).toContain('Small call to claude-sonnet-5-5: yes');
     expect(lines.join('\n')).not.toContain('sk-ant');
-    expect(gas.props.AI_PROMPT_VERSION).toBe('chat-1');
+    expect(gas.props.AI_PROMPT_VERSION).toBe('chat-2');
   });
 });
 
