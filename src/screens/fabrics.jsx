@@ -1072,7 +1072,7 @@ export function SpindleRequirement({ units, fabric, calc, idx }) {
       <div class="unit-card sreq">
         <div class="unit-head">
           <div class="row-label strong">{unit.name}</div>
-          <div class="row-sub">{fmt.int(req.perSide)} spindles per side · shortage included</div>
+          <div class="row-sub">{req.perSide !== null ? `${fmt.int(req.perSide)} spindles per side · ` : ''}shortage included</div>
         </div>
         {!req.rows.length ? <div class="row-sub">No loom groups of this unit can run this fabric.</div> : null}
         {req.rows.length && !phone ? (
@@ -1081,7 +1081,7 @@ export function SpindleRequirement({ units, fabric, calc, idx }) {
               <thead>
                 <tr>
                   <th rowSpan={2} class="sr-first">Loom</th>
-                  {req.tiles.map((t) => <th colSpan={2} class="sr-type">{t.type.name}</th>)}
+                  {req.tiles.map((t) => <th colSpan={2} class="sr-type">{t.type.name}{req.perSide === null ? <div class="sr-sub">{fmt.int(t.perSide)} spindles per side</div> : null}</th>)}
                 </tr>
                 <tr>{req.tiles.map(() => <><th class="sr-side">Warp</th><th class="sr-side">Weft</th></>)}</tr>
               </thead>
@@ -1106,7 +1106,7 @@ export function SpindleRequirement({ units, fabric, calc, idx }) {
               <div class="sreq-types">
                 {r.cells.map((c) => (
                   <div class="spin">
-                    <div class="s-label">{c.type.name}</div>
+                    <div class="s-label">{c.type.name}{req.perSide === null ? ` · ${fmt.int(req.tiles.find((t) => t.type.id === c.type.id).perSide)} spindles per side` : ''}</div>
                     <div class="sr-line"><span class="s-note">Warp</span>{cell(withType(c.warp, c.type), unit)}</div>
                     <div class="sr-line"><span class="s-note">Weft</span>{cell(withType(c.weft, c.type), unit)}</div>
                   </div>

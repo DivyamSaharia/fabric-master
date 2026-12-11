@@ -453,6 +453,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.40.1', 'Spindle requirement: the spindles per side figure now follows the TFO types. When a unit\'s types differ, each column header shows its own figure.'],
   ['1.40.0', 'A new Spindle requirement section on the fabric page: for each loom width, the spindles one loom needs on every TFO type, warp and weft apart. A missing TFO speed or loom RPM is a link in its own cell. The spindle lines are gone from TFO per side and from the unit cards.'],
   ['1.39.0', 'Temporary rates are now for trying only: they clear when you leave the fabric. TFO per side shows the spindles one loom needs. A missing TFO speed or loom RPM is a link that takes you where to set it. A loom width with no RPM stays folded. In the Planner, filter yarn consumption by Base or TPM, see the TPM balance as a % of consumption, and save an RPM you typed to the master.'],
   ['1.38.0', 'Yarn rates on the fabric page now work like Try a sale rate. Set a temporary yarn rate, or tap the ₹ steps, and see raw material cost, realisation, profit and loom realisation against the master. Save to master and Reset to master sit right there.'],

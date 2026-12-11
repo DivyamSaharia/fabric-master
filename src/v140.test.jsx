@@ -196,3 +196,48 @@ describe('the section on the fabric page', () => {
     expect(document.querySelector('#sec-spindles')).toBeNull();
   });
 });
+
+// 1.40.1: the "spindles per side" figure follows the unit's TFO types, not the first type alone.
+describe('spindles per side when the TFO types differ (1.40.1)', () => {
+  const differ = () => tables((t) => { t.TfoTypes = t.TfoTypes.map((x) => (x.id === 'tt2' ? { ...x, spindles_per_side: 256 } : x)); });
+
+  it('calc: one shared figure gives perSide; two figures give perSide null and each tile keeps its own; a blank type defaults to 252', () => {
+    const same = buildIndex(tables());
+    expect(spindleRequirement(fabricCalc(same.fabricsById.f_geo, same), same.fabricsById.f_geo, unit(same), same).perSide).toBe(252);
+    const idx = buildIndex(differ());
+    const f = idx.fabricsById.f_geo;
+    const r = spindleRequirement(fabricCalc(f, idx), f, unit(idx), idx);
+    expect(r.perSide).toBeNull();
+    expect(r.tiles.map((t) => [t.type.id, t.perSide])).toEqual([['tt1', 252], ['tt2', 256]]);
+    // the 256 type's cells divide by 256: same kg per side ÷ 256 spindles means more spindles per loom for the same yarn
+    const cell = (id) => r.rows[0].cells.find((x) => x.type.id === id).warp.value;
+    const sp = (id) => idx.speedsByUnit.u_2.find((s) => s.tfo_type_id === id && s.yarn_id === 'y_tpm60');
+    const den = fabricCalc(f, idx).tpmLines.find((x) => x.line.side === 'warp').denier;
+    // `expected` is per spindle, so it does not depend on spindles per side: both cells must match it
+    expect(cell('tt2')).toBeCloseTo(expected(idx, f, Number(sp('tt2').rpm), 2400, den, Number(sp('tt2').efficiency), 'warp', 190), 9);
+    expect(cell('tt1')).toBeCloseTo(expected(idx, f, Number(sp('tt1').rpm), 2400, den, Number(sp('tt1').efficiency), 'warp', 190), 9);
+    // and the tt2 cell is not what a 252 divisor would give
+    const r252 = spindleRequirement(fabricCalc(same.fabricsById.f_geo, same), same.fabricsById.f_geo, unit(same), same);
+    expect(r.tiles[1].yarns[0].kgPerSide / 256).toBeCloseTo(r252.tiles[1].yarns[0].kgPerSide / 252, 12);
+    expect(r.tiles[1].yarns[0].kgPerSide).toBeCloseTo(r252.tiles[1].yarns[0].kgPerSide * 256 / 252, 9);
+    const blank = buildIndex(tables((t) => { t.TfoTypes = t.TfoTypes.map((x) => ({ ...x, spindles_per_side: '' })); }));
+    expect(spindleRequirement(fabricCalc(blank.fabricsById.f_geo, blank), blank.fabricsById.f_geo, unit(blank), blank).perSide).toBe(252);
+  });
+
+  it('page: the figure moves from the card header into each type\'s column header', async () => {
+    await open('#/fabric/f_geo', differ());
+    await screen.findByText('Units · profit per pick');
+    const sec = document.querySelector('#sec-spindles');
+    expect(sec.querySelector('.unit-head .row-sub').textContent).toBe('shortage included');
+    const types = [...sec.querySelectorAll('thead .sr-type')].map((x) => x.textContent);
+    expect(types).toEqual(['M/C 1–12252 spindles per side', 'M/C 13–16256 spindles per side']);
+  });
+
+  it('page: with one shared figure the header keeps it and the column headers stay plain', async () => {
+    await open('#/fabric/f_geo', tables());
+    await screen.findByText('Units · profit per pick');
+    const sec = document.querySelector('#sec-spindles');
+    expect(sec.querySelector('.unit-head .row-sub').textContent).toBe('252 spindles per side · shortage included');
+    expect(sec.querySelector('thead .sr-type .sr-sub')).toBeNull();
+  });
+});

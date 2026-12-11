@@ -682,7 +682,9 @@ export function spindleRequirement(calc, fabric, unit, idx) {
       return { type: tile.type, warp: side('warp'), weft: side('weft') };
     });
   }
-  return { unit, tiles, rows, perSide: tiles.length ? tiles[0].perSide : 252, warpYarns: calc.tpmLines.filter((x) => x.line.side === 'warp').map((x) => x.yarn.name), weftYarns: calc.tpmLines.filter((x) => x.line.side !== 'warp').map((x) => x.yarn.name) };
+  // 1.40.1: perSide is the one figure every TFO type of the unit shares; null when the types differ (each tile keeps its own).
+  const perSides = [...new Set(tiles.map((t) => t.perSide))];
+  return { unit, tiles, rows, perSide: perSides.length === 1 ? perSides[0] : perSides.length ? null : 252, warpYarns: calc.tpmLines.filter((x) => x.line.side === 'warp').map((x) => x.yarn.name), weftYarns: calc.tpmLines.filter((x) => x.line.side !== 'warp').map((x) => x.yarn.name) };
 }
 
 // ---------- formatting ----------
