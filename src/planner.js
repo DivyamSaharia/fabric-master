@@ -449,8 +449,11 @@ export function cleanPlan(plan, idx) {
 // ---------- reeds (1.43.0, design section 7) ----------
 // The quality's reeds: def = the default reed of the fabric that stands for the quality (greige, else the RFD-only
 // fabric); others = every other reed on any fabric of the quality. A fabric with text and no reed rows has that reed.
+// A greige fabric and its RFD copy run on the same reed (Divyam, 11 Dec): when the greige has no reed, the default of
+// its RFD copy is the quality's default.
 export function qualityReeds(q, idx) {
-  const own = reedsOf(q.fabric.id, idx);
+  const order = [q.fabric, ...q.members.filter((m) => m.id !== q.fabric.id)];
+  const own = order.map((m) => reedsOf(m.id, idx)).find((list) => list.length) || [];
   const def = own.length ? own[0].reed_count : null;
   const set = new Set();
   for (const m of q.members) for (const r of reedsOf(m.id, idx)) if (r.reed_count !== def) set.add(r.reed_count);

@@ -277,6 +277,21 @@ describe('Planner reeds', () => {
     expect(clean.reeds).toEqual({ 'f_pv:lg1b': { 80: 'all' } });
   });
 
+  it('a greige fabric with no reed takes its RFD copy\'s reed: they run on the same reed', () => {
+    const idx = buildIndex(tables((x) => {
+      x.Fabrics.find((f) => f.id === 'f_pv').reed = '';
+      x.Fabrics.push({ ...x.Fabrics.find((f) => f.id === 'f_pv'), id: 'f_pvr', finish: 'RFD', reed: '84/3', price: 50 });
+      x.FabricYarns.push({ id: 'l5r', fabric_id: 'f_pvr', side: 'warp', yarn_id: 'y_pv30', ends: 4560, sort: 1 }, { id: 'l6r', fabric_id: 'f_pvr', side: 'weft', yarn_id: 'y_fdy75', parts: 1, sort: 2 });
+    }));
+    const q = qualityIndex(idx).byMember.f_pv;
+    expect(q.fabric.id).toBe('f_pv');
+    expect(qualityReeds(q, idx)).toMatchObject({ def: 84, others: [] });
+    const u = reedUse(planOf([['f_pv', 'lg1b', 6]]), idx);
+    expect(lineOf(u, 190, 84).used).toBe(6);
+    expect(u.widths[0].noReed).toBeNull();
+    expect(u.rows['f_pv:lg1b'].parts[0]).toMatchObject({ count: 84, inMaster: true, isDefault: true });
+  });
+
   it('a new default in master: no loom changes reed (7.4)', () => {
     const idx = buildIndex(tables());
     const plan = planOf([['f_moss', 'lg1', 10], ['f_moss', 'lg1b', 4], ['f_vn', 'lg1', 3]], { 'f_moss:lg1b': { 84: 'all' } });
