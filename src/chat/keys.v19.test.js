@@ -79,6 +79,24 @@ describe('checkQuestion', () => {
   });
 });
 
+describe('checkQuestion: the compact slot list the API returns', () => {
+  const list = (type, slots, extra = {}) => checkQuestion({ type, mixed: 'no', outside: '', slots, ...extra });
+  it('repeats for fabric, plan and figure; first value for the rest; numbers, filters and ranges; bad names and values dropped', () => {
+    expect(list('c1', [{ name: 'fabric', value: 'A' }, { name: 'fabric', value: 'B' }, { name: 'figure', value: 'GSM' }, { name: 'figure', value: 'nope' }, { name: 'unit', value: 'Unit 2' }, { name: 'unit', value: 'Waterjet' }, { name: 'width', value: '280' }]))
+      .toEqual(q({ type: 'C1', fabrics: ['A', 'B'], figures: ['gsm'], unit: 'Unit 2', width: '280' }));
+    expect(list('C3', [{ name: 'n', value: '10' }, { name: 'n', value: '5' }, { name: 'order', value: 'Bottom' }, { name: 'weave', value: 'Dobby' }, { name: 'finish', value: 'x' }, { name: 'gsm_min', value: '80' }, { name: 'gsm_max', value: '120' }, { name: 'tpm_max', value: '2000' }, { name: 'pick_min', value: 'abc' }]))
+      .toEqual(q({ type: 'C3', order: 'bottom', numbers: { ...emptyQuestion().numbers, n: '10' }, filters: { weave: 'dobby', finish: '', tfo_class: '', loom_type: '', end_use: '' }, ranges: [{ field: 'gsm', min: '80', max: '120' }, { field: 'tpm', min: '', max: '2000' }] }));
+    expect(list('P5', [{ name: 'plan', value: 'a' }, { name: 'plan', value: 'b' }, { name: 'plan', value: 'c' }]).plans).toEqual(['a', 'b']);
+    expect(list('F1', [{ name: 'bogus', value: 'x' }, { name: 'fabric', value: { x: 1 } }, null, 'fabric', { name: 'FABRIC', value: 'A' }])).toEqual(q({ type: 'F1', fabrics: ['A'] }));
+    expect(list('', [{ name: 'fabric', value: 'A' }], { outside: 'market', mixed: 'yes' })).toEqual(q({ outside: 'market', mixed: 'yes' }));
+    expect(list('F1', [])).toEqual(q({ type: 'F1' }));
+    // the flat object is still read the same (the app checks again; canned answers are flat)
+    const flat = list('L3', [{ name: 'rs_min', value: '49' }, { name: 'unit', value: 'Unit 2' }]);
+    expect(checkQuestion(flat)).toEqual(flat);
+    expect(checkProposal({ action: 'question', question: { type: 'F1', mixed: 'no', outside: '', slots: [{ name: 'fabric', value: 'A' }] } }).proposal.question).toEqual(q({ type: 'F1', fabrics: ['A'] }));
+  });
+});
+
 describe('checkProposal and the guards for questions', () => {
   it('a question clears everything that could reach a review card; another action gets an empty question', () => {
     const p = checkProposal(base({ fabrics: [{ name: 'X' }], rates: [{ yarn: 'a', rate: '1' }], changes: [{ item: 'x', field: 'pick', how: 'set', value: '1' }], delete: { kind: 'yarn', item: 'a' }, yarn: { name: 'n', rate: '9' }, maybe: [{ item: 'a', name: 'b' }], unsure: ['x'], say: 'figure 0.41', question: { type: 'F1', fabrics: ['A'] } })).proposal;

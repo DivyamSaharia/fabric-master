@@ -221,6 +221,37 @@ var ChatKeys = (function () {
   var Q_TEXT = { yarn: 80, unit: 60, loom_group: 60, width: 20, tfo_type: 60, reed: 20, date: 40, period: 40, person: 60, words: 120 };
   var Q_ENUM_SLOT = { shedding: 'shedding', panna: 'panna', field: 'field', order: 'order', side: 'side', which: 'which', kind: 'kind', target: 'target', default_only: 'yesno', in_use_only: 'yesno' };
   var PICTURE_SAY = 'A picture can only add or change the quality it shows.';
+  // The AI's compact form (v19): question.slots is a list of { name, value } strings; checkQuestion turns it into the
+  // flat question object. fabric, plan and figure may repeat (in order); every other name keeps its first value.
+  var Q_FILTERS = ['weave', 'finish', 'tfo_class', 'loom_type', 'end_use'];
+  var Q_SLOT_NAMES = ['fabric', 'yarn', 'unit', 'loom_group', 'width', 'tfo_type', 'reed', 'plan', 'date', 'period', 'person', 'words',
+    'shedding', 'panna', 'field', 'figure', 'order', 'side', 'which', 'kind', 'target', 'default_only', 'in_use_only']
+    .concat(Q_NUMBERS, Q_FILTERS);
+  Q_ENUMS.range.forEach(function (f) { Q_SLOT_NAMES.push(f + '_min', f + '_max'); });
+  var Q_REPEAT = { fabric: 'fabrics', plan: 'plans', figure: 'figures' };
+  // [{ name, value }, …] → the flat shape checkQuestion reads (values still unchecked; unknown names dropped)
+  function slotsToFlat(raw) {
+    var out = { type: raw.type, mixed: raw.mixed, outside: raw.outside, fabrics: [], plans: [], figures: [], numbers: {}, filters: {}, ranges: [] };
+    var byField = {};
+    raw.slots.forEach(function (sl) {
+      if (!sl || typeof sl !== 'object' || Array.isArray(sl)) return;
+      var name = str(sl.name, 40).toLowerCase();
+      var value = sl.value;
+      if (value === null || value === undefined || typeof value === 'object') return;
+      if (Q_SLOT_NAMES.indexOf(name) === -1) return;
+      if (Q_REPEAT[name]) { out[Q_REPEAT[name]].push(value); return; }
+      if (Q_NUMBERS.indexOf(name) !== -1) { if (!(name in out.numbers)) out.numbers[name] = value; return; }
+      if (Q_FILTERS.indexOf(name) !== -1) { if (!(name in out.filters)) out.filters[name] = value; return; }
+      var m = name.match(/^(.+)_(min|max)$/);
+      if (m && Q_ENUMS.range.indexOf(m[1]) !== -1) {
+        if (!byField[m[1]]) { byField[m[1]] = { field: m[1] }; out.ranges.push(byField[m[1]]); }
+        if (!(m[2] in byField[m[1]])) byField[m[1]][m[2]] = value;
+        return;
+      }
+      if (!(name in out)) out[name] = value;
+    });
+    return out;
+  }
 
   function emptyQuestion() {
     return {
@@ -241,6 +272,7 @@ var ChatKeys = (function () {
   function checkQuestion(raw) {
     var q = emptyQuestion();
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return q;
+    if (Array.isArray(raw.slots)) raw = slotsToFlat(raw);
     var type = raw.type === null || raw.type === undefined || typeof raw.type === 'object' ? '' : String(raw.type).trim().toUpperCase();
     q.type = QUESTION_TYPES.indexOf(type) !== -1 ? type : '';
     q.mixed = str(raw.mixed, 10).toLowerCase() === 'yes' ? 'yes' : 'no';
@@ -492,7 +524,7 @@ var ChatKeys = (function () {
 
   return { soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
     OUTSIDE_SAY_OLD: OUTSIDE_SAY_OLD, QUESTION_TYPES: QUESTION_TYPES, QUESTION_SLOTS: QUESTION_SLOTS, Q_ENUMS: Q_ENUMS, emptyQuestion: emptyQuestion, checkQuestion: checkQuestion,
-    guardPicture: guardPicture, PICTURE_SAY: PICTURE_SAY, readQty: readQty, qtysIn: qtysIn, silentPick: silentPick, fabricLabelOf: fabricLabelOf };
+    guardPicture: guardPicture, PICTURE_SAY: PICTURE_SAY, Q_SLOT_NAMES: Q_SLOT_NAMES, readQty: readQty, qtysIn: qtysIn, silentPick: silentPick, fabricLabelOf: fabricLabelOf };
 })();
 /* KEYS-END */
 
@@ -518,5 +550,6 @@ export const guardPicture = ChatKeys.guardPicture;
 export const PICTURE_SAY = ChatKeys.PICTURE_SAY;
 export const OUTSIDE_SAY_OLD = ChatKeys.OUTSIDE_SAY_OLD;
 export const readQty = ChatKeys.readQty;
+export const Q_SLOT_NAMES = ChatKeys.Q_SLOT_NAMES;
 export const qtysIn = ChatKeys.qtysIn;
 export const silentPick = ChatKeys.silentPick;

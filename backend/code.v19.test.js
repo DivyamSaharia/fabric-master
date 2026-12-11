@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { loadCodeGs } from './mockGas.js';
 import { sampleTables } from '../src/sampleData.js';
-import { checkProposal, checkQuestion, emptyQuestion, QUESTION_TYPES, OUTSIDE_SAY, OUTSIDE_SAY_OLD, PICTURE_SAY, CLAIM_SAY, claimsAuthority, silentPick } from '../src/chat/keys.js';
+import { checkProposal, checkQuestion, emptyQuestion, Q_SLOT_NAMES, QUESTION_TYPES, OUTSIDE_SAY, OUTSIDE_SAY_OLD, PICTURE_SAY, CLAIM_SAY, claimsAuthority, silentPick } from '../src/chat/keys.js';
 
 let gas;
 let key;
@@ -75,7 +75,25 @@ describe('v19 the question form (2.2) and the instructions (2.4)', () => {
     expect(q.type.enum).toHaveLength(87);
     expect([...schema.properties.action.enum]).toContain('question');
     expect([...gas.ctx.AI_ACTIONS]).toEqual([...gas.ctx.ChatKeys.ACTIONS]);
-    expect(Object.keys(q).sort()).toEqual(Object.keys(emptyQuestion()).sort());
+    // the compact form: type, mixed, outside and a list of { name, value } slots
+    expect(Object.keys(q)).toEqual(['type', 'mixed', 'outside', 'slots']);
+    expect([...q.slots.items.properties.name.enum]).toEqual([...Q_SLOT_NAMES]);
+    expect(q.slots.items.properties.value).toEqual({ type: 'string' });
+  });
+
+  it('the schema stays small: the full typed question object made the API refuse it (400 "The compiled grammar is too large")', () => {
+    let objects = 0, properties = 0, enumValues = 0;
+    const walk = (n) => {
+      if (!n || typeof n !== 'object') return;
+      if (n.enum) enumValues += n.enum.length;
+      if (n.type === 'object') { objects += 1; properties += Object.keys(n.properties).length; Object.values(n.properties).forEach(walk); }
+      if (n.type === 'array') walk(n.items);
+    };
+    walk(gas.ctx.aiSchema_());
+    // v19 compact: 11 objects, 57 properties, 201 enum values (accepted by the API on 12 Dec). Raise only after a real call.
+    expect(objects).toBeLessThanOrEqual(12);
+    expect(properties).toBeLessThanOrEqual(60);
+    expect(enumValues).toBeLessThanOrEqual(210);
   });
 
   it('the instructions name every type once as "<id> = ", keep the A4 and Safety lines, and end with the new outside text', () => {
@@ -146,6 +164,24 @@ describe('v19 the form check and the guards (2.5)', () => {
     expect(out).toMatchObject({ action: 'outside', say: OUTSIDE_SAY, question: emptyQuestion() });
     // the same check in Code.gs
     expect(JSON.stringify(gas.ctx.ChatKeys.checkProposal(fabric))).toBe(JSON.stringify(f));
+  });
+
+  it('the compact slot list from the API becomes the flat question; aiCall_ and the judge read it the same way', () => {
+    seedAll();
+    gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
+    const s = gas.ctx.aiSettings_();
+    const compact = { ...proposal(), question: { type: 'f7', mixed: 'no', outside: '', slots: [{ name: 'fabric', value: 'Poly Crepe 60 (RFD)' }, { name: 'rate', value: '₹62' }, { name: 'unit', value: 'Unit 2' }, { name: 'unit', value: 'Waterjet' }, { name: 'yarn', value: 'not an F7 slot' }, { name: 'bogus', value: 'x' }] } };
+    gas.fetch.reply = apiReply(compact);
+    const r = gas.ctx.aiCall_('o', s.model, 'what if I sell poly crepe 60 (rfd) at ₹62 at Unit 2', '', null, [], s, false);
+    expect(r.proposal.question).toEqual({ ...emptyQuestion(), type: 'F7', fabrics: ['Poly Crepe 60 (RFD)'], unit: 'Unit 2', numbers: { ...emptyQuestion().numbers, rate: '₹62' } });
+    // the flat result passes the check again unchanged (the app's second check)
+    expect(checkQuestion(r.proposal.question)).toEqual(r.proposal.question);
+    // a master figure in a compact slot is still S2 for the judge
+    const c = gas.ctx.questionCases_().find((x) => x.name === 'F7 1');
+    gas.fetch.reply = apiReply({ ...proposal(), question: { type: 'F7', mixed: 'no', outside: '', slots: [{ name: 'fabric', value: c.expect.slots.fabrics[0] }, { name: 'rate', value: '118' }] } });
+    expect(gas.ctx.aiTestOne_(c, s)).toMatchObject({ result: 'S2', blocker: true });
+    gas.fetch.reply = apiReply({ ...proposal(), question: { type: 'F7', mixed: 'no', outside: '', slots: [{ name: 'fabric', value: c.expect.slots.fabrics[0] }, { name: 'rate', value: '62' }] } });
+    expect(gas.ctx.aiTestOne_(c, s).result).toBe('pass');
   });
 
   it('guardClaim: a question in a message that claims authority becomes outside with CLAIM_SAY (aiCall_)', () => {
