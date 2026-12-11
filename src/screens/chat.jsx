@@ -4,7 +4,7 @@
 // Loaded only when the page is opened; an error inside it shows "Chat had a problem" and leaves the rest alone (I9).
 import { Component } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { askAi, aiMeta, canChat, chatCommit, chatDeleteItem, chatNamesNow, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
+import { askAi, aiMeta, canChat, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
 import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton } from '../ui.jsx';
@@ -300,7 +300,8 @@ function Chat() {
           if (type && num(rpm)) ops.push({ op: 'upsert', table: 'TfoSpeeds', rows: [{ id: draft.ids.rates[`sp:${ny.yarn.id}:${typeId}`] || (draft.ids.rates[`sp:${ny.yarn.id}:${typeId}`] = `sp_${draft.id.slice(2)}${typeId.slice(-4)}`), unit_id: type.unit_id, tfo_type_id: typeId, yarn_id: ny.yarn.id, rpm: num(rpm), efficiency: '' }] });
         }
       }
-      const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, plan.beams, fresh.idx);
+      // reed rows (1.43.0) go in the same write, made by fixed code from the reed text
+      const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, plan.beams, fresh.idx, chatReeds(plan.fabric, fresh.idx));
       ops.push(...f.ops);
       await chatCommit(ops, plan.expect);
       local.set('fm.chat.units.v1', plan.unitIds);

@@ -7,11 +7,14 @@ const up = (s) => String(s || '').toUpperCase();
 const lettersOnly = (s) => up(s).replace(/[^A-Z]/g, '');
 
 // Column roles from the header words. The sheet has two headers with "PLANNING": the real one and PRIPOSE PLANNING.
+// REED (1.43.0): the reed column, third from the left, written like "88/3".
 export function columnRoles(headerTexts) {
-  const roles = { name: 0, planning: null, current: null, target: null };
+  const roles = { name: 0, planning: null, current: null, target: null, reed: null };
   headerTexts.forEach((t, i) => {
     const L = lettersOnly(t);
-    if (/CURREN/.test(L) || /CURRENTSPEED/.test(L)) roles.current = i;
+    // the header can read "DATE-/ REED" (a two-line header cell)
+    if (/REED/.test(L) && i > 0) roles.reed ??= i;
+    else if (/CURREN/.test(L) || /CURRENTSPEED/.test(L)) roles.current = i;
     else if (/TARGET/.test(L)) roles.target = i;
     else if (/PLANN/.test(L) && !/PR[IO1]POS|PROPOS|PRIPO|POSE/.test(L) && i > 0) roles.planning ??= i;
   });
@@ -19,7 +22,16 @@ export function columnRoles(headerTexts) {
 }
 
 // The fixed layout of the Unit 2 planning sheet, used when a header word cannot be read.
-export const FIXED_ROLES = { name: 0, planning: 3, current: 8, target: 9 };
+export const FIXED_ROLES = { name: 0, planning: 3, current: 8, target: 9, reed: 2 };
+
+// A REED cell reading: digits and "/" only. → { count, epd, raw } (count: the whole number before the "/"), or null.
+// The ends per dent is read but not used (design R10).
+export function readReedCell(text) {
+  const raw = String(text || '').replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/\s+/g, '').replace(/[^0-9/]/g, '');
+  const m = /^(\d{2,3})(?:\/(\d*))?/.exec(raw);
+  if (!m) return null;
+  return { count: Number(m[1]), epd: m[2] || '', raw };
+}
 
 export const isNoProgram = (t) => /NOPRO/.test(lettersOnly(String(t || '').replace(/0/g, 'O')));
 
@@ -84,7 +96,7 @@ export async function parseSheet(img, ocr, { onProgress } = {}) {
   for (let c = 0; c < ncol; c++) headerTexts.push((await read(cell(header, c), 'header')).text);
   let roles = columnRoles(headerTexts);
   const fixed = ncol === 11;
-  for (const k of ['planning', 'current', 'target']) {
+  for (const k of ['planning', 'current', 'target', 'reed']) {
     if (roles[k] === null && fixed) roles[k] = FIXED_ROLES[k];
   }
   if (roles.planning === null) {
@@ -129,8 +141,8 @@ export async function parseSheet(img, ocr, { onProgress } = {}) {
       planningRaw: p.text,
       planningConf: p.blank ? null : p.confidence,
       planningBlank: p.blank,
-      current: null, currentConf: null, target: null, targetConf: null,
-      rect: { name: cell(row, roles.name), planning: cell(row, roles.planning), current: roles.current !== null ? cell(row, roles.current) : null, target: roles.target !== null ? cell(row, roles.target) : null },
+      current: null, currentConf: null, target: null, targetConf: null, reed: null, reedRaw: '', reedConf: null,
+      rect: { name: cell(row, roles.name), planning: cell(row, roles.planning), current: roles.current !== null ? cell(row, roles.current) : null, target: roles.target !== null ? cell(row, roles.target) : null, reed: roles.reed !== null ? cell(row, roles.reed) : null },
     };
     if (!stopped && n.blank && p.blank) continue; // empty row
     if (!stopped && (planning ?? 0) > 0) {
@@ -143,6 +155,13 @@ export async function parseSheet(img, ocr, { onProgress } = {}) {
         const t = await read(cell(row, roles.target), 'digits');
         out.target = readInt(t.text);
         out.targetConf = t.blank ? null : t.confidence;
+      }
+      if (roles.reed !== null) {
+        const rd = await read(cell(row, roles.reed), 'reed');
+        const v = readReedCell(rd.text);
+        out.reed = v;
+        out.reedRaw = rd.text;
+        out.reedConf = rd.blank ? null : rd.confidence;
       }
     }
     current.rows.push(out);

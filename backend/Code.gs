@@ -8,6 +8,11 @@
  * The key from setup belongs to the owner. The owner gives each other person their own key
  * from the app's Settings, so every edit carries a name and one person can be removed alone.
  * Every add, change and delete made through the app is written to the "Change log" tab.
+ * Backend v18: reeds (design of 11 Dec 2026). FabricReeds (a fabric's reeds: reed_count, ends_per_dent, is_default) and
+ *   ReedStock (a unit's reeds per loom width and reed count, qty). Fabrics.reed stays the default reed's text, written by the
+ *   app. checkSave_ refuses a second reed row with the same fabric and reed count, or the same unit, width and reed count,
+ *   a reed count that is not a whole number from 20 to 200, and a stock that is not a whole number of 0 or more. A chat
+ *   save may add or change reed rows (never remove them). A fabric's reed rows go to the Deleted tab with it.
  * Backend v17: the Chatbot (design of 8 Dec 2026). Action `ai` calls the Claude API with the key in script property
  *   CLAUDE_KEY (typed in by the owner, never by the app) and returns a proposal in a fixed form; the AI never sees rates,
  *   prices or costs and never writes. checkSave_ now refuses an exact duplicate yarn or fabric (name key + rounded RS +
@@ -53,7 +58,9 @@ var TABLES = {
   Photos: ['id', 'fabric_id', 'file_id', 'thumb_file_id', 'caption', 'is_cover', 'created_at', 'updated_at', 'updated_by'],
   TfoBalancePlans: ['id', 'unit_id', 'plan_date', 'name', 'notes', 'summary', 'created_at', 'created_by', 'updated_at', 'updated_by'],
   TfoBalanceLines: ['id', 'plan_id', 'kind', 'ref', 'value', 'sort', 'updated_at', 'updated_by'],
-  SaleRates: ['id', 'fabric_id', 'rate', 'effective_date', 'updated_at', 'updated_by']
+  SaleRates: ['id', 'fabric_id', 'rate', 'effective_date', 'updated_at', 'updated_by'],
+  FabricReeds: ['id', 'fabric_id', 'reed_count', 'ends_per_dent', 'is_default', 'sort', 'updated_at', 'updated_by'],
+  ReedStock: ['id', 'unit_id', 'width_cm', 'reed_count', 'qty', 'updated_at', 'updated_by']
 };
 
 // Columns stored as numbers or TRUE/FALSE. Everything else is kept as plain text,
@@ -63,9 +70,10 @@ var NUMERIC = {
   count: 1, filaments: 1, tpm: 1, tpm_delta: 1, rate: 1, cost_per_pick: 1, tfo_default_eff: 1, reed_width_cm: 1, looms: 1, rpm: 1, efficiency: 1,
   ppi: 1, reed_space_in: 1, greige_width_in: 1, warp_shortage_pct: 1, weft_shortage_pct: 1, price: 1, vatav_pct: 1, rfd_shortage_pct: 1,
   processing_charge: 1, brokering_pct: 1, transport_charge: 1, loom_rpm: 1, loom_rpm_dp: 1, loom_eff_pct: 1, ends: 1, parts: 1, sort: 1,
-  machines: 1, spindles_per_side: 1, beam_length_m: 1
+  machines: 1, spindles_per_side: 1, beam_length_m: 1, reed_count: 1, qty: 1, width_cm: 1
 };
-var BOOLEAN = { has_tfo: 1, is_cover: 1 };
+// v18: ends_per_dent stays text ("1234" patterns)
+var BOOLEAN = { has_tfo: 1, is_cover: 1, is_default: 1 };
 var DATE_ONLY = { effective_date: 1, sale_date: 1, plan_date: 1, reviewed_on: 1 };
 
 // ---------- menu and one-time setup ----------
@@ -134,7 +142,7 @@ function ensureSheets_() {
   if (first && first.getName() === 'Sheet1' && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
 }
 
-var SCHEMA_VERSION = '15';
+var SCHEMA_VERSION = '16';
 
 // Cheap check on every load; the full tab and format setup runs only when something is missing.
 function ensureReady_() {
@@ -211,7 +219,7 @@ var REQ_ = null;
 var OWNER_ONLY = { people: 1, addPerson: 1, renamePerson: 1, removePerson: 1, setReviewDays: 1, chatRestore: 1, chatDeleted: 1, setAi: 1, aiStatus: 1, perf: 1 };
 
 // This script's version, sent in meta so the app knows what it can ask for (v17: the Chatbot, restorable deletes).
-var BACKEND_VERSION = 17;
+var BACKEND_VERSION = 18;
 
 function handle_(p) {
   REQ_ = null;
@@ -393,7 +401,8 @@ function latestRateDay_() {
 // - via: 'chat' may touch only the chat's tables and remove only yarn lines and unit links of a fabric it saves (S9);
 // - expect: [{ table, id, updated_at }]: a row that changed since the device looked is refused (S10).
 // The Sheet is read only when the request adds or renames a yarn or fabric, adds a yarn reference or deletes a yarn.
-var CHAT_TABLES = { Yarns: 1, YarnRates: 1, TfoSpeeds: 1, Fabrics: 1, FabricYarns: 1, Assignments: 1, SaleRates: 1 };
+// v18: FabricReeds, so a chat save may add or change a fabric's reed rows (removing them stays refused, S9).
+var CHAT_TABLES = { Yarns: 1, YarnRates: 1, TfoSpeeds: 1, Fabrics: 1, FabricYarns: 1, Assignments: 1, SaleRates: 1, FabricReeds: 1 };
 
 function blank_(v) {
   return v === '' || v === null || v === undefined;
@@ -429,6 +438,9 @@ function checkSave_(ops, expect) {
       if (!posR[String(r.id)] && (blank_(r.yarn_id) || blank_(r.rate))) throw new Error('That rate no longer exists.');
     });
   }
+  // reeds (v18): whole reed counts 20–200, whole stock of 0 or more; one row per fabric and reed count, and per unit,
+  // width and reed count, judged on the Sheet as it will be after this request
+  checkReeds_(byTable);
   var yarnUp = byTable.upsert.Yarns || [];
   var fabUp = byTable.upsert.Fabrics || [];
   var lineUp = byTable.upsert.FabricYarns || [];
@@ -547,6 +559,41 @@ function checkSave_(ops, expect) {
       if (child.length) throw new Error(y.name + ' is the base yarn of ' + child[0].name + (child.length > 1 ? ' and ' + (child.length - 1) + ' more' : '') + '.');
     });
   }
+}
+
+function checkReeds_(byTable) {
+  var spec = [
+    ['FabricReeds', function (r) { return String(r.fabric_id) + '#' + String(r.reed_count); }, 'This reed is already on the fabric: '],
+    ['ReedStock', function (r) { return String(r.unit_id) + '#' + String(r.width_cm) + '#' + String(r.reed_count); }, 'This reed is already in the stock of that loom width: ']
+  ];
+  spec.forEach(function (x) {
+    var tab = x[0];
+    var up = byTable.upsert[tab] || [];
+    var del = byTable.del[tab] || [];
+    if (!up.length) return;
+    up.forEach(function (r) {
+      if ('reed_count' in r) {
+        var n = Number(r.reed_count);
+        if (blank_(r.reed_count) || !isFinite(n) || Math.floor(n) !== n || n < 20 || n > 200) throw new Error('A reed count is a whole number from 20 to 200 (' + r.reed_count + ').');
+      }
+      if (tab === 'ReedStock' && 'qty' in r) {
+        var q = Number(r.qty);
+        if (blank_(r.qty) || !isFinite(q) || Math.floor(q) !== q || q < 0) throw new Error('Reeds in stock is a whole number of 0 or more (' + r.qty + ').');
+      }
+    });
+    var rows = {};
+    readTable_(tab, false).forEach(function (r) { rows[String(r.id)] = r; });
+    del.forEach(function (id) { delete rows[id]; });
+    up.forEach(function (r) { rows[String(r.id)] = Object.assign({}, rows[String(r.id)] || {}, r); });
+    var seen = {};
+    Object.keys(rows).forEach(function (id) {
+      var r = rows[id];
+      if (blank_(r.reed_count)) return;
+      var k = x[1]({ fabric_id: r.fabric_id, unit_id: r.unit_id, width_cm: norm_('width_cm', r.width_cm), reed_count: norm_('reed_count', r.reed_count) });
+      if (seen[k]) throw new Error(x[2] + r.reed_count + '.');
+      seen[k] = 1;
+    });
+  });
 }
 
 // ---------- people and keys ----------
@@ -685,7 +732,7 @@ function rowObj_(head, values) {
   return obj;
 }
 
-var ID_PREFIX = { Yarns: 'y', YarnRates: 'r', SaleRates: 'sr', Units: 'u', LoomGroups: 'lg', TfoTypes: 'tt', TfoSpeeds: 'sp', Fabrics: 'f', FabricYarns: 'l', Assignments: 'a', Photos: 'p', TfoBalancePlans: 'bp', TfoBalanceLines: 'bl' };
+var ID_PREFIX = { Yarns: 'y', YarnRates: 'r', SaleRates: 'sr', FabricReeds: 'fr', ReedStock: 'rs', Units: 'u', LoomGroups: 'lg', TfoTypes: 'tt', TfoSpeeds: 'sp', Fabrics: 'f', FabricYarns: 'l', Assignments: 'a', Photos: 'p', TfoBalancePlans: 'bp', TfoBalanceLines: 'bl' };
 
 // Reads a tab. Rows pasted in by hand without an id get one, so bulk import is just a paste.
 function readTable_(name, fillIds) {
@@ -1046,6 +1093,8 @@ var ROOT_OF = {
   Photos: ['Fabrics', 'fabric_id'],
   YarnRates: ['Yarns', 'yarn_id'],
   SaleRates: ['Fabrics', 'fabric_id'],
+  FabricReeds: ['Fabrics', 'fabric_id'],
+  ReedStock: ['Units', 'unit_id'],
   LoomGroups: ['Units', 'unit_id'],
   TfoTypes: ['Units', 'unit_id'],
   TfoSpeeds: ['Units', 'unit_id'],
@@ -1064,7 +1113,8 @@ var LABELS = {
   yarn_id: 'Yarn', ends: 'Ends', parts: 'Pick share', pattern: 'Pattern', rate: 'Rate', effective_date: 'From',
   make: 'Make', reed_width_cm: 'Reed width cm', shedding: 'Shedding', looms: 'Looms', rpm: 'RPM', efficiency: 'Efficiency',
   tfo_type_id: 'TFO type', unit_id: 'Unit', caption: 'Caption', is_cover: 'Cover',
-  machines: 'Machines', spindles_per_side: 'Spindles per side', loom_group_id: 'Loom group', plan_date: 'Plan date'
+  machines: 'Machines', spindles_per_side: 'Spindles per side', loom_group_id: 'Loom group', plan_date: 'Plan date',
+  reed_count: 'Reed count', ends_per_dent: 'Ends per dent', is_default: 'Default reed', qty: 'Reeds', width_cm: 'Width cm'
 };
 
 function note_(table, action, row, diffs) {
@@ -1213,6 +1263,18 @@ function describe_(ev) {
       if (a === 'added') return 'new ' + sr;
       if (a === 'deleted') return sr + ' deleted';
       return fieldDiffs_(ev, 'sale rate from ' + (r.effective_date ? show_('effective_date', r.effective_date) : 'no date'));
+    }
+    case 'FabricReeds': {
+      var fr = 'reed ' + show_('reed_count', r.reed_count) + (r.ends_per_dent !== '' && r.ends_per_dent !== null && r.ends_per_dent !== undefined ? '/' + r.ends_per_dent : '');
+      if (a === 'added') return fr + ' added' + (r.is_default === true || r.is_default === 'TRUE' ? ' as the default' : '');
+      if (a === 'deleted') return fr + ' removed';
+      return fieldDiffs_(ev, fr);
+    }
+    case 'ReedStock': {
+      var rsx = 'reed stock ' + show_('width_cm', r.width_cm) + ' cm, reed ' + show_('reed_count', r.reed_count);
+      if (a === 'added') return rsx + ': ' + show_('qty', r.qty) + ' reeds';
+      if (a === 'deleted') return rsx + ' removed';
+      return fieldDiffs_(ev, rsx);
     }
     case 'TfoSpeeds': {
       var sp = (nameOf_('Yarns', r.yarn_id) || 'yarn') + ' on ' + (nameOf_('TfoTypes', r.tfo_type_id) || 'TFO');
@@ -1573,6 +1635,7 @@ function rowsOf_(kind, id) {
     add('Assignments', readTable_('Assignments', false).filter(function (r) { return String(r.fabric_id) === id; }));
     add('FabricBeams', readTable_('FabricBeams', false).filter(function (r) { return String(r.fabric_id) === id; }));
     add('SaleRates', readTable_('SaleRates', false).filter(function (r) { return String(r.fabric_id) === id; }));
+    add('FabricReeds', readTable_('FabricReeds', false).filter(function (r) { return String(r.fabric_id) === id; }));
     add('Photos', readTable_('Photos', false).filter(function (r) { return String(r.fabric_id) === id; }));
   } else {
     add('YarnRates', readTable_('YarnRates', false).filter(function (r) { return String(r.yarn_id) === id; }));

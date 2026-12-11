@@ -75,7 +75,7 @@ function resolve({ path, query }) {
       return { tab: 'units', el: <UnitList /> };
     case 'unit':
       if (b === 'new') return { tab: 'units', modal: true, el: <UnitEdit key="new" /> };
-      if (c === 'edit') return { tab: 'units', modal: true, el: <UnitEdit key={`e${b}`} id={b} /> };
+      if (c === 'edit') return { tab: 'units', modal: true, el: <UnitEdit key={`e${b}`} id={b} focus={query.focus} /> };
       return { tab: 'units', el: <UnitDetail key={`${b}${query.speedYarn || ''}${query.speedType || ''}`} id={b} query={query} /> };
     case 'ranking':
       return { tab: 'ranking', el: <Ranking /> };

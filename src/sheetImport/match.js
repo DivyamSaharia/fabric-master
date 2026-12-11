@@ -1,7 +1,7 @@
 // Planning sheet rows → planner rows. Matching a sheet name ("SALSA ANMOL-54(5902)") to a quality of the master,
 // placing looms on a loom group of the right width, and choosing an RPM per row. Pure functions.
 import { groupPanna, num, stripRfd, stripRs } from '../calc.js';
-import { fitsGroup, keys, masterLoomRpm, withSetting } from '../planner.js';
+import { fitsGroup, keys, masterLoomRpm, qualityReeds, reedKey, withSetting } from '../planner.js';
 import { splitName } from './parse.js';
 
 // ---------- names ----------
@@ -179,16 +179,22 @@ export function checkRpm(raw, { width, master, image }) {
 // ---------- into the plan ----------
 // Replaces the looms of the working plan with the imported rows (and their loom RPM / efficiency edits);
 // TFO sides, receipts, TFO settings and Greige/RFD choices of qualities still in the plan are kept.
-// entries: [{ fabricId (quality id), groupId, looms, rpm }]. Same quality on the same group twice is summed,
+// entries: [{ fabricId (quality id), groupId, looms, rpm, reed }]. Same quality on the same group twice is summed,
 // with a loom-weighted RPM.
-export function applyImport(plan, entries, list, groups) {
+// Reeds (1.43.0, design section 8): every reed line of the plan is cleared, then the sheet's are written per quality and
+// loom group: nothing when every part is on the default reed, 'all' when every part is on one other reed, otherwise a
+// looms figure per reed. A part with no reed goes on the default; with no default its looms have no reed. idx is needed
+// for the quality's default reed; without it no reed lines are written.
+export function applyImport(plan, entries, list, groups, idx = null) {
   const merged = new Map();
   for (const e of entries) {
     if (!e.groupId || !e.fabricId || !(e.looms > 0)) continue;
     const k = `${e.fabricId}:${e.groupId}`;
     const cur = merged.get(k);
-    if (!cur) merged.set(k, { ...e });
+    const part = { reed: Number.isInteger(e.reed) ? e.reed : null, looms: e.looms };
+    if (!cur) merged.set(k, { ...e, parts: [part] });
     else {
+      cur.parts.push(part);
       const looms = cur.looms + e.looms;
       cur.rpm = cur.rpm !== null && e.rpm !== null ? Math.round((cur.rpm * cur.looms + e.rpm * e.looms) / looms) : cur.rpm ?? e.rpm;
       cur.looms = looms;
@@ -198,7 +204,7 @@ export function applyImport(plan, entries, list, groups) {
   for (const [k, v] of Object.entries(plan.settings || {})) if (!/^(rpm|eff):/.test(k)) settings[k] = v;
   const soldAs = {};
   for (const [k, v] of Object.entries(plan.soldAs || {})) if (merged.has(k)) soldAs[k] = v;
-  let next = { ...plan, looms: [], settings, soldAs };
+  let next = { ...plan, looms: [], settings, soldAs, reeds: {} };
   const byMember = Object.fromEntries(list.flatMap((q) => q.members.map((m) => [m.id, q])));
   for (const e of merged.values()) {
     next.looms.push({ fabricId: e.fabricId, groupId: e.groupId, looms: String(e.looms) });
@@ -206,6 +212,19 @@ export function applyImport(plan, entries, list, groups) {
     const g = groups.find((x) => x.id === e.groupId);
     const master = q && g ? masterLoomRpm(q, g) : null;
     if (e.rpm !== null && e.rpm !== undefined) next = withSetting(next, keys.rpm(e.fabricId, e.groupId), e.rpm, master);
+    if (q && idx) {
+      const def = qualityReeds(q, idx).def;
+      const by = new Map();
+      for (const p of e.parts) {
+        const c = p.reed ?? def;
+        if (c === null || c === undefined) continue;
+        by.set(c, (by.get(c) || 0) + p.looms);
+      }
+      const placed = [...by.values()].reduce((a, b) => a + b, 0);
+      const counts = [...by.keys()];
+      if (!counts.length || (counts.length === 1 && counts[0] === def && placed === e.looms)) continue;
+      next.reeds[reedKey(e.fabricId, e.groupId)] = counts.length === 1 && placed === e.looms ? { [counts[0]]: 'all' } : Object.fromEntries(counts.map((c) => [c, String(by.get(c))]));
+    }
   }
   return next;
 }

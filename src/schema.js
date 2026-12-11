@@ -18,6 +18,10 @@ export const TABLES = {
   TfoBalanceLines: ['id', 'plan_id', 'kind', 'ref', 'value', 'sort', 'updated_at', 'updated_by'],
   // Sale rate history per fabric (backend v15). Fabrics.price / sale_date stay the rate in use.
   SaleRates: ['id', 'fabric_id', 'rate', 'effective_date', 'updated_at', 'updated_by'],
+  // Reeds (backend v18). A fabric's reeds: reed_count as the plant writes it (80, 88, 96), ends_per_dent as text, one default.
+  // Fabrics.reed stays the default reed's text. ReedStock: every usable reed a unit owns, per loom width and reed count.
+  FabricReeds: ['id', 'fabric_id', 'reed_count', 'ends_per_dent', 'is_default', 'sort', 'updated_at', 'updated_by'],
+  ReedStock: ['id', 'unit_id', 'width_cm', 'reed_count', 'qty', 'updated_at', 'updated_by'],
 };
 
 export const TABLE_NAMES = Object.keys(TABLES);

@@ -36,7 +36,7 @@ const pick = (s) => s.rows.map((r) => [r.kind === 'stopped' ? 'NO PROGRAM' : r.n
 describe.skipIf(!HAVE)('22 Oct 2026 planning sheet', () => {
   it('finds both sizes and the columns', () => {
     expect(parsed.problems).toEqual([]);
-    expect(parsed.columns.roles).toEqual({ name: 0, planning: 3, current: 8, target: 9 });
+    expect(parsed.columns.roles).toEqual({ name: 0, planning: 3, current: 8, target: 9, reed: 2 });
     expect(parsed.sections.map((s) => s.width)).toEqual([190, 280]);
   });
 

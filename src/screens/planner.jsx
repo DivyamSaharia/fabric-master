@@ -4,7 +4,8 @@
 // The open plan is a working draft kept on this device; plans are saved by date to the Sheet (TfoBalancePlans/Lines).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fmt, num } from '../calc.js';
-import { deletePlan, duplicatePlan, getIndex, saveLoomRpmToMaster, savePlan, saveTfoRpmToMaster, toast, useStore, reviewInfo } from '../store.js';
+import { deletePlan, duplicatePlan, getIndex, saveLoomRpmToMaster, savePlan, saveReedsToMaster, saveTfoRpmToMaster, toast, useStore, reviewInfo } from '../store.js';
+import { reedCount, stockByWidth } from '../reeds.js';
 import { local } from '../storage.js';
 import { askConfirm } from '../confirm.js';
 import { go } from '../router.js';
@@ -12,6 +13,7 @@ import { planReview, planReviewText } from '../rateReview.js';
 import {
   cleanPlan, computePlan, defaultPlanName, emptyPlan, groupLabel, groupOptions, keys, linesToPlan,
   allUnitsRollup, planSig, planSummary, planToLines, plannerUnits, resetAll, todayIst, tpmYarns, usesWideRpm, withSetting,
+  afterNewDefault, qualityReeds, reedKey, reedUse, withRowReeds,
 } from '../planner.js';
 import { HelpButton } from './guide.jsx';
 import { Badge, Button, Chip, Empty, Icon, IconButton, NavBar, SearchPicker, Segmented, Sheet, TextButton, Toggle, useWide } from '../ui.jsx';
@@ -142,6 +144,10 @@ export function Planner() {
   const planRow = draft.planId ? savedPlans.find((p) => p.id === draft.planId) || null : null;
   const plan = draft.plan;
   const model = useMemo(() => computePlan(plan, idx), [plan, idx]);
+  // reeds (1.43.0): separate from computePlan, so no other figure changes
+  const reeds = useMemo(() => reedUse(plan, idx), [plan, idx]);
+  const [reedSheet, setReedSheet] = useState(null); // row key whose reeds are being chosen
+  const [reedMaster, setReedMaster] = useState(null); // { key, count } for Save to master
   const unsaved = planSig(plan) !== draft.savedSig || (draft.planId && !planRow);
   const [sheet, setSheet] = useState(null); // 'save' | 'plans' | 'export' | 'reset' | 'clear' | 'import'
   const pendingFocus = useRef(null);
@@ -218,7 +224,10 @@ export function Planner() {
     delete settings[keys.eff(fabricId, groupId)];
     const soldAs = { ...p.soldAs };
     delete soldAs[`${fabricId}:${groupId}`];
-    return { ...p, settings, soldAs, looms: p.looms.filter((r) => !(r.fabricId === fabricId && r.groupId === groupId)) };
+    // a removed row takes its reed lines with it (1.43.0)
+    const reedLines = { ...(p.reeds || {}) };
+    delete reedLines[reedKey(fabricId, groupId)];
+    return { ...p, settings, soldAs, reeds: reedLines, looms: p.looms.filter((r) => !(r.fabricId === fabricId && r.groupId === groupId)) };
   });
   const setSoldAs = (k, v) => setPlan((p) => {
     const soldAs = { ...p.soldAs };
@@ -279,6 +288,34 @@ export function Planner() {
       setPlan((p) => withSetting(p, s.key, '', null));
     } catch (e) {
       toast(e.message || 'Could not save the TFO speed', 'error');
+    }
+  }
+
+  // Reeds (1.43.0, design 7.4): a reed chosen in the plan saved to master for every fabric of the quality.
+  async function saveAllReeds() {
+    const list = reeds.notInMaster;
+    if (!list.length) return;
+    const firstOf = new Map();
+    for (const x of list) if (!firstOf.has(x.q.id)) firstOf.set(x.q.id, x.count);
+    const lines = list.map((x) => {
+      const qr = qualityReeds(x.q, idx);
+      const asDef = qr.def === null && firstOf.get(x.q.id) === x.count;
+      return `${x.q.label}: ${x.count} ${asDef ? 'as its default reed' : 'as another reed'}`;
+    });
+    const ok = await askConfirm({
+      title: `Save ${list.length} ${list.length === 1 ? 'reed' : 'reeds'} to master?`,
+      text: `${lines.join('; ')}. A fabric with no reed gets it as its default; a fabric that has one gets it as another reed. Ends per dent stays blank. For everyone.`,
+      yes: `Save ${list.length} ${list.length === 1 ? 'reed' : 'reeds'}`,
+    });
+    if (!ok) return;
+    try {
+      await saveReedsToMaster(list.map((x) => ({ fabricIds: x.q.members.map((m) => m.id), count: x.count, asDefault: false })));
+      setPlan((p) => [...firstOf.entries()].reduce((acc, [qid, c]) => {
+        const q = list.find((x) => x.q.id === qid).q;
+        return qualityReeds(q, idx).def === null ? afterNewDefault(acc, qid, null, c) : acc;
+      }, p));
+    } catch (e) {
+      toast(e.message || 'Could not save the reeds', 'error');
     }
   }
 
@@ -375,6 +412,7 @@ export function Planner() {
       {/* what the tiles leave out comes first, so a part-total is never read as the whole plan */}
       <ReviewLine model={model} showMoney={showMoney} />
       <Notes model={model} showMoney={showMoney} />
+      <ReedSummary reeds={reeds} onSaveAll={saveAllReeds} />
 
       <div class="ptiles" ref={tilesRef}>
         {headline.map((x) => x.el)}
@@ -421,9 +459,14 @@ export function Planner() {
         <div class="group">
           <Toggle label="Assigned to this unit only" value={store.assignedOnly} onChange={(v) => setStore((s) => ({ ...s, assignedOnly: v }))} />
         </div>
-        {model.groups.map((b) => (
+        {model.groups.map((b, i) => (
+          <>
+          {firstOfWidth(model.groups, i) && reeds.widths.some((w) => w.width === num(b.group.reed_width_cm)) ? <ReedCounter w={reeds.widths.find((w) => w.width === num(b.group.reed_width_cm))} unitId={unitId} /> : null}
           <LoomGroupCard
             block={b}
+            reeds={reeds}
+            onReeds={(key) => setReedSheet(key)}
+            onReedMaster={(key, count) => setReedMaster({ key, count })}
             wide={wide}
             idx={idx}
             list={model.qualities}
@@ -438,6 +481,7 @@ export function Planner() {
             setSetting={setSetting}
             onRpmToMaster={loomRpmToMaster}
           />
+          </>
         ))}
         {!model.groups.length ? <p class="section-footer">This unit has no loom groups. Add them on the Units tab.</p> : null}
       </section>
@@ -538,9 +582,11 @@ export function Planner() {
         </section>
       ) : null}
 
+      <ReedSheet open={!!reedSheet && !!reeds.rows[reedSheet]} onClose={() => setReedSheet(null)} row={reedSheet ? reeds.rows[reedSheet] : null} reeds={reeds} plan={plan} unitId={unitId} idx={idx} setPlan={setPlan} />
+      <ReedMasterSheet target={reedMaster && reeds.rows[reedMaster.key] ? { ...reedMaster, row: reeds.rows[reedMaster.key] } : null} onClose={() => setReedMaster(null)} setPlan={setPlan} />
       <SaveSheet open={sheet === 'save'} onClose={() => setSheet(null)} draft={draft} planRow={planRow} unitId={unitId} model={model} onSaved={(d) => setDraft(d)} />
       <PlansSheet open={sheet === 'plans'} onClose={() => setSheet(null)} idx={idx} unitId={unitId} hasTfo={hasTfo} plans={savedPlans} currentId={planRow ? planRow.id : null} unsaved={!!(unsaved && hasInputs)} showMoney={showMoney} onOpen={openSaved} onDeleted={(id) => { if (id === draft.planId) setDraft((d) => ({ ...d, planId: null, savedSig: '' })); }} />
-      <ExportSheet open={sheet === 'export'} onClose={() => setSheet(null)} model={model} planRow={planRow} unsaved={unsaved} showMoney={showMoney} />
+      <ExportSheet open={sheet === 'export'} onClose={() => setSheet(null)} model={model} reeds={reeds} planRow={planRow} unsaved={unsaved} showMoney={showMoney} />
       <SheetImport
         open={sheet === 'import'}
         onClose={() => setSheet(null)}
@@ -628,7 +674,8 @@ function BalanceChart({ balance }) {
   );
 }
 
-function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney, pendingFocus, onAdd, onLooms, onRemove, onSoldAs, setSetting, onRpmToMaster }) {
+function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney, pendingFocus, onAdd, onLooms, onRemove, onSoldAs, setSetting, onRpmToMaster, reeds, onReeds, onReedMaster }) {
+  const rr = (r) => (reeds ? reeds.rows[reedKey(r.fabricId, g.id)] : null);
   const g = block.group;
   const opts = groupOptions(list, g, idx, { assignedOnly, unitId, exclude: block.rows.map((r) => r.fabricId) });
   const label = (q) => `${q.label} · ${q.fabric.weave || 'Plain'}${q.both ? ' · Greige + RFD' : ''}`;
@@ -653,6 +700,7 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
               <tr>
                 <th class="txt"><span class="th">Quality</span></th>
                 <th><span class="th">Looms</span></th>
+                <th class="txt"><span class="th">Reed</span></th>
                 <th><span class="th">RPM</span></th>
                 <th><span class="th">Eff %</span></th>
                 <th><span class="th">m / day / loom</span></th>
@@ -672,6 +720,7 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
                     {sold(r) ? <div class="sold">{sold(r)}</div> : null}
                   </td>
                   <td><NumBox value={r.loomsRaw} label={`Looms ${r.q.label} ${groupLabel(g)}`} onChange={(v) => onLooms(r.fabricId, g.id, v)} focusKey={`looms:${r.fabricId}:${g.id}`} pendingFocus={pendingFocus} /></td>
+                  <td class="txt reed-cell"><ReedChips rr={rr(r)} label={r.q.label} onChange={() => onReeds(reedKey(r.fabricId, g.id))} onMaster={(c) => onReedMaster(reedKey(r.fabricId, g.id), c)} /></td>
                   <td><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={onRpmToMaster ? () => onRpmToMaster(r.q, g, r.rpm) : undefined} /></td>
                   <td><SettingBox s={r.eff} label={`Efficiency ${r.q.label} ${groupLabel(g)}`} onChange={setSetting(r.eff)} /></td>
                   <td>{fmt.int(r.mPerDay)}</td>
@@ -699,6 +748,7 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
                 <Labeled label="RPM"><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={onRpmToMaster ? () => onRpmToMaster(r.q, g, r.rpm) : undefined} /></Labeled>
                 <Labeled label="Eff %"><SettingBox s={r.eff} label={`Efficiency ${r.q.label} ${groupLabel(g)}`} onChange={setSetting(r.eff)} /></Labeled>
               </div>
+              <ReedChips rr={rr(r)} label={r.q.label} onChange={() => onReeds(reedKey(r.fabricId, g.id))} onMaster={(c) => onReedMaster(reedKey(r.fabricId, g.id), c)} />
               {sold(r) ? <div class="sold">{sold(r)}</div> : null}
               <div class="pline-out">
                 {r.mPerDay === null ? 'm/day needs RPM and efficiency' : `${fmt.int(r.mPerDay)} m/day per loom · ${fmt.int(r.mTotal)} m/day for ${fmt.int(r.looms)} ${r.looms === 1 ? 'loom' : 'looms'}`}
@@ -713,6 +763,229 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
         <SearchPicker value="" label={`Add a quality to ${groupLabel(g)}`} title={`Add a quality · ${groupLabel(g)}`} placeholder="+ Add a quality" searchHint="Search qualities" options={options} onChange={onAdd} />
       </div>
     </div>
+  );
+}
+
+// ---------- reeds (1.43.0, design section 7) ----------
+const firstOfWidth = (blocks, i) => i === 0 || num(blocks[i - 1].group.reed_width_cm) !== num(blocks[i].group.reed_width_cm);
+const reedPlural = (n) => `${fmt.int(n)} ${n === 1 ? 'loom' : 'looms'}`;
+
+// One line at the top of the Planner when a reed is short, has no stock entered, or looms have no reed, so it is seen
+// without scrolling. Also offers Save all for reeds the plan uses that are not in master.
+function ReedSummary({ reeds, onSaveAll }) {
+  // shortages first, then reeds with no stock, then looms with no reed
+  const shorts = [], noStock = [], noReed = [];
+  for (const w of reeds.widths) {
+    const at = `at ${fmt.int(w.width)} cm`;
+    for (const l of w.lines) {
+      if (l.short) shorts.push(`${l.count} short by ${fmt.int(-l.left)} ${at}`);
+      else if (l.noStock) noStock.push(`${l.count} has no stock entered ${at}`);
+    }
+    if (w.noReed) noReed.push(`${reedPlural(w.noReed.looms)} with no reed ${at}`);
+  }
+  const bits = [...shorts, ...noStock, ...noReed];
+  const bad = shorts.length > 0;
+  const n = reeds.notInMaster.length;
+  if (!bits.length && !n) return null;
+  const jump = () => { const el = document.querySelector('.reedcard'); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  return (
+    <div class={`notice reed-sum ${bad ? 'bad' : ''}`}>
+      {bits.length ? <button type="button" class="link-btn reed-sum-text" onClick={jump}>Reeds: {bits.join(' · ')}</button> : null}
+      {n ? <div class="reed-sum-save">{n} {n === 1 ? 'reed' : 'reeds'} not in master · <button type="button" class="link-btn" onClick={onSaveAll}>Save all ›</button></div> : null}
+    </div>
+  );
+}
+
+// The reed counter of one loom width: every reed in stock plus any reed the plan uses, lowest first; "No reed set" last.
+function ReedCounter({ w, unitId }) {
+  const toStock = () => go(`/unit/${unitId}/edit?focus=reeds`);
+  const head = w.worst
+    ? <div class="pcard-cap bad">{w.worst.count} short by {fmt.int(-w.worst.left)}</div>
+    : w.noStockAtAll
+      ? <button type="button" class="link-btn pcard-cap amber-text" onClick={toStock}>Enter reed stock ›</button>
+      : <div class="pcard-cap">{w.lines.some((l) => l.noStock) || w.noReed ? 'check the amber lines' : 'none short'}</div>;
+  return (
+    <div class="pcard reedcard" aria-label={`Reeds ${fmt.int(w.width)} cm`}>
+      <div class="pcard-head">
+        <div class="pcard-title">Reeds · {fmt.int(w.width)} cm</div>
+        {head}
+      </div>
+      {w.lines.map((l) => (
+        <div class={`rrow ${l.short ? 'bad' : l.noStock ? 'amb' : ''}`} title={l.qualities.join(', ')}>
+          <div class="rno">{l.count}</div>
+          <div class="rtrack" aria-hidden="true">{l.stock !== null ? <i class={l.short ? 'over' : ''} style={{ width: `${l.stock > 0 ? Math.min(100, (l.used / l.stock) * 100) : l.used > 0 ? 100 : 0}%` }} /> : null}</div>
+          <div class="rtxt">
+            {l.noStock
+              ? <><b>{fmt.int(l.used)}</b> used · <button type="button" class="link-btn" onClick={toStock}>no stock entered ›</button></>
+              : l.short
+                ? <><b>{fmt.int(l.used)}</b> of {fmt.int(l.stock)} · {fmt.int(-l.left)} short</>
+                : <><b>{fmt.int(l.used)}</b> of {fmt.int(l.stock)} · {fmt.int(l.left)} left</>}
+          </div>
+        </div>
+      ))}
+      {w.noReed ? (
+        <div class="rrow amb none">
+          <div class="rno">—</div>
+          <div class="rtxt">No reed set · <b>{reedPlural(w.noReed.looms)}</b> <span class="rq">{w.noReed.qualities.join(', ')}</span></div>
+        </div>
+      ) : null}
+      {!w.lines.length && !w.noReed ? <div class="rrow none"><div class="rtxt">No reeds used yet.</div></div> : null}
+      <div class="rnote">One reed per running loom, Dobby and Plain looms of this width together. A warning only: the plan still saves.</div>
+    </div>
+  );
+}
+
+// The reed line of a row: one chip per reed (looms shown when split), amber "not in master" with Save to master,
+// amber "Set reed" when the quality has no reed, and Change ›.
+function ReedChips({ rr, label, onChange, onMaster }) {
+  if (!rr) return null;
+  return (
+    <div class="reedline">
+      <span class="reed-k">Reed</span>
+      {rr.mode === 'none' ? <button type="button" class="rchip amb" onClick={onChange} aria-label={`Set reed ${label}`}>Set reed</button> : null}
+      {rr.parts.map((p) => (
+        <>
+          <span class={`rchip ${!p.inMaster ? 'amb' : p.short ? 'bad' : ''}`}>
+            <b>{p.count}</b>{rr.mode === 'split' ? ` · ${reedPlural(p.looms)}` : ''}{!p.inMaster ? ' · not in master' : ''}
+          </span>
+          {!p.inMaster ? <button type="button" class="link-btn to-master" aria-label={`Save reed ${p.count} of ${label} to master`} onClick={() => onMaster(p.count)}>Save to master</button> : null}
+        </>
+      ))}
+      <button type="button" class="link-btn" aria-label={`Change reed ${label}`} onClick={onChange}>Change ›</button>
+      {rr.missing > 0 && rr.mode === 'split' ? <span class="reed-warn amb">{reedPlural(rr.missing)} without a reed</span> : null}
+      {rr.over > 0 ? <span class="reed-warn bad">{reedPlural(rr.over)} more than the row's {fmt.int(rr.looms)}</span> : null}
+    </div>
+  );
+}
+
+// "Change ›": the quality's reeds (default first), every other reed in stock at this width ("Not on this fabric"),
+// and "Other reed…". One ticked reed takes all the row's looms; two or more get a looms box each (the first keeps the
+// row's looms, a new one starts at 0). Changes go into the plan as they are made.
+function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
+  const [typed, setTyped] = useState('');
+  const [extra, setExtra] = useState([]);
+  useEffect(() => { if (!open) { setTyped(''); setExtra([]); } }, [open]);
+  if (!row) return <Sheet open={false} onClose={onClose} title="Reed" />;
+  const { q, group, qr, looms } = row;
+  const width = num(group.reed_width_cm);
+  const stock = stockByWidth(unitId, idx)[width] || [];
+  const wl = reeds.widths.find((x) => x.width === width) || { lines: [] };
+  const ticked = row.parts.map((p) => p.count);
+  const lines = (plan.reeds || {})[reedKey(q.id, group.id)] || {};
+  const counts = [...new Set([...qr.all, ...stock.map((x) => x.reed_count), ...ticked, ...extra])];
+  const options = counts.map((c) => ({ count: c, isDefault: c === qr.def, onFabric: qr.has(c), stock: stock.find((x) => x.reed_count === c) || null, line: wl.lines.find((l) => l.count === c) || null }))
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || Number(b.onFabric) - Number(a.onFabric) || a.count - b.count);
+  const choose = (list) => setPlan((p) => withRowReeds(p, q.id, group.id, list, qr));
+  const looms0 = (c) => (lines[c] !== undefined && lines[c] !== 'all' ? lines[c] : '0');
+  const tick = (c) => {
+    if (ticked.includes(c)) {
+      if (ticked.length === 1) return;
+      const rest = ticked.filter((x) => x !== c);
+      choose(rest.length === 1 ? [{ count: rest[0] }] : rest.map((x) => ({ count: x, looms: looms0(x) })));
+    } else if (!ticked.length) choose([{ count: c }]);
+    else if (ticked.length === 1) choose([{ count: ticked[0], looms: String(looms) }, { count: c, looms: '0' }]);
+    else choose([...ticked.map((x) => ({ count: x, looms: looms0(x) })), { count: c, looms: '0' }]);
+  };
+  const setLooms = (c, v) => setPlan((p) => {
+    const reedLines = { ...(p.reeds || {}) };
+    reedLines[reedKey(q.id, group.id)] = { ...(reedLines[reedKey(q.id, group.id)] || {}), [c]: v };
+    return { ...p, reeds: reedLines };
+  });
+  const typedCount = reedCount(typed);
+  const addTyped = () => {
+    if (typedCount === null) return;
+    if (!counts.includes(typedCount)) setExtra((x) => [...x, typedCount]);
+    if (!ticked.includes(typedCount)) tick(typedCount);
+    setTyped('');
+  };
+  const sub = (o) => {
+    const l = o.line;
+    const used = l ? l.used : 0;
+    if (!o.stock) return <span class="amber-text">No stock entered{used ? ` · ${reedPlural(used)} on it in this plan` : ''}</span>;
+    const left = o.stock.qty - used;
+    return left < 0 ? <span>Stock {fmt.int(o.stock.qty)} · <span class="bad strong">{fmt.int(-left)} short in this plan</span></span> : <span>Stock {fmt.int(o.stock.qty)} · {fmt.int(left)} left after this plan</span>;
+  };
+  const split = ticked.length > 1;
+  return (
+    <Sheet open={open} onClose={onClose} title="Reed" footer={<div class="actions"><Button onClick={onClose}>Done</Button></div>}>
+      <section class="section">
+        <div class="reed-sheet-head">
+          <div class="pline-name">{q.label}</div>
+          <div class="pline-meta">{groupLabel(group)} · {reedPlural(looms)} in this plan{split && row.missing > 0 ? ` · ${reedPlural(row.missing)} without a reed` : ''}{row.over > 0 ? ` · ${reedPlural(row.over)} too many` : ''}</div>
+        </div>
+        <div class="group">
+          {options.map((o) => {
+            const on = ticked.includes(o.count);
+            return (
+              <div class={`reed-opt ${on ? 'on' : ''}`}>
+                <button type="button" class={`tick ${on ? 'on' : ''}`} role="checkbox" aria-checked={on ? 'true' : 'false'} aria-label={`Reed ${o.count}`} onClick={() => tick(o.count)} />
+                <button type="button" class="reed-opt-name" onClick={() => tick(o.count)}>
+                  <b>{o.count}</b>
+                  {o.isDefault ? <span class="tag">Default</span> : null}
+                  {!o.onFabric ? <span class="tag amb">Not on this fabric</span> : null}
+                  <span class="reed-opt-sub">{sub(o)}</span>
+                </button>
+                {split && on ? <NumBox value={lines[o.count] === 'all' ? '' : lines[o.count] ?? ''} label={`Looms on reed ${o.count}`} onChange={(v) => setLooms(o.count, v)} /> : <span />}
+              </div>
+            );
+          })}
+          <div class="reed-opt other">
+            <span />
+            <label class="reed-opt-name"><b>Other reed…</b><span class="reed-opt-sub">Type a reed count</span></label>
+            <div class="reed-other">
+              <input class={`pbox ${typed && typedCount === null ? 'need' : ''}`} type="text" inputmode="numeric" aria-label="Other reed count" placeholder="84" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter') addTyped(); }} />
+              <button type="button" class="link-btn" disabled={typedCount === null} onClick={addTyped}>Add</button>
+            </div>
+          </div>
+        </div>
+        <p class="section-footer">Each ticked reed gets its looms. Looms left without a reed show in amber on the row. Untick a reed to move its looms back. A reed that is not on the fabric can be saved to master from the row.</p>
+      </section>
+    </Sheet>
+  );
+}
+
+// Save to master for a reed that is not on the quality's fabrics (7.4): add it as another reed, or make it the default.
+// A quality with no reed gets it as the default after a plain confirm. One save, for everyone.
+function ReedMasterSheet({ target, onClose, setPlan }) {
+  const [busy, setBusy] = useState(false);
+  const open = !!target;
+  const row = target ? target.row : null;
+  const q = row ? row.q : null;
+  const qr = row ? row.qr : null;
+  const count = target ? target.count : null;
+  const names = q ? q.members.map((m) => m.name).join(', ') : '';
+  useEffect(() => {
+    if (!open || !qr || qr.def !== null) return;
+    (async () => {
+      const ok = await askConfirm({ title: `Save reed ${count} to master?`, text: `${names} ${q.members.length === 1 ? 'gets' : 'get'} reed ${count} as the default reed, for everyone. Ends per dent stays blank; fill it on the fabric page.`, yes: `Save reed ${count}` });
+      onClose();
+      if (ok) await run(true);
+    })();
+  }, [open]);
+  async function run(asDefault) {
+    setBusy(true);
+    try {
+      await saveReedsToMaster([{ fabricIds: q.members.map((m) => m.id), count, asDefault }]);
+      if (asDefault) setPlan((p) => afterNewDefault(p, q.id, qr.def, count));
+      onClose();
+    } catch (e) {
+      toast(e.message || 'Could not save the reed', 'error');
+    }
+    setBusy(false);
+  }
+  return (
+    <Sheet open={open && !!qr && qr.def !== null} onClose={onClose} title={count ? `Save reed ${count} to master?` : 'Save to master'}>
+      {q ? (
+        <section class="section">
+          <p class="confirm-text">{names} {q.members.length === 1 ? 'gets' : 'get'} reed {count}, for everyone. The default now is {qr.def}{qr.others.length ? `; other reeds ${qr.others.join(', ')}` : ''}. Ends per dent stays blank; fill it on the fabric page.</p>
+          <p class="confirm-text">Make it the default: no loom in this plan changes reed. Other saved plans are not rewritten; their rows of this quality that set no reed follow the default.</p>
+          <div class="confirm-btns">
+            <Button busy={busy} onClick={() => run(false)}>Add as another reed</Button>
+            <Button kind="secondary" disabled={busy} onClick={() => run(true)}>Make it the default</Button>
+          </div>
+        </section>
+      ) : null}
+    </Sheet>
   );
 }
 
@@ -952,7 +1225,7 @@ function PlansSheet({ open, onClose, idx, unitId, hasTfo, plans, currentId, unsa
       const lines = (idx.tables.TfoBalanceLines || []).filter((l) => l.plan_id === row.id);
       const saved = cleanPlan(linesToPlan(unitId, lines), idx);
       const meta = { name: row.name || 'Plan', date: String(row.plan_date || '').slice(0, 10) || todayIst(), unsaved: false };
-      await sharePlanFile(kind, shareMoney, computePlan(saved, idx), meta);
+      await sharePlanFile(kind, shareMoney, computePlan(saved, idx), meta, reedUse(saved, idx));
       setAsk(null);
     } catch (e) {
       toast(e.message || 'Share failed', 'error');
@@ -1015,13 +1288,14 @@ function PlansSheet({ open, onClose, idx, unitId, hasTfo, plans, currentId, unsa
 // ---------- export ----------
 // One place builds and shares the file, for the working plan and for any saved plan.
 // money = false leaves out every rupee figure. Edited-setting markers never appear in a shared file.
-async function sharePlanFile(kind, money, model, meta) {
+// reeds (1.43.0): reedUse of the same plan; a Reed column and a Reeds block, in both versions, with no markers.
+async function sharePlanFile(kind, money, model, meta, reeds) {
   const mod = await import('../export/planExport.js');
-  if (kind === 'pdf') await mod.exportPlanPdf(model, meta, { money });
-  else await mod.exportPlanXlsx(model, meta, { money });
+  if (kind === 'pdf') await mod.exportPlanPdf(model, meta, { money, reeds });
+  else await mod.exportPlanXlsx(model, meta, { money, reeds });
 }
 
-function ExportSheet({ open, onClose, model, planRow, unsaved, showMoney }) {
+function ExportSheet({ open, onClose, model, reeds, planRow, unsaved, showMoney }) {
   const [busy, setBusy] = useState('');
   const [money, setMoney] = useState(!!showMoney);
   useEffect(() => { if (open) setMoney(!!showMoney); }, [open, showMoney]);
@@ -1031,7 +1305,7 @@ function ExportSheet({ open, onClose, model, planRow, unsaved, showMoney }) {
   async function run(kind) {
     setBusy(kind);
     try {
-      await sharePlanFile(kind, money, model, meta);
+      await sharePlanFile(kind, money, model, meta, reeds);
       onClose();
     } catch (e) {
       toast(e.message || 'Export failed', 'error');
@@ -1045,12 +1319,12 @@ function ExportSheet({ open, onClose, model, planRow, unsaved, showMoney }) {
           <Toggle label="Include revenue (₹)" value={money} onChange={setMoney} />
           <button type="button" class="row" disabled={!!busy} onClick={() => run('pdf')}>
             <span class="row-chevron accent-icon"><Icon.pdf /></span>
-            <div class="row-main"><div class="row-label">PDF</div><div class="row-sub">{model.hasTfo ? (money ? 'Tiles, looms, TFO, yarn consumption and TPM balance' : 'Looms, TFO, yarn consumption and TPM balance, with no rupee figures') : money ? 'Tiles, looms, production and yarn consumption' : 'Looms, production and yarn consumption, with no rupee figures'}</div></div>
+            <div class="row-main"><div class="row-label">PDF</div><div class="row-sub">{model.hasTfo ? (money ? 'Tiles, looms, reeds, TFO, yarn consumption and TPM balance' : 'Looms, reeds, TFO, yarn consumption and TPM balance, with no rupee figures') : money ? 'Tiles, looms, reeds, production and yarn consumption' : 'Looms, reeds, production and yarn consumption, with no rupee figures'}</div></div>
             {busy === 'pdf' ? <span class="spinner" aria-hidden="true" /> : null}
           </button>
           <button type="button" class="row" disabled={!!busy} onClick={() => run('xlsx')}>
             <span class="row-chevron accent-icon"><Icon.grid /></span>
-            <div class="row-main"><div class="row-label">Excel</div><div class="row-sub">{money ? (model.hasTfo ? 'One sheet each: Summary, Looms, Production, TFO, Received, Yarn consumption, TPM balance' : 'One sheet each: Summary, Looms, Production, Yarn consumption') : 'The same sheets, with no rupee figures'}</div></div>
+            <div class="row-main"><div class="row-label">Excel</div><div class="row-sub">{money ? (model.hasTfo ? 'One sheet each: Summary, Looms, Reeds, Production, TFO, Received, Yarn consumption, TPM balance' : 'One sheet each: Summary, Looms, Reeds, Production, Yarn consumption') : 'The same sheets, with no rupee figures'}</div></div>
             {busy === 'xlsx' ? <span class="spinner" aria-hidden="true" /> : null}
           </button>
         </div>

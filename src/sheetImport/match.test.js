@@ -63,7 +63,7 @@ describe('reading cells', () => {
   });
   it('finds columns from header words, not PRIPOSE PLANNING', () => {
     const h = ['RUNNING 22/10/2026', 'QUALITY', 'DATE-/\nREED', '0.10.2026\nPLANNING', 'PRIPOSE\nPLANNIN\nG', 'BEAM', 'FABRIC', 'PENDING', 'CURREN\nT SPEED', 'TARGET\nSPEED', 'REMARK'];
-    expect(columnRoles(h)).toEqual({ name: 0, planning: 3, current: 8, target: 9 });
+    expect(columnRoles(h)).toEqual({ name: 0, planning: 3, current: 8, target: 9, reed: 2 });
   });
   it('checks counts against TOTAL rows and the loom groups', () => {
     const parsed = { sections: [{ width: 190, total: 40, rows: [{ planning: 32 }, { planning: 8 }] }, { width: 280, total: 32, rows: [{ planning: 15 }, { planning: 16 }] }], grandTotal: 72 };

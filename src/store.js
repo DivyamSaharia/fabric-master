@@ -9,6 +9,7 @@ import { saleDeletePlan, saleSaveOps } from './saleRates.js';
 import { compressImage } from './photos.js';
 import { fabricsToReview, reviewList } from './rateReview.js';
 import { fabricKeyText } from './chat/keys.js';
+import { reedListError, reedCount, reedText, reedsOf, textToReeds } from './reeds.js';
 
 const SETTINGS_KEY = 'fm.settings.v1';
 // when this device last confirmed its copy is up to date (a light check, no full load)
@@ -613,6 +614,7 @@ export async function commit(ops, extra) {
       if (/Unknown table FabricBeams/.test(e.message || '')) throw new Error('The script in your Google Sheet is an older version. Update it to save beam lengths.');
       if (/Unknown table TfoBalance/.test(e.message || '')) throw new Error('The script in your Google Sheet is an older version. Update it to save TFO plans.');
       if (/Unknown table SaleRates/.test(e.message || '')) throw new Error('The script in your Google Sheet is an older version. Update it to save sale rate history.');
+      if (/Unknown table (FabricReeds|ReedStock)/.test(e.message || '')) throw new Error('Update the script in your Google Sheet to save reeds.');
       throw e;
     }
     const tables = applyOps(state.tables, applied || ops);
@@ -640,10 +642,41 @@ export const people = {
 
 // beams: optional [{ loom_group_id, beam_length_m }]. Left out = keep as is (except for units the fabric no longer has).
 // The rows (fabricOps) and the sending (commit) are split (1.37.0, S2), so the chat builds its rows with the same code.
-export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex()) {
+// reeds (1.43.0): optional [{ id?, reed_count, ends_per_dent, is_default }]. Given: the fabric's FabricReeds rows become
+// these and Fabrics.reed the default's text. Left out: the rows are not touched and the Sheet's reed text is written back
+// as it is (unless the caller changed fabric.reed itself, e.g. the Chatbot with a text that is not a reed count).
+export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex(), reeds) {
+  const shown = fabric && fabric.id ? idx.fabricsById[fabric.id] : null;
   fabric = baseFabric(fabric);
   const isNew = !fabric.id || !idx.fabricsById[fabric.id];
   const f = { ...fabric, id: fabric.id || newId('f'), created_at: fabric.created_at || new Date().toISOString() };
+  const reedOps = [];
+  if (reeds === undefined) {
+    if (shown && String(f.reed ?? '') === String(shown.reed ?? '')) f.reed = shown.reed_sheet ?? '';
+  } else {
+    const err = reedListError(reeds);
+    if (err) throw new Error(err);
+    const old = (idx.reedsByFabric && idx.reedsByFabric[f.id]) || [];
+    const taken = new Set();
+    const pickId = (r) => {
+      const byId = r.id && old.find((o) => o.id === r.id && !taken.has(o.id));
+      const byCount = old.find((o) => !taken.has(o.id) && num(o.reed_count) === reedCount(r.reed_count) && !reeds.some((x) => x !== r && x.id === o.id));
+      const hit = byId || byCount;
+      if (hit) { taken.add(hit.id); return hit.id; }
+      return newId('fr');
+    };
+    const defAt = Math.max(0, reeds.findIndex((r) => r.is_default === true || truthy(r.is_default)));
+    const order = reeds.map((r, i) => ({ r, def: i === defAt })).sort((a, b) => Number(b.def) - Number(a.def));
+    const rows = order.map(({ r, def }, i) => ({ id: pickId(r), fabric_id: f.id, reed_count: reedCount(r.reed_count), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: def, sort: i + 1 }));
+    // only rows that change are sent (the backend skips unchanged ones anyway; this keeps the Change log quiet)
+    const same = (a, o) => num(o.reed_count) === a.reed_count && String(o.ends_per_dent ?? '').trim() === a.ends_per_dent && truthy(o.is_default) === a.is_default && (num(o.sort) ?? 0) === a.sort;
+    const changed = rows.filter((a) => { const o = old.find((x) => x.id === a.id); return !o || !same(a, o); });
+    const keepR = new Set(rows.map((r) => r.id));
+    const dropR = old.filter((o) => !keepR.has(o.id)).map((o) => o.id);
+    if (dropR.length) reedOps.push({ op: 'delete', table: 'FabricReeds', ids: dropR });
+    if (changed.length) reedOps.push({ op: 'upsert', table: 'FabricReeds', rows: changed });
+    f.reed = rows.length ? reedText(rows[0].reed_count, rows[0].ends_per_dent) : '';
+  }
   const oldLines = idx.linesByFabric[f.id] || [];
   const keep = lines.map((l, i) => ({ ...l, id: l.id || newId('l'), fabric_id: f.id, sort: i + 1 }));
   const keepIds = new Set(keep.map((l) => l.id));
@@ -675,11 +708,22 @@ export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex()) {
     if (rows.length) ops.push({ op: 'upsert', table: 'FabricBeams', rows });
     if (dropB.length) ops.push({ op: 'delete', table: 'FabricBeams', ids: dropB });
   }
+  ops.push(...reedOps);
   return { ops, id: f.id, isNew };
 }
 
-export async function saveFabric(fabric, lines, unitIds, beams) {
-  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams);
+// The Chatbot's reed rows (1.43.0, design section 9): made by fixed code from the reed text the chat saves. Undefined when
+// the text is the fabric's own (rows untouched) or does not start with a reed count (stored as written, rows untouched).
+// Every case adds or changes a row; none removes one.
+export function chatReeds(fabric, idx = getIndex()) {
+  const shown = fabric && fabric.id ? idx.fabricsById[fabric.id] : null;
+  const text = String((fabric && fabric.reed) ?? '').trim();
+  if (!text || (shown && text === String(shown.reed ?? '').trim())) return undefined;
+  return textToReeds(text, shown ? reedsOf(shown.id, idx) : []) || undefined;
+}
+
+export async function saveFabric(fabric, lines, unitIds, beams, reeds) {
+  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams, getIndex(), reeds);
   await commit(ops);
   toast(isNew ? 'Fabric added' : 'Fabric saved');
   return id;
@@ -710,7 +754,14 @@ export async function duplicateFabric(fabricId) {
   const units = (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id);
   const beams = (idx.beamsByFabric[fabricId] || []).map((b) => ({ loom_group_id: b.loom_group_id, beam_length_m: b.beam_length_m }));
   const { id, created_at, updated_at, updated_by, created_by, ...rest } = src;
-  return saveFabric({ ...rest, base_name: undefined, name: copyName(src.base_name ?? src.name, src.reed_space_in, src.finish, Object.values(idx.fabricsById)) }, lines, units, beams);
+  return saveFabric({ ...rest, base_name: undefined, name: copyName(src.base_name ?? src.name, src.reed_space_in, src.finish, Object.values(idx.fabricsById)) }, lines, units, beams, copyReeds(fabricId, idx));
+}
+
+// A copy's reeds (1.43.0): the source's reed rows as they are; a source with text and no rows gives a copy with text
+// and no rows (undefined = the copy's reed text is the source's, untouched).
+export function copyReeds(fabricId, idx = getIndex()) {
+  const rows = (idx.reedsByFabric && idx.reedsByFabric[fabricId]) || [];
+  return rows.length ? rows.map((r, i) => ({ reed_count: num(r.reed_count), ends_per_dent: String(r.ends_per_dent ?? ''), is_default: i === 0 })) : undefined;
 }
 
 // Name for a copy at a new RS: the stored name without its RS, or "(copy)" if that name + RS is taken (same key as the backend).
@@ -743,6 +794,7 @@ export function rsCopyPlan(fabricId, newRs, price) {
     lines: lines.map((l) => (l.side === 'warp' && num(l.ends) !== null && k !== null ? { ...l, ends: Math.round(num(l.ends) * k) } : l)),
     units: (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id),
     beams: (idx.beamsByFabric[fabricId] || []).map((b) => ({ loom_group_id: b.loom_group_id, beam_length_m: b.beam_length_m })),
+    reeds: copyReeds(fabricId, idx),
     name: oldRs ? rsCopyName(fabric, oldRs, newRs, Object.values(idx.fabricsById)) : '',
   };
 }
@@ -755,6 +807,7 @@ export async function duplicateForRs(fabricId, newRs, price) {
     plan.lines,
     plan.units,
     plan.beams,
+    plan.reeds,
   );
 }
 
@@ -773,6 +826,7 @@ export async function deleteFabric(fabricId) {
     { op: 'delete', table: 'Assignments', ids: (idx.assignmentsByFabric[fabricId] || []).map((a) => a.id) },
     { op: 'delete', table: 'FabricBeams', ids: (idx.beamsByFabric[fabricId] || []).map((b) => b.id) },
     { op: 'delete', table: 'SaleRates', ids: (idx.saleRatesByFabric[fabricId] || []).map((r) => r.id) },
+    { op: 'delete', table: 'FabricReeds', ids: ((idx.reedsByFabric || {})[fabricId] || []).map((r) => r.id) },
     { op: 'delete', table: 'Fabrics', ids: [fabricId] },
   ].filter((o) => o.ids.length);
   for (const p of idx.photosByFabric[fabricId] || []) await backend.deletePhoto(p);
@@ -941,7 +995,42 @@ export async function deleteYarn(yarnId) {
   toast('Yarn deleted');
 }
 
-export async function saveUnit(unit, loomGroups, tfoTypes) {
+// stock (1.43.0): optional [{ id?, width_cm, reed_count, qty }], the unit's whole reed stock. Left out = keep as is.
+// Either way, stock of a loom width the unit no longer has goes (the edit screen's confirm says so).
+export function unitStockOps(unitId, loomGroups, stock, idx = getIndex()) {
+  const widths = new Set(loomGroups.map((g) => num(g.reed_width_cm)).filter((w) => w !== null));
+  const old = (idx.reedStockByUnit && idx.reedStockByUnit[unitId]) || [];
+  const ops = [];
+  if (stock === undefined) {
+    const drop = old.filter((r) => !widths.has(num(r.width_cm))).map((r) => r.id);
+    if (drop.length) ops.push({ op: 'delete', table: 'ReedStock', ids: drop });
+    return ops;
+  }
+  const seen = new Set();
+  const rows = [];
+  for (const r of stock) {
+    const w = num(r.width_cm);
+    if (!widths.has(w)) continue;
+    const c = reedCount(r.reed_count);
+    if (c === null) throw new Error(`A reed count is a whole number from 20 to 200 (${String(r.reed_count ?? '').trim() || 'blank'})`);
+    const qRaw = String(r.qty ?? '').trim();
+    const q = /^\d+$/.test(qRaw) ? Number(qRaw) : null;
+    if (q === null) throw new Error(`Reeds of ${c} at ${w} cm: enter a whole number of 0 or more`);
+    const k = `${w}#${c}`;
+    if (seen.has(k)) throw new Error(`Reed ${c} is twice in the ${w} cm stock`);
+    seen.add(k);
+    const have = old.find((o) => num(o.width_cm) === w && num(o.reed_count) === c);
+    rows.push({ id: (r.id && old.some((o) => o.id === r.id) ? r.id : null) || (have && have.id) || newId('rs'), unit_id: unitId, width_cm: w, reed_count: c, qty: q });
+  }
+  const keep = new Set(rows.map((r) => r.id));
+  const drop = old.filter((o) => !keep.has(o.id)).map((o) => o.id);
+  const changed = rows.filter((r) => { const o = old.find((x) => x.id === r.id); return !o || num(o.width_cm) !== r.width_cm || num(o.reed_count) !== r.reed_count || num(o.qty) !== r.qty; });
+  if (drop.length) ops.push({ op: 'delete', table: 'ReedStock', ids: drop });
+  if (changed.length) ops.push({ op: 'upsert', table: 'ReedStock', rows: changed });
+  return ops;
+}
+
+export async function saveUnit(unit, loomGroups, tfoTypes, stock) {
   const idx = getIndex();
   const u = { ...unit, id: unit.id || newId('u'), has_tfo: truthy(unit.has_tfo) };
   const lg = loomGroups.map((g) => ({ ...g, id: g.id || newId('lg'), unit_id: u.id }));
@@ -957,6 +1046,7 @@ export async function saveUnit(unit, loomGroups, tfoTypes) {
   if (dropTt.length) ops.push({ op: 'delete', table: 'TfoTypes', ids: dropTt });
   const dropFb = (idx.tables.FabricBeams || []).filter((b) => dropLg.includes(b.loom_group_id)).map((b) => b.id);
   if (dropFb.length) ops.push({ op: 'delete', table: 'FabricBeams', ids: dropFb });
+  ops.push(...unitStockOps(u.id, lg, stock, idx));
   await commit(ops);
   toast(unit.id ? 'Unit saved' : 'Unit added');
   return u.id;
@@ -968,6 +1058,7 @@ export async function deleteUnit(unitId) {
     { op: 'delete', table: 'Assignments', ids: (idx.assignmentsByUnit[unitId] || []).map((a) => a.id) },
     { op: 'delete', table: 'FabricBeams', ids: (idx.tables.FabricBeams || []).filter((b) => (idx.loomGroupsByUnit[unitId] || []).some((g) => g.id === b.loom_group_id)).map((b) => b.id) },
     { op: 'delete', table: 'TfoSpeeds', ids: (idx.speedsByUnit[unitId] || []).map((s) => s.id) },
+    { op: 'delete', table: 'ReedStock', ids: ((idx.reedStockByUnit || {})[unitId] || []).map((r) => r.id) },
     { op: 'delete', table: 'TfoTypes', ids: (idx.tfoTypesByUnit[unitId] || []).map((t) => t.id) },
     { op: 'delete', table: 'LoomGroups', ids: (idx.loomGroupsByUnit[unitId] || []).map((g) => g.id) },
     { op: 'delete', table: 'Units', ids: [unitId] },
@@ -1013,6 +1104,58 @@ export async function saveTfoRpmToMaster(unitId, yarnId, typeId, rpm) {
   const row = have ? { ...have, rpm: n } : { id: newId('sp'), unit_id: unitId, yarn_id: yarnId, tfo_type_id: typeId, rpm: n, efficiency: '' };
   await commit([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }]);
   toast('TFO speed saved to master');
+}
+
+// Planner reed "Save to master" (1.43.0, design 7.4). Every fabric of the quality (a greige fabric and its RFD copies)
+// gets the reed: asDefault makes it the default (the old default stays as another reed); otherwise it is added as
+// another reed, except on a fabric with no reed, where it becomes the default. Ends per dent stays blank. One write.
+// pairs: [{ fabricIds, count, asDefault }] (Save all sends several).
+export function reedMasterOps(pairs, idx = getIndex()) {
+  const ops = [];
+  const want = new Map(); // fabric id → reeds list being built
+  for (const { fabricIds, count, asDefault } of pairs) {
+    const c = reedCount(count);
+    if (c === null) throw new Error('A reed count is a whole number from 20 to 200');
+    for (const id of fabricIds) {
+      if (!idx.fabricsById[id]) continue;
+      const list = want.get(id) || reedsOf(id, idx).map((r) => ({ ...r }));
+      const have = list.find((r) => r.reed_count === c);
+      if (!list.length) list.push({ id: null, reed_count: c, ends_per_dent: '', is_default: true });
+      else if (asDefault) {
+        if (!have) list.push({ id: null, reed_count: c, ends_per_dent: '', is_default: false });
+        for (const r of list) r.is_default = r.reed_count === c;
+      } else if (!have) list.push({ id: null, reed_count: c, ends_per_dent: '', is_default: false });
+      want.set(id, list);
+    }
+  }
+  if (!want.size) throw new Error('Fabric not found');
+  for (const [id, list] of want) {
+    const f = idx.fabricsById[id];
+    ops.push(...fabricOps(f, idx.linesByFabric[id] || [], (idx.assignmentsByFabric[id] || []).map((a) => a.unit_id), undefined, idx, list).ops);
+  }
+  return ops;
+}
+
+export async function saveReedsToMaster(pairs) {
+  await commit(reedMasterOps(pairs));
+  toast(pairs.length === 1 ? 'Reed saved to master' : `${pairs.length} reeds saved to master`);
+}
+
+// The fabric page's amber line when the Sheet's reed text and the default reed row disagree (1.43.0, section 4).
+// useSheet: the Sheet's text becomes the default reed (Chatbot rules; a text that is not a reed count removes the rows
+// and stays as written). Otherwise the default row's text is written over the Sheet's.
+export async function settleReed(fabricId, useSheet) {
+  const idx = getIndex();
+  const f = idx.fabricsById[fabricId];
+  if (!f) throw new Error('Fabric not found');
+  const current = reedsOf(fabricId, idx);
+  let list = current;
+  if (useSheet) list = textToReeds(f.reed_sheet, current) || [];
+  const ops = fabricOps({ ...f, reed: useSheet ? f.reed_sheet : f.reed }, idx.linesByFabric[fabricId] || [], (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id), undefined, idx, list).ops;
+  // a Sheet text that is not a reed count is kept as written
+  if (useSheet && !list.length) for (const o of ops) if (o.table === 'Fabrics' && o.op === 'upsert') o.rows = o.rows.map((r) => ({ ...r, reed: f.reed_sheet }));
+  await commit(ops);
+  toast('Reed saved');
 }
 
 export async function deleteSpeed(id) {
@@ -1195,6 +1338,7 @@ export async function chatDeleteItem({ kind, id, name, updatedAt, deleteId, from
         { op: 'delete', table: 'Assignments', ids: (idx.assignmentsByFabric[id] || []).map((a) => a.id) },
         { op: 'delete', table: 'FabricBeams', ids: (idx.beamsByFabric[id] || []).map((b) => b.id) },
         { op: 'delete', table: 'SaleRates', ids: (idx.saleRatesByFabric[id] || []).map((x) => x.id) },
+        { op: 'delete', table: 'FabricReeds', ids: ((idx.reedsByFabric || {})[id] || []).map((x) => x.id) },
         { op: 'delete', table: 'Photos', ids: (idx.photosByFabric[id] || []).map((p) => p.id) },
         { op: 'delete', table: 'Fabrics', ids: [id] },
       ]

@@ -149,12 +149,15 @@ describe('Chatbot screen', () => {
   });
 
   it('the fabric editor keeps reed as text ("80/3") and Delete on the fabric page is restorable from Settings (B4, X13)', async () => {
+    // 1.43.0: the Reed text box is a Reeds list (Reed count + Ends per dent); the text is the default reed's
     await open('#/fabric/f_pv/edit');
-    const reed = await screen.findByLabelText('Reed');
-    expect(reed.getAttribute('inputmode')).toBeNull();
-    fireEvent.input(reed, { target: { value: '80/3' } });
+    const count = await screen.findByLabelText('Reed count');
+    expect(count.value).toBe('76');
+    fireEvent.input(count, { target: { value: '80' } });
+    fireEvent.input(screen.getByLabelText('Ends per dent'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(getIndex().fabricsById.f_pv.reed).toBe('80/3'));
+    expect(getIndex().reedsByFabric.f_pv.map((r) => [r.reed_count, r.ends_per_dent, r.is_default])).toEqual([[80, '3', true]]);
     cleanup();
     await open('#/fabric/f_pv');
     fireEvent.click(await screen.findByRole('button', { name: /Delete fabric/ }));
@@ -169,5 +172,6 @@ describe('Chatbot screen', () => {
     await answer(true);
     await waitFor(() => expect(getIndex().fabricsById.f_pv).toBeTruthy());
     expect(getIndex().fabricsById.f_pv.reed).toBe('80/3');
+    expect((getIndex().reedsByFabric.f_pv || []).length).toBe(1);
   });
 });

@@ -81,7 +81,7 @@ describe('Code.gs', () => {
     it('adds the two columns at the end of YarnRates and sends backend and reviewDays in meta', () => {
       const b = gas.post({ action: 'bootstrap', key });
       expect(gas.ss.getSheetByName('YarnRates').getRange(1, 1, 1, 8).getValues()[0].slice(6)).toEqual(['reviewed_on', 'reviewed_by']);
-      expect(b.meta.backend).toBe(17);
+      expect(b.meta.backend).toBe(18);
       expect(b.meta.reviewDays).toBe(30);
     });
 

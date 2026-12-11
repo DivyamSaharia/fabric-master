@@ -48,6 +48,23 @@ export function buildIndex(tables, tempRates, tempPrices, extra = {}) {
   for (const k of Object.keys(linesByFabric)) {
     linesByFabric[k].sort((a, b) => (num(a.sort) ?? 0) - (num(b.sort) ?? 0));
   }
+  // reeds (1.43.0): default first, then the saved order. The rows win over Fabrics.reed: a fabric with rows shows its
+  // default row's text as .reed; reed_sheet keeps what the Sheet's reed cell holds (written back unchanged by a save
+  // that does not touch reeds, so a disagreement stays visible until someone chooses).
+  const reedsByFabric = group(t.FabricReeds || [], 'fabric_id');
+  for (const k of Object.keys(reedsByFabric)) {
+    reedsByFabric[k].sort((a, b) => Number(truthy(b.is_default)) - Number(truthy(a.is_default)) || (num(a.sort) ?? 0) - (num(b.sort) ?? 0) || (num(a.reed_count) ?? 0) - (num(b.reed_count) ?? 0));
+  }
+  const reedOf = (f) => {
+    const rows = reedsByFabric[f.id];
+    if (!rows || !rows.length) return f.reed;
+    const epd = String(rows[0].ends_per_dent ?? '').trim();
+    const c = num(rows[0].reed_count);
+    if (c === null) return f.reed;
+    const text = epd ? `${c}/${epd}` : String(c);
+    // same reed as the Sheet's cell: keep the cell as it is (a number stays a number, so shared files do not change)
+    return String(f.reed ?? '').trim() === text ? f.reed : text;
+  };
   const photosByFabric = group(t.Photos, 'fabric_id');
   for (const k of Object.keys(photosByFabric)) {
     photosByFabric[k].sort((a, b) => (b.is_cover === true || b.is_cover === 'TRUE') - (a.is_cover === true || a.is_cover === 'TRUE') || String(a.created_at || '').localeCompare(String(b.created_at || '')));
@@ -61,13 +78,15 @@ export function buildIndex(tables, tempRates, tempPrices, extra = {}) {
     yarnsById: by(t.Yarns),
     unitsById: by(t.Units),
     // name shown everywhere = stored name + RS; base_name keeps the stored name
-    fabricsById: by((t.Fabrics || []).map((f) => ({ ...f, base_name: f.name, name: fabricLabel(f) }))),
+    fabricsById: by((t.Fabrics || []).map((f) => ({ ...f, base_name: f.name, name: fabricLabel(f), reed: reedOf(f), reed_sheet: f.reed ?? '' }))),
     ratesByYarn,
     linesByFabric,
     photosByFabric,
     assignmentsByFabric: group(t.Assignments, 'fabric_id'),
     beamsByFabric: group(t.FabricBeams || [], 'fabric_id'),
     saleRatesByFabric: group(t.SaleRates || [], 'fabric_id'),
+    reedsByFabric,
+    reedStockByUnit: group(t.ReedStock || [], 'unit_id'),
     assignmentsByUnit: group(t.Assignments, 'unit_id'),
     loomGroupsByUnit: group(t.LoomGroups, 'unit_id'),
     tfoTypesByUnit: group(t.TfoTypes, 'unit_id'),
@@ -108,7 +127,7 @@ export const stripRfd = (name) => String(name || '').replace(/\s*\(RFD\)\s*/gi, 
 // The fabric row as stored: the shown name swapped back for the stored one.
 export function baseFabric(fabric) {
   if (!fabric) return fabric;
-  const { base_name, ...rest } = fabric;
+  const { base_name, reed_sheet, ...rest } = fabric;
   return base_name === undefined ? rest : { ...rest, name: base_name };
 }
 

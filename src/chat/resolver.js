@@ -951,7 +951,7 @@ function resolveDelete(draft, ctx) {
   const planNames = [...new Set(plans)].map((id) => ((idx.tables.TfoBalancePlans || []).find((p) => p.id === id) || {}).name).filter(Boolean);
   const card = {
     kind: 'delete', what: 'fabric', item: f, label: labelOf(f), sub: `${f.weave || ''}${f.created_by ? ` · added by ${f.created_by}` : ''}${f.created_at ? ` ${String(f.created_at).slice(0, 10)}` : ''}`,
-    rows: { 'Yarn lines': (idx.linesByFabric[f.id] || []).length, 'Unit links': (idx.assignmentsByFabric[f.id] || []).length, 'Beam lengths': (idx.beamsByFabric[f.id] || []).length, 'Sale rate history': (idx.saleRatesByFabric[f.id] || []).length, Photos: (idx.photosByFabric[f.id] || []).length },
+    rows: { 'Yarn lines': (idx.linesByFabric[f.id] || []).length, 'Unit links': (idx.assignmentsByFabric[f.id] || []).length, 'Beam lengths': (idx.beamsByFabric[f.id] || []).length, 'Sale rate history': (idx.saleRatesByFabric[f.id] || []).length, Reeds: ((idx.reedsByFabric || {})[f.id] || []).length, Photos: (idx.photosByFabric[f.id] || []).length },
     twin: twin ? labelOf(twin) : null, plans: planNames, updatedAt: f.updated_at || '', deleteId: draft.ids.deleteId || (draft.ids.deleteId = newId('d')),
   };
   return { type: 'review', card };

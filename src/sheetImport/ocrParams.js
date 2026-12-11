@@ -5,6 +5,8 @@ export const OCR_PARAMS = {
   text: { tessedit_pageseg_mode: '7', tessedit_char_whitelist: `${UPPER}0123456789()-. ` },
   digits: { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' },
   // a lone digit ("4", "0") is often missed as a line; read it as one character, then as one word
+  // REED cells ("88/3", 1.43.0): one line, digits and "/" only
+  reed: { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789/' },
   digit1: { tessedit_pageseg_mode: '10', tessedit_char_whitelist: '0123456789' },
   digitW: { tessedit_pageseg_mode: '8', tessedit_char_whitelist: '0123456789' },
 };

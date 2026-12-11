@@ -3,7 +3,8 @@
 // (sheet speed, target speed, master or typed) and puts the looms into the working plan.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fabricLabel, fmt, num } from '../calc.js';
-import { groupLabel, masterLoomRpm } from '../planner.js';
+import { groupLabel, masterLoomRpm, qualityReeds } from '../planner.js';
+import { reedCount, snapReed, stockByWidth } from '../reeds.js';
 import { countChecks } from '../sheetImport/parse.js';
 import { aliasText, applyImport, checkRpm, codeFree, defaultSource, matchRow, membersWithoutCode, noteWithCode, placeLooms, widthGroups } from '../sheetImport/match.js';
 import { fitsGroup } from '../planner.js';
@@ -43,6 +44,7 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
   const [picks, setPicks] = useState({}); // key → quality id | SKIP
   const [looms, setLooms] = useState({}); // key → text
   const [rpm, setRpm] = useState({}); // key → { source, manual }
+  const [reed, setReed] = useState({}); // key → { source: 'sheet' | 'master' | 'manual', manual } (1.43.0)
   const [codes, setCodes] = useState({}); // key → false when unticked
   const [showZero, setShowZero] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,6 +64,7 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
       setPicks({});
       setLooms({});
       setRpm({});
+      setReed({});
       setCodes({});
       setShowZero(false);
       import('../sheetImport/engine.js').then((m) => m.stopEngine()).catch(() => {});
@@ -148,6 +151,23 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
     return { master, image, target, source, raw, check, lowConf };
   };
 
+  // Reed per row (1.43.0, design section 8): Sheet (the REED cell, checked against the quality's reeds and the unit's
+  // stock at that width), Master (the quality's default reed) or Type. Never blocks: no reed = the default, else none.
+  const stock = useMemo(() => stockByWidth(unitId, idx), [idx, unitId]);
+  const reedOf = (row) => {
+    const q = qOf(row);
+    const qr = q ? qualityReeds(q, idx) : { def: null, all: [] };
+    const widths = [...new Set(widthGroups(groups, row.width).map((g) => num(g.reed_width_cm)))];
+    const known = [...qr.all, ...widths.flatMap((w) => (stock[w] || []).map((x) => x.reed_count))];
+    const snap = row.r.reed ? snapReed(String(row.r.reed.count), known, row.r.reedConf ?? 100) : null;
+    const st = reed[row.key] || {};
+    const source = st.source || (snap ? 'sheet' : qr.def !== null ? 'master' : 'none');
+    const typed = st.manual ?? '';
+    const value = source === 'sheet' ? (snap ? snap.count : null) : source === 'master' ? qr.def : source === 'manual' ? reedCount(typed) : null;
+    const typedBad = source === 'manual' && String(typed).trim() !== '' && value === null;
+    return { qr, snap, source, value, typed, typedBad };
+  };
+
   // merges: two sheet rows ending on the same quality and group
   const sameAs = (row) => {
     const q = qOf(row);
@@ -172,9 +192,10 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
       for (const row of imported) {
         const q = qOf(row);
         const value = rpmOf(row).check.value;
-        for (const p of placesOf(row)) entries.push({ fabricId: q.id, groupId: p.groupId, looms: p.looms, rpm: value });
+        const rd = reedOf(row).value;
+        for (const p of placesOf(row)) entries.push({ fabricId: q.id, groupId: p.groupId, looms: p.looms, rpm: value, reed: rd });
       }
-      const next = applyImport(plan, entries, list, groups);
+      const next = applyImport(plan, entries, list, groups, idx);
       // remember answers and add missing codes (best effort: the plan goes in either way)
       const memAliases = imported.filter((row) => !(row.m.how === 'alias' && picks[row.key] === undefined)).map((row) => ({ width: row.width, text: aliasText(row.r.name), fabricId: qOf(row).id, fabricName: qOf(row).fabric ? fabricLabel(qOf(row).fabric) : '' }));
       const memCodes = [];
@@ -218,7 +239,7 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
             <Button onClick={() => fileRef.current && fileRef.current.click()}>Choose photo</Button>
             {error ? <div class="notice flat">{error}</div> : null}
           </div>
-          <p class="section-footer">Reads the PLANNING column of SIZE 190 and SIZE 280, the current and target speeds, and NO PROGRAM (stopped looms). The first import loads the reader (about 7 MB) once; later ones work offline.</p>
+          <p class="section-footer">Reads the PLANNING and REED columns of SIZE 190 and SIZE 280, the current and target speeds, and NO PROGRAM (stopped looms). The first import loads the reader (about 7 MB) once; later ones work offline.</p>
         </section>
       ) : null}
 
@@ -252,6 +273,8 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
                     places={placesOf(row)}
                     r={qOf(row) ? rpmOf(row) : null}
                     rpmState={rpm[row.key] || {}}
+                    rd={qOf(row) ? reedOf(row) : null}
+                    onReed={(patch) => setReed((p) => ({ ...p, [row.key]: { ...(p[row.key] || {}), ...patch } }))}
                     merged={sameAs(row)}
                     codeOn={codes[row.key] !== false}
                     onPick={(v) => setPicks((p) => ({ ...p, [row.key]: v }))}
@@ -319,7 +342,7 @@ function CountBanner({ checks, problems }) {
   );
 }
 
-function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad, places, r, rpmState, merged, codeOn, onPick, onLooms, onRpm, onCode }) {
+function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad, places, r, rpmState, rd, onReed, merged, codeOn, onPick, onLooms, onRpm, onCode }) {
   const m = row.m;
   const [label, tone] = picksBadge(m, q, skipped);
   const wg = widthGroups(groups, row.width);
@@ -390,6 +413,8 @@ function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad,
             </div>
           ) : null}
 
+          {q && rd ? <ReedLine row={row} pixels={pixels} rd={rd} onReed={onReed} /> : null}
+
           {merged.length ? <div class="imp-info">Same quality as {merged.map((o) => o.r.name).join(', ')}: looms are added together on one plan row, RPM weighted by looms.</div> : null}
           {canCode ? (
             <label class="imp-info imp-check">
@@ -399,6 +424,37 @@ function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad,
           ) : null}
         </>
       ) : null}
+    </div>
+  );
+}
+
+// The Reed line of one import row (1.43.0): Sheet / Master / Type, like the RPM.
+function ReedLine({ row, pixels, rd, onReed }) {
+  const opts = [
+    ...(rd.snap ? [{ value: 'sheet', k: 'Sheet', v: rd.snap.count }] : []),
+    ...(rd.qr.def !== null ? [{ value: 'master', k: 'Master', v: rd.qr.def }] : []),
+    { value: 'manual', k: 'Type', v: rd.source === 'manual' && rd.value ? rd.value : '…' },
+  ];
+  const fallback = rd.qr.def !== null ? `these looms go on the default reed ${rd.qr.def}` : 'these looms count under No reed set';
+  return (
+    <div class="imp-line">
+      <span class="imp-k">Reed</span>
+      <div class="imp-v">
+        <div class="rpm-opts" role="group" aria-label={`Reed source ${row.r.name}`}>
+          {opts.map((o) => (
+            <button type="button" class={rd.source === o.value ? 'on' : ''} aria-pressed={rd.source === o.value ? 'true' : 'false'} aria-label={`Reed ${o.k}`} onClick={() => onReed({ source: o.value })}>
+              <span class="rpm-k">{o.k}</span>
+              <span class="rpm-v">{o.v}</span>
+            </button>
+          ))}
+        </div>
+        {rd.source === 'manual' ? (
+          <input class={`pbox imp-num ${rd.typedBad ? 'need' : ''}`} type="text" inputmode="numeric" placeholder="Reed count" aria-label={`Reed count ${row.r.name}`} value={rd.typed} onInput={(e) => onReed({ manual: e.currentTarget.value })} autofocus />
+        ) : null}
+        {rd.typedBad ? <div class="imp-warn">A reed count is a whole number from 20 to 200. Until then {fallback}.</div> : null}
+        {rd.source === 'sheet' && rd.snap && rd.snap.amber ? <div class="imp-warn">{rd.snap.note} <Crop pixels={pixels} rect={row.r.rect.reed} h={22} /></div> : null}
+        {!rd.snap && rd.source !== 'manual' && row.r.rect.reed ? <div class="pline-meta">{row.r.reedRaw ? `Reed not read (“${row.r.reedRaw}”)` : 'No reed on the sheet'}: {fallback}.</div> : null}
+      </div>
     </div>
   );
 }

@@ -38,7 +38,40 @@ export function checkRateSave(tables, ops) {
 }
 
 // Same checks as backend v17 checkSave_ (B1, S9, S10), so the demo refuses what the Sheet refuses.
-const CHAT_TABLES = new Set(['Yarns', 'YarnRates', 'TfoSpeeds', 'Fabrics', 'FabricYarns', 'Assignments', 'SaleRates']);
+const CHAT_TABLES = new Set(['Yarns', 'YarnRates', 'TfoSpeeds', 'Fabrics', 'FabricYarns', 'Assignments', 'SaleRates', 'FabricReeds']);
+
+// Same reed checks as backend v18 checkReeds_ (1.43.0): whole reed counts 20–200, whole stock of 0 or more, one row per
+// fabric and reed count and per unit, width and reed count, judged on the tables as they will be after the request.
+function checkReedSave(tables, up, del) {
+  const spec = [
+    ['FabricReeds', (r) => `${r.fabric_id}#${Number(r.reed_count)}`, 'This reed is already on the fabric: '],
+    ['ReedStock', (r) => `${r.unit_id}#${Number(r.width_cm)}#${Number(r.reed_count)}`, 'This reed is already in the stock of that loom width: '],
+  ];
+  for (const [tab, keyOf, msg] of spec) {
+    const rows = up[tab] || [];
+    if (!rows.length) continue;
+    for (const r of rows) {
+      if ('reed_count' in r) {
+        const n = Number(r.reed_count);
+        if (r.reed_count === '' || r.reed_count === null || !Number.isInteger(n) || n < 20 || n > 200) throw new Error(`A reed count is a whole number from 20 to 200 (${r.reed_count}).`);
+      }
+      if (tab === 'ReedStock' && 'qty' in r) {
+        const q = Number(r.qty);
+        if (r.qty === '' || r.qty === null || !Number.isInteger(q) || q < 0) throw new Error(`Reeds in stock is a whole number of 0 or more (${r.qty}).`);
+      }
+    }
+    const byId = new Map((tables[tab] || []).map((r) => [String(r.id), r]));
+    for (const id of del[tab] || []) byId.delete(id);
+    for (const r of rows) byId.set(String(r.id), { ...(byId.get(String(r.id)) || {}), ...r });
+    const seen = new Set();
+    for (const r of byId.values()) {
+      if (r.reed_count === '' || r.reed_count === null || r.reed_count === undefined) continue;
+      const k = keyOf(r);
+      if (seen.has(k)) throw new Error(`${msg}${r.reed_count}.`);
+      seen.add(k);
+    }
+  }
+}
 const fabricLabelDemo = (f) => {
   const rs = Number(f.reed_space_in);
   const head = String(f.name || '').trim();
@@ -57,6 +90,7 @@ export function checkSaveV17(tables, ops, { via, expect } = {}) {
     else del[op.table] = [...(del[op.table] || []), ...(op.ids || []).map(String)];
   }
   if (via === 'chat') for (const t of Object.keys(del)) if (t !== 'FabricYarns' && t !== 'Assignments') throw new Error(`The chat can't remove rows from ${t}.`);
+  checkReedSave(tables, up, del);
   const yarnById = Object.fromEntries((tables.Yarns || []).map((y) => [y.id, y]));
   const fabById = Object.fromEntries((tables.Fabrics || []).map((f) => [f.id, f]));
   for (const e of expect || []) {
@@ -255,7 +289,7 @@ export function demoBackend() {
       }
       const rows = [];
       const take = (tab, pred) => { for (const r of t[tab] || []) if (pred(r)) rows.push({ tab, row: r }); };
-      if (kind === 'fabric') { take('FabricYarns', (r) => r.fabric_id === id); take('Assignments', (r) => r.fabric_id === id); take('FabricBeams', (r) => r.fabric_id === id); take('SaleRates', (r) => r.fabric_id === id); take('Photos', (r) => r.fabric_id === id); }
+      if (kind === 'fabric') { take('FabricYarns', (r) => r.fabric_id === id); take('Assignments', (r) => r.fabric_id === id); take('FabricBeams', (r) => r.fabric_id === id); take('SaleRates', (r) => r.fabric_id === id); take('FabricReeds', (r) => r.fabric_id === id); take('Photos', (r) => r.fabric_id === id); }
       else { take('YarnRates', (r) => r.yarn_id === id); take('TfoSpeeds', (r) => r.yarn_id === id); }
       rows.push({ tab: table, row: item });
       const counts = {};

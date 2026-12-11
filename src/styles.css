@@ -28,6 +28,7 @@
   --good: #1d6b35;
   --bad: #b3261e;
   --amber-bg: #fdf0d9;
+  --bad-bg: #fde7e5;
   --amber: #7a4300;
   --teal-bg: #dcf2ee;
   --teal: #0a5a50;
@@ -62,6 +63,7 @@
     --good: #4cd17a;
     --bad: #ff6b60;
     --amber-bg: #3a2a10;
+    --bad-bg: #3a1614;
     --amber: #ffc56b;
     --teal-bg: #0f3330;
     --teal: #6fe0cf;
@@ -974,3 +976,73 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
   .cmp-table .cmp-first .sr-sub { font-size: 11px; }
   .cmp-table .cmp-fab { min-width: 112px; }
 }
+
+/* ---------- reeds (1.43.0) ---------- */
+/* fabric editor and unit edit: Reed count, Ends per dent / Reeds, Default, remove */
+.reed-fields { align-items: center; }
+.reed-fields .mini { flex: 1 1 0; flex-direction: column; align-items: stretch; justify-content: center; gap: 0; height: 54px; padding: 4px 10px; }
+.reed-fields .mini span { font-size: 11px; line-height: 14px; }
+.reed-fields .mini input { width: 100%; text-align: left; font-size: 17px; line-height: 24px; }
+.reed-def { flex: none; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 52px; min-height: 44px; justify-content: center; border: 0; background: none; color: var(--text-2); font-size: 11px; }
+.reed-def .radio-dot { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ctl); }
+.reed-def.on { color: var(--accent-ink); font-weight: 600; }
+.reed-def.on .radio-dot { box-shadow: inset 0 0 0 2px var(--accent); background: radial-gradient(circle, var(--accent) 0 5px, transparent 6px); }
+.reed-width + .reed-width { border-top: 0.5px solid var(--sep); }
+.reed-width-title .row-label { font-weight: 600; }
+.reed-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.reed-note b { color: var(--amber); }
+/* Planner counter card */
+.reedcard .rrow { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 7px 16px; border-top: 0.5px solid var(--sep); font-variant-numeric: tabular-nums; }
+.reedcard .rrow.none { grid-template-columns: 44px 1fr; }
+.reedcard .rrow.none .rtxt { text-align: left; }
+.reedcard .rno { font-weight: 700; font-size: 17px; }
+.reedcard .rtrack { height: 8px; border-radius: 4px; background: var(--fill); position: relative; overflow: hidden; }
+.reedcard .rtrack i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 4px; }
+.reedcard .rtrack i.over { background: var(--bad); }
+.reedcard .rtxt { font-size: 13px; color: var(--text-2); text-align: right; min-width: 118px; }
+.reedcard .rtxt b { color: var(--text); }
+.reedcard .rrow.bad .rtxt, .reedcard .rrow.bad .rtxt b, .reedcard .rrow.bad .rno { color: var(--bad); font-weight: 600; }
+.reedcard .rrow.amb { background: var(--amber-bg); }
+.reedcard .rrow.amb .rtxt, .reedcard .rrow.amb .rtxt b, .reedcard .rrow.amb .rno { color: var(--amber); }
+.reedcard .rrow .link-btn { font-size: 13px; }
+.reedcard .rq { display: block; font-size: 12px; }
+.reedcard .rnote { font-size: 12px; color: var(--text-2); padding: 8px 16px 11px; border-top: 0.5px solid var(--sep); }
+.reed-sum { display: flex; flex-direction: column; gap: 4px; }
+.reed-sum .link-btn { color: inherit; text-align: left; font-size: 15px; font-weight: 600; padding: 0; }
+.reed-sum.bad { background: var(--bad-bg); color: var(--bad); }
+.reed-sum-save .link-btn { color: var(--accent-ink); display: inline; }
+/* a row's reed line */
+.reedline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.reed-k { color: var(--text-2); }
+.rchip { display: inline-flex; gap: 4px; align-items: center; min-height: 28px; border: 1px solid var(--ctl); border-radius: 999px; padding: 2px 10px; background: var(--card); color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rchip b { font-weight: 700; }
+button.rchip { cursor: pointer; }
+.rchip.amb { background: var(--amber-bg); border-color: #d9a85a; color: var(--amber); }
+.rchip.bad { border-color: var(--bad); color: var(--bad); }
+.reedline .link-btn { font-size: 13px; min-height: 28px; }
+.reed-warn { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 2px 8px; }
+.reed-warn.amb { background: var(--amber-bg); color: var(--amber); }
+.reed-warn.bad { color: var(--bad); }
+.ptable td.reed-cell { white-space: normal; padding-left: 8px; padding-right: 8px; }
+.ptable td.reed-cell .reedline { gap: 4px; }
+.ptable td.reed-cell .rchip { padding: 1px 7px; font-size: 12px; min-height: 24px; }
+/* 1.43.0: the Reed column needs the room; the three boxes give 8 px each */
+.ptable td .pbox { width: 88px; }
+.ptable td.reed-cell .reedline { justify-content: flex-start; }
+.ptable td.reed-cell .reed-k { display: none; }
+/* the reed pop-up */
+.reed-sheet-head { padding: 4px 16px 10px; }
+.reed-opt { display: grid; grid-template-columns: 28px 1fr 72px; gap: 10px; align-items: center; padding: 9px 16px; position: relative; }
+.reed-opt + .reed-opt::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--sep); }
+.reed-opt .tick { width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--ctl); background: var(--card); padding: 0; position: relative; }
+.reed-opt .tick.on { border-color: var(--accent); background: var(--accent); }
+.reed-opt .tick.on::after { content: ''; position: absolute; left: 6px; top: 2px; width: 6px; height: 11px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.reed-opt-name { display: block; border: 0; background: none; text-align: left; padding: 0; color: var(--text); font-size: 15px; min-width: 0; }
+.reed-opt-name b { font-size: 17px; }
+.reed-opt-sub { display: block; font-size: 13px; color: var(--text-2); }
+.reed-opt .tag { display: inline-block; font-size: 11px; font-weight: 600; background: var(--accent-tint); color: var(--accent-ink); border-radius: 4px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
+.reed-opt .tag.amb { background: var(--amber-bg); color: var(--amber); }
+.reed-opt .pbox { width: 100%; }
+.reed-opt.other { grid-template-columns: 28px 1fr 120px; }
+.reed-other { display: flex; gap: 6px; align-items: center; }
+.reed-other .pbox { width: 72px; }

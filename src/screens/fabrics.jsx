@@ -3,7 +3,7 @@ import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, rev
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
-  addPhoto, backendMode, canChat, deleteFabric, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
+  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
 } from '../store.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -12,6 +12,7 @@ import { loadListState, saveListState, savedScroll, saveScroll } from '../listSt
 import { Badge, Button, ChatButton, Chip, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, PhotoImg, Row, SearchBox, SearchPicker, Section, Segmented, Sheet, Swatch, TextButton, Toggle, classBadge, openSection, useWide, BrandHero, History } from '../ui.jsx';
 import { GuideHint, HelpButton } from './guide.jsx';
 import { FABRIC_SECTIONS } from '../search.js';
+import { parseReed, reedMismatch, reedText, reedsOf, textToReeds } from '../reeds.js';
 import { TempPriceSection, TempRateRow, TempRpmSection, TempTpmRow, TempYarnCompare } from './tempRates.jsx';
 import { SaleRatesSection } from './saleRates.jsx';
 import { saleHistory } from '../saleRates.js';
@@ -917,13 +918,14 @@ export function FabricDetail({ id }) {
         </Section>
       ) : null}
 
+      <ReedMismatch fabric={fabric} idx={idx} />
       <FoldSection
         fold="construction"
         id="sec-construction"
         header="Construction"
         summary={[fabric.reed ? `Reed ${fabric.reed}` : null, calc.ppi ? `${calc.ppi} PPI` : null, calc.rs ? `RS ${calc.rs}″` : null, calc.totalEnds !== null ? `${fmt.int(calc.totalEnds)} ends` : null].filter(Boolean).join(' · ') || 'Not filled in yet'}
       >
-        <Row label="Reed" value={fabric.reed || '—'} />
+        <ReedRows fabric={fabric} idx={idx} />
         <Row label="Pick (PPI)" value={calc.ppi ?? '—'} />
         <Row label="Total ends" value={calc.totalEnds === null ? '—' : fmt.int(calc.totalEnds)} />
         <Row label="Reed space" value={calc.rs ? `${calc.rs}″` : '—'} />
@@ -1048,6 +1050,44 @@ export function FabricDetail({ id }) {
 // Spindle requirement (1.40.0): per unit with TFO, a matrix of loom width per make × TFO type (warp, weft): the spindles one
 // loom needs per day. A phone shows one card per loom row instead of the table.
 const PHONE_QUERY = '(max-width: 520px)';
+// Construction's reed rows (1.43.0): the default reed, and "Other reeds" when the fabric has more than one.
+// A reed text that is not a reed count (and no reed rows) is shown as written, with a link to set the reed count.
+function ReedRows({ fabric, idx }) {
+  const list = reedsOf(fabric.id, idx);
+  const text = String(fabric.reed ?? '').trim();
+  const unread = !list.length && text !== '';
+  return (
+    <>
+      <Row label="Reed" value={unread ? <span>{text} · <FixLink to={`/fabric/${fabric.id}/edit?focus=reed`}>Set reed count</FixLink></span> : text || '—'} />
+      {list.length > 1 ? <Row label="Other reeds" value={list.slice(1).map((r) => reedText(r.reed_count, r.ends_per_dent)).join(', ')} /> : null}
+    </>
+  );
+}
+
+// One amber line when the Sheet's reed text and the default reed row disagree (a hand edit, or a save by an older
+// app). Nothing is applied silently: Use it makes the Sheet's text the default reed; Keep writes the row's text back.
+function ReedMismatch({ fabric, idx }) {
+  const [busy, setBusy] = useState(false);
+  const m = reedMismatch(fabric.id, idx);
+  if (!m) return null;
+  const run = async (useSheet) => {
+    setBusy(true);
+    try {
+      await settleReed(fabric.id, useSheet);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+    setBusy(false);
+  };
+  return (
+    <div class="notice reed-note" role="status">
+      The Sheet says {m.sheet ? <b>{m.sheet}</b> : 'no reed'} ·{' '}
+      <button type="button" class="link-btn" disabled={busy} onClick={() => run(true)}>Use it</button>{' / '}
+      <button type="button" class="link-btn" disabled={busy} onClick={() => run(false)}>Keep {m.rows}</button>
+    </div>
+  );
+}
+
 function usePhone() {
   const mq = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE_QUERY) : null);
   const [phone, setPhone] = useState(() => { const m = mq(); return m ? m.matches : false; });
@@ -1543,6 +1583,15 @@ function FabricEditForm({ id, focus }) {
   const [f, setF] = useState(() => ({ ...blankFabric(), ...baseFabric(existing || {}), ...(prefill ? prefill.fabric : {}) }));
   const [lines, setLines] = useState(() => (existing ? (idx.linesByFabric[id] || []).map((l) => ({ ...l })) : prefill && prefill.lines && prefill.lines.length ? prefill.lines : [{ side: 'warp', yarn_id: '', ends: '' }, { side: 'weft', yarn_id: '', parts: 1, pattern: '' }]));
   const [unitIds, setUnitIds] = useState(() => (existing ? unitsOf(id, idx).map((u) => u.id) : prefill && prefill.units ? prefill.units : []));
+  // Reeds (1.43.0): the list opens filled from the fabric's rows, else from its reed text, so the person saving sees it.
+  const reedStart = useMemo(() => {
+    if (existing) return reedsOf(id, idx).map((r) => ({ id: r.id, reed_count: String(r.reed_count), ends_per_dent: r.ends_per_dent, is_default: r.is_default }));
+    const t = prefill && prefill.fabric ? prefill.fabric.reed : '';
+    return (textToReeds(t, []) || []).map((r) => ({ id: null, reed_count: String(r.reed_count), ends_per_dent: r.ends_per_dent, is_default: true }));
+  }, []);
+  const [reeds, setReeds] = useState(() => (reedStart.length || focus !== 'reed' ? reedStart : [{ id: null, reed_count: '', ends_per_dent: '', is_default: true }]));
+  // a reed text that is not a reed count, on a fabric without reed rows: kept as written until a reed is added
+  const unreadReed = existing && !reedStart.length && String(existing.reed ?? '').trim() !== '' && !parseReed(existing.reed) ? String(existing.reed).trim() : '';
   // Beam length typed per slot (unit + make + width), keyed by the slot's first loom group.
   const [beams, setBeams] = useState(() => {
     const m = {};
@@ -1573,7 +1622,7 @@ function FabricEditForm({ id, focus }) {
   }, [f, lines, st.tables, st.tempRates]);
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
-  const snap = JSON.stringify([f, lines, unitIds, beams]);
+  const snap = JSON.stringify([f, lines, unitIds, beams, reeds]);
   if (startSnap.current === null) startSnap.current = snap;
   const allowLeave = useLeaveGuard(snap !== startSnap.current);
 
@@ -1599,7 +1648,8 @@ function FabricEditForm({ id, focus }) {
     setBusy(true);
     try {
       const clean = lines.filter((l) => l.yarn_id);
-      const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))));
+      const reedList = unreadReed && !reeds.length ? undefined : reeds.map((r) => ({ id: r.id || null, reed_count: String(r.reed_count ?? '').trim(), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: !!r.is_default }));
+      const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList);
       allowLeave();
       if (existing) back(`/fabric/${fid}`);
       else replace(`/fabric/${fid}`);
@@ -1648,8 +1698,9 @@ function FabricEditForm({ id, focus }) {
         <Field label="End use" value={f.end_use} onInput={up('end_use')} placeholder="Optional" />
       </Section>
 
+      <ReedsEdit reeds={reeds} setReeds={setReeds} unread={unreadReed} focus={focus === 'reed'} />
+
       <Section header="Construction" footer="Shortage % covers crimp and wastage.">
-        <Field label="Reed" value={f.reed} onInput={up('reed')} placeholder="optional, e.g. 80/3" />
         <NumField label="Pick (PPI)" required value={f.ppi} onInput={up('ppi')} />
         <NumField label="Reed space" required value={f.reed_space_in} onInput={up('reed_space_in')} suffix="in" />
         <NumField label="Greige width" value={f.greige_width_in} onInput={up('greige_width_in')} suffix="in" placeholder="optional" />
@@ -1714,6 +1765,35 @@ function FabricEditForm({ id, focus }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// The editor's Reeds list (1.43.0): Reed count, Ends per dent, a Default mark and remove, then Add another reed.
+// The first reed added is the default; removing the default makes the next one the default.
+function ReedsEdit({ reeds, setReeds, unread, focus }) {
+  const set = (i, patch) => setReeds((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const makeDefault = (i) => setReeds((rs) => rs.map((r, j) => ({ ...r, is_default: j === i })));
+  const remove = (i) => setReeds((rs) => {
+    const next = rs.filter((_, j) => j !== i);
+    if (next.length && !next.some((r) => r.is_default)) next[0] = { ...next[0], is_default: true };
+    return next;
+  });
+  const add = () => setReeds((rs) => [...rs, { id: null, reed_count: '', ends_per_dent: '', is_default: !rs.length }]);
+  return (
+    <Section id="sec-reeds" header="Reeds" footer="The reed count decides which reed is needed. Ends per dent is a note for the plant; it can be a pattern such as 1234. Neither changes ends, weight or cost.">
+      {unread ? <div class="row"><div class="row-main"><div class="row-sub amber-text">The reed is written as “{unread}”, which is not a reed count. Add the reed below; until then it stays as written.</div></div></div> : null}
+      {reeds.map((r, i) => (
+        <div class="line reed-line">
+          <div class="line-bottom reed-fields">
+            <label class="mini"><span>Reed count</span><input inputmode="numeric" value={r.reed_count ?? ''} placeholder="e.g. 88" aria-label="Reed count" autofocus={focus && i === 0} onInput={(e) => set(i, { reed_count: e.currentTarget.value })} /></label>
+            <label class="mini"><span>Ends per dent</span><input value={r.ends_per_dent ?? ''} placeholder="e.g. 3" aria-label="Ends per dent" onInput={(e) => set(i, { ends_per_dent: e.currentTarget.value })} /></label>
+            <button type="button" class={`reed-def ${r.is_default ? 'on' : ''}`} role="radio" aria-checked={r.is_default ? 'true' : 'false'} aria-label={`Default reed ${r.reed_count || ''}`.trim()} onClick={() => makeDefault(i)}><span class="radio-dot" aria-hidden="true" />Default</button>
+            <IconButton label="Remove reed" onClick={() => remove(i)}><span class="bad"><Icon.trash size={20} /></span></IconButton>
+          </div>
+        </div>
+      ))}
+      <button type="button" class="add-row" onClick={add}><Icon.plus size={20} />{reeds.length ? 'Add another reed' : 'Add a reed'}</button>
+    </Section>
   );
 }
 

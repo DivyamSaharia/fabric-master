@@ -1,6 +1,6 @@
 // Planner exports: a PDF and an Excel workbook of the plan on screen (saved or not).
 import { fmt } from '../calc.js';
-import { groupLabel } from '../planner.js';
+import { groupLabel, reedKey } from '../planner.js';
 import { deliver, preloadExports, sheetFromRows, slug, tempRatesText, writeBook } from './exports.js';
 import { getIndex, reviewInfo } from '../store.js';
 import { planReview, planReviewText } from '../rateReview.js';
@@ -17,6 +17,27 @@ const signed = (v) => (v === null || v === undefined ? '—' : `${v > 0.05 ? '+'
 const pctText = (v) => (v === null || v === undefined ? '—' : `${signed(v)}%`);
 const setText = (s) => (s.value === null ? 'Enter' : fmt.n(s.value, s.value % 1 ? 1 : 0));
 const soldText = (row) => (row.q.both ? (row.soldAs === 'rfd' ? 'RFD' : 'Greige') : row.soldAs === 'rfd' ? 'RFD' : 'Greige');
+
+// Reeds (1.43.0, design 7.5): in both versions, with no markers (a reed not in master prints as a plain number).
+// reeds = planner.reedUse(plan, idx); left out, the files have no reed column or block.
+const rowReedOf = (reeds, b, x) => (reeds ? reeds.rows[reedKey(x.fabricId, b.group.id)] || null : null);
+// "88"; a split "96 × 7, 88 × 7"; no reed "—"
+export function reedCell(rr) {
+  if (!rr || !rr.parts.length) return '—';
+  if (rr.mode !== 'split') return String(rr.parts[0].count);
+  return rr.parts.map((p) => `${p.count} × ${fmt.int(p.looms)}`).join(', ');
+}
+// One block per loom width: [{ width, rows: [{ reed, used, stock, left, note }] }], widths with nothing left out.
+export function reedBlocks(reeds) {
+  if (!reeds) return [];
+  return reeds.widths.map((w) => ({
+    width: w.width,
+    rows: [
+      ...w.lines.map((l) => ({ reed: l.count, used: l.used, stock: l.stock, left: l.left, note: l.short ? 'short' : l.noStock ? 'no stock entered' : '' })),
+      ...(w.noReed ? [{ reed: 'No reed set', used: w.noReed.looms, stock: null, left: null, note: w.noReed.qualities.join(', ') }] : []),
+    ],
+  })).filter((b) => b.rows.length);
+}
 
 // ₹ version only (1.36.0): one line naming the plan's yarn rates that need review.
 function reviewNote(model) {
@@ -58,7 +79,7 @@ function summaryRows(model, meta, money) {
 }
 
 // money: false leaves out every rupee figure (realisation, per pick, per loom). The edited-settings markers are never shown.
-export async function exportPlanPdf(model, metaIn, { money = true } = {}) {
+export async function exportPlanPdf(model, metaIn, { money = true, reeds = null } = {}) {
   const meta = withUnit(model, metaIn);
   const { jsPDF, autoTable, font } = await preloadExports();
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
@@ -133,8 +154,8 @@ export async function exportPlanPdf(model, metaIn, { money = true } = {}) {
       startY: y + 2,
       head: [head],
       body,
-      margin: { left: M, right: M },
-      tableWidth: W,
+      margin: { left: M, right: opts.width ? PW - M - opts.width : M },
+      tableWidth: opts.width || W,
       styles: { font: 'DejaVu', fontSize: 8.5, cellPadding: 1.6, textColor: ink, lineColor: [209, 209, 214], lineWidth: 0.1 },
       headStyles: { font: 'DejaVu', fontStyle: 'bold', fillColor: [242, 242, 247], textColor: ink },
       columnStyles: Object.fromEntries(head.map((_, i) => [i, i === 0 ? {} : { halign: 'right' }]).concat(opts.left ? opts.left.map((i) => [i, { halign: 'left' }]) : [])),
@@ -145,9 +166,14 @@ export async function exportPlanPdf(model, metaIn, { money = true } = {}) {
 
   for (const b of model.groups) {
     if (!b.rows.length) continue;
-    table(`Looms · ${groupLabel(b.group)}`, ['Quality', 'Sold as', 'Looms', 'Panna', 'RPM', 'Eff %', 'm/day per loom', 'm/day all looms', 'TPM kg/day', ...(money ? ['₹ / loom / day', 'Profit / loom / day'] : [])], b.rows.map((x) => [
-      x.q.label, soldText(x), n0(x.looms), x.panna === 2 ? 'double' : 'single', setText(x.rpm), setText(x.eff), n0(x.mPerDay), n0(x.mTotal), x.tpm ? n1(x.tpmKg) : '—', ...(money ? [x.realPerLoom === null ? '—' : fmt.rs(x.realPerLoom, 0), x.profitPerLoom === null ? '—' : fmt.rs(x.profitPerLoom, 0)] : []),
-    ]), { note: `${n0(b.used)} of ${b.capacity === null ? '—' : n0(b.capacity)} looms${b.over ? ' · over capacity' : ''}`, left: [1, 3] });
+    table(`Looms · ${groupLabel(b.group)}`, ['Quality', 'Sold as', 'Looms', ...(reeds ? ['Reed'] : []), 'Panna', 'RPM', 'Eff %', 'm/day per loom', 'm/day all looms', 'TPM kg/day', ...(money ? ['₹ / loom / day', 'Profit / loom / day'] : [])], b.rows.map((x) => [
+      x.q.label, soldText(x), n0(x.looms), ...(reeds ? [reedCell(rowReedOf(reeds, b, x))] : []), x.panna === 2 ? 'double' : 'single', setText(x.rpm), setText(x.eff), n0(x.mPerDay), n0(x.mTotal), x.tpm ? n1(x.tpmKg) : '—', ...(money ? [x.realPerLoom === null ? '—' : fmt.rs(x.realPerLoom, 0), x.profitPerLoom === null ? '—' : fmt.rs(x.profitPerLoom, 0)] : []),
+    ]), { note: `${n0(b.used)} of ${b.capacity === null ? '—' : n0(b.capacity)} looms${b.over ? ' · over capacity' : ''}`, left: reeds ? [1, 4] : [1, 3] });
+  }
+  for (const rb of reedBlocks(reeds)) {
+    table(`Reeds · ${n0(rb.width)} cm`, ['Reed count', 'Used', 'Stock', 'Left'], rb.rows.map((x) => [
+      String(x.reed), n0(x.used), x.stock === null ? '—' : n0(x.stock), x.left === null ? '—' : x.left < 0 ? `−${n0(-x.left)} short` : n0(x.left),
+    ]), { note: 'one reed per running loom', width: 120 });
   }
   table('Production by quality', ['Quality', 'Looms', 'Metres / day', 'Share', 'Running on'], [
     ...model.production.map((x) => [x.q.label, n0(x.looms), n0(x.metres), model.totals.metresPerDay ? `${n1((x.metres / model.totals.metresPerDay) * 100)}%` : '—', x.byGroup.map((g) => `${groupLabel(g.group)} ${n0(g.looms)}`).join(', ')]),
@@ -172,12 +198,13 @@ export async function exportPlanPdf(model, metaIn, { money = true } = {}) {
   await deliver(doc.output('blob'), planFileName(meta, 'pdf', money), `Plan ${meta.name}`);
 }
 
-export function planWorkbookRows(model, meta, { money = true } = {}) {
+export function planWorkbookRows(model, meta, { money = true, reeds = null } = {}) {
   const looms = model.groups.flatMap((b) => b.rows.map((x) => ({
     'Loom group': groupLabel(b.group),
     Quality: x.q.label,
     'Sold as': soldText(x),
     Looms: x.looms,
+    ...(reeds ? { Reed: ((c) => (/^\d+$/.test(c) ? Number(c) : c))(reedCell(rowReedOf(reeds, b, x))) } : {}),
     Panna: x.panna === 2 ? 'double' : 'single',
     RPM: x.rpm.value ?? '',
     'Efficiency %': x.eff.value ?? '',
@@ -208,6 +235,9 @@ export function planWorkbookRows(model, meta, { money = true } = {}) {
   return {
     Summary: summaryRows(model, meta, money).map(([k, v]) => ({ Field: k, Value: v })),
     Looms: looms,
+    ...(reedBlocks(reeds).length ? {
+      Reeds: reedBlocks(reeds).flatMap((rb) => rb.rows.map((x) => ({ 'Loom width cm': rb.width, 'Reed count': x.reed, Used: x.used, Stock: x.stock === null ? '—' : x.stock, Left: x.left === null ? '—' : x.left, Note: x.note }))),
+    } : {}),
     Production: [
       ...model.production.map((x) => ({ Quality: x.q.label, Looms: x.looms, 'Metres/day': r(x.metres, 0), 'Share %': model.totals.metresPerDay ? r((x.metres / model.totals.metresPerDay) * 100, 1) : '', 'Running on': x.byGroup.map((g) => `${groupLabel(g.group)} ${g.looms}`).join(', ') })),
       ...(model.production.length ? [{ Quality: 'Total', Looms: model.production.reduce((s, x) => s + x.looms, 0), 'Metres/day': r(model.totals.metresPerDay, 0), 'Share %': '', 'Running on': '' }] : []),
@@ -223,11 +253,11 @@ export function planWorkbookRows(model, meta, { money = true } = {}) {
   };
 }
 
-export async function exportPlanXlsx(model, metaIn, { money = true } = {}) {
+export async function exportPlanXlsx(model, metaIn, { money = true, reeds = null } = {}) {
   const meta = withUnit(model, metaIn);
   const { XLSX } = await preloadExports();
   const wb = XLSX.utils.book_new();
-  const sheets = planWorkbookRows(model, meta, { money });
+  const sheets = planWorkbookRows(model, meta, { money, reeds });
   const empty = { Looms: { Note: 'No looms entered' }, Production: { Note: 'No looms entered' }, TFO: { Note: 'No TFO sides entered' }, Received: { Note: 'Nothing received from outside' }, 'Yarn consumption': { Note: 'No consumption' }, 'TPM balance': { Note: 'No TPM yarn' } };
   for (const [name, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, rows.length ? rows : [empty[name] || {}]), name);
   await deliver(writeBook(XLSX, wb), planFileName(meta, 'xlsx', money), `Plan ${meta.name}`);

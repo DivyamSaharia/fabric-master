@@ -82,6 +82,20 @@ export function sampleTables() {
       { id: 'fb2', fabric_id: 'f_moss', loom_group_id: 'lg2', beam_length_m: 6000 },
     ],
     Photos: [],
+    // Reeds (1.43.0): Georgette keeps a reed text with no rows (as most fabrics in the live master do)
+    FabricReeds: [
+      { id: 'fr1', fabric_id: 'f_crepe', reed_count: 100, ends_per_dent: '', is_default: true, sort: 1 },
+      { id: 'fr2', fabric_id: 'f_vn', reed_count: 88, ends_per_dent: '', is_default: true, sort: 1 },
+      { id: 'fr3', fabric_id: 'f_moss', reed_count: 96, ends_per_dent: '', is_default: true, sort: 1 },
+      { id: 'fr4', fabric_id: 'f_moss', reed_count: 88, ends_per_dent: '2', is_default: false, sort: 2 },
+    ],
+    ReedStock: [
+      { id: 'rs1', unit_id: 'u_2', width_cm: 190, reed_count: 88, qty: 20 },
+      { id: 'rs2', unit_id: 'u_2', width_cm: 190, reed_count: 96, qty: 4 },
+      { id: 'rs3', unit_id: 'u_2', width_cm: 190, reed_count: 100, qty: 6 },
+      { id: 'rs4', unit_id: 'u_2', width_cm: 280, reed_count: 96, qty: 30 },
+      { id: 'rs5', unit_id: 'u_2', width_cm: 280, reed_count: 100, qty: 8 },
+    ],
     SaleRates: [
       { id: 'sr1', fabric_id: 'f_crepe', rate: 42, effective_date: '2026-08-14' },
       { id: 'sr2', fabric_id: 'f_crepe', rate: 45, effective_date: '2026-10-02' },

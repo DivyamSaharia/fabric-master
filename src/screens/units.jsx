@@ -7,6 +7,7 @@ import { PanBlocks } from './fabrics.jsx';
 import { DEFAULT_SPINDLES_PER_SIDE, typeCapacity } from '../machines.js';
 import { Button, Empty, Field, Icon, IconButton, NavBar, NumField, Row, Section, Segmented, SelectField, Sheet, TextButton, Toggle, classBadge, History } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
+import { stockByWidth, stockLine, unitWidths } from '../reeds.js';
 
 export function UnitList() {
   const st = useStore();
@@ -95,6 +96,15 @@ export function UnitDetail({ id, query = {} }) {
         {groups.map((g) => <Row label={[g.make, g.reed_width_cm ? `${g.reed_width_cm} cm` : null, g.shedding].filter(Boolean).join(' · ') || 'Loom group'} value={num(g.looms) ? `${g.looms} looms` : '—'} />)}
         {!groups.length ? <Row label="None added" sub="Add them from Edit." /> : null}
       </Section>
+
+      {groups.length ? (
+        <Section id="sec-reed-stock" header="Reed stock" footer="Every usable reed the unit owns, on a loom or in the store. The Planner shows reeds left from it." guide="units">
+          {unitWidths(groups).map((w) => {
+            const rows = stockByWidth(id, idx)[w] || [];
+            return <Row label={`${fmt.int(w)} cm`} value={rows.length ? stockLine(rows) : 'None entered'} sub={rows.length ? `${fmt.int(rows.reduce((a, r) => a + r.qty, 0))} reeds` : 'Add it from Edit.'} />;
+          })}
+        </Section>
+      ) : null}
 
       {hasTfo ? (
         <>
@@ -233,7 +243,7 @@ function SpeedSheet({ speed, unit, idx, onClose }) {
 
 const blankUnit = () => ({ name: '', type: 'Airjet', cost_per_pick: '', loom_eff_pct: '', has_tfo: false, tfo_default_eff: '', notes: '' });
 
-export function UnitEdit({ id }) {
+export function UnitEdit({ id, focus }) {
   const st = useStore();
   const existing = id ? getIndex().unitsById[id] : null;
   if (id && !existing) {
@@ -244,20 +254,26 @@ export function UnitEdit({ id }) {
       </div>
     );
   }
-  return <UnitEditForm key={id || 'new'} id={id} />;
+  return <UnitEditForm key={id || 'new'} id={id} focus={focus} />;
 }
 
-function UnitEditForm({ id }) {
+function UnitEditForm({ id, focus }) {
   useStore();
   const idx = getIndex();
   const existing = id ? idx.unitsById[id] : null;
   const [u, setU] = useState(() => ({ ...blankUnit(), ...(existing || {}), has_tfo: existing ? truthy(existing.has_tfo) : false }));
   const [groups, setGroups] = useState(() => (existing ? (idx.loomGroupsByUnit[id] || []).map((g) => ({ ...g })) : []));
   const [types, setTypes] = useState(() => (existing ? (idx.tfoTypesByUnit[id] || []).map((t) => ({ ...t })) : []));
+  // Reed stock (1.43.0): one list per loom width of the unit
+  const [stock, setStock] = useState(() => (existing ? ((idx.reedStockByUnit || {})[id] || []).map((r) => ({ id: r.id, width_cm: num(r.width_cm), reed_count: String(r.reed_count ?? ''), qty: String(r.qty ?? '') })).sort((a, b) => a.width_cm - b.width_cm || Number(a.reed_count) - Number(b.reed_count)) : []));
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (focus !== 'reeds') return;
+    setTimeout(() => { const el = document.getElementById('sec-reed-stock-edit'); if (el) el.scrollIntoView({ block: 'start' }); }, 120);
+  }, []);
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
-  const snap = JSON.stringify([u, groups, types]);
+  const snap = JSON.stringify([u, groups, types, stock]);
   if (startSnap.current === null) startSnap.current = snap;
   const allowLeave = useLeaveGuard(snap !== startSnap.current);
   const up = (k) => (v) => setU((x) => ({ ...x, [k]: v }));
@@ -284,12 +300,17 @@ function UnitEditForm({ id }) {
     const keptTypes = u.has_tfo ? types : [];
     const dropping = (idx.tfoTypesByUnit[id] || []).filter((t) => !keptTypes.some((x) => x.id === t.id));
     if (dropping.length && !(await askConfirm({ title: `Remove ${dropping.map((t) => t.name).join(', ')}?`, text: 'Its TFO speeds are removed too.', yes: 'Remove and save', danger: true }))) return;
+    // reed stock of a loom width the unit no longer has goes too (1.43.0)
+    const widthsNow = unitWidths(groups);
+    const lostWidths = [...new Set(stock.filter((r) => !widthsNow.includes(r.width_cm)).map((r) => r.width_cm))];
+    if (lostWidths.length && !(await askConfirm({ title: `Remove the ${lostWidths.map((w) => `${fmt.int(w)} cm`).join(' and ')} reed stock?`, text: `The unit has no loom group of ${lostWidths.length === 1 ? 'that width' : 'those widths'} now, so its reed stock is removed when you save.`, yes: 'Remove and save', danger: true }))) return;
     setBusy(true);
     try {
       const uid = await saveUnit(
         { ...u, name: u.name.trim(), cost_per_pick: num(u.cost_per_pick) ?? '', tfo_default_eff: num(u.tfo_default_eff) ?? '', loom_eff_pct: num(u.loom_eff_pct) ?? '' },
         groups.map((g) => ({ ...g, reed_width_cm: num(g.reed_width_cm) ?? '', looms: num(g.looms) ?? '' })),
         u.has_tfo ? types.map((t) => ({ ...t, machines: num(t.machines) ?? '', spindles_per_side: num(t.spindles_per_side) ?? '', efficiency: num(t.efficiency) ?? '' })) : [],
+        stock.filter((r) => String(r.reed_count).trim() !== '' || String(r.qty).trim() !== ''),
       );
       allowLeave();
       if (existing) back(`/unit/${uid}`);
@@ -332,6 +353,8 @@ function UnitEditForm({ id }) {
         <button type="button" class="add-row" onClick={() => setGroups((gs) => [...gs, { make: '', reed_width_cm: '', shedding: 'Plain', looms: '' }])}><Icon.plus size={20} />Add loom group</button>
       </Section>
 
+      <ReedStockEdit groups={groups} stock={stock} setStock={setStock} />
+
       <Section header="TFO" footer={u.has_tfo ? 'Speeds are added on the unit page.' : null} guide={u.has_tfo ? 'units' : undefined}>
         <Toggle label="TFO division" value={!!u.has_tfo} onChange={up('has_tfo')} />
         {u.has_tfo ? <NumField label="Default TFO efficiency" hint="for types without their own" value={u.tfo_default_eff} onInput={up('tfo_default_eff')} suffix="%" placeholder="90" /> : null}
@@ -360,7 +383,7 @@ function UnitEditForm({ id }) {
       {existing ? (
         <div class="danger-zone">
           <Button kind="danger" onClick={async () => {
-            if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: 'Its fabric links, loom groups, TFO types and speeds go too, for everyone. Fabrics stay.', yes: `Delete ${existing.name}`, danger: true }))) return;
+            if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: 'Its fabric links, loom groups, reed stock, TFO types and speeds go too, for everyone. Fabrics stay.', yes: `Delete ${existing.name}`, danger: true }))) return;
             try {
               await deleteUnit(existing.id);
               allowLeave();
@@ -372,5 +395,35 @@ function UnitEditForm({ id }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+// Reed stock on the unit's edit screen (1.43.0): one list per loom width of the unit (from the loom groups above),
+// each row a reed count and how many reeds. The same reed twice in one width is refused on save.
+function ReedStockEdit({ groups, stock, setStock }) {
+  const widths = unitWidths(groups);
+  const loomsAt = (w) => groups.filter((g) => num(g.reed_width_cm) === w).reduce((a, g) => a + (num(g.looms) ?? 0), 0);
+  const set = (row, patch) => setStock((rs) => rs.map((r) => (r === row ? { ...r, ...patch } : r)));
+  return (
+    <Section id="sec-reed-stock-edit" header="Reed stock" footer={widths.length ? 'Count every usable reed the unit owns, on a loom or in the store. One list per loom width.' : 'Add loom groups with a width first.'} guide="units">
+      {widths.map((w) => {
+        const rows = stock.filter((r) => r.width_cm === w);
+        return (
+          <div class="reed-width">
+            <div class="row reed-width-title"><div class="row-main"><div class="row-label">{fmt.int(w)} cm</div><div class="row-sub">{fmt.int(loomsAt(w))} looms</div></div></div>
+            {rows.map((r) => (
+              <div class="line">
+                <div class="line-bottom reed-fields">
+                  <label class="mini"><span>Reed count</span><input inputmode="numeric" value={r.reed_count} placeholder="e.g. 88" aria-label={`Reed count ${w} cm`} onInput={(e) => set(r, { reed_count: e.currentTarget.value })} /></label>
+                  <label class="mini"><span>Reeds</span><input inputmode="numeric" value={r.qty} placeholder="0" aria-label={`Reeds of ${r.reed_count || 'this count'} at ${w} cm`} onInput={(e) => set(r, { qty: e.currentTarget.value })} /></label>
+                  <IconButton label="Remove reed" onClick={() => setStock((rs) => rs.filter((x) => x !== r))}><span class="bad"><Icon.trash size={20} /></span></IconButton>
+                </div>
+              </div>
+            ))}
+            <button type="button" class="add-row" onClick={() => setStock((rs) => [...rs, { id: null, width_cm: w, reed_count: '', qty: '' }])}><Icon.plus size={20} />Add a reed · {fmt.int(w)} cm</button>
+          </div>
+        );
+      })}
+    </Section>
   );
 }

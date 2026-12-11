@@ -8,14 +8,17 @@
 //     receipts: [{ yarnId, kg }], settings: { key: value }, soldAs: { 'fabricId:groupId': 'rfd' } }
 // settings keys: rpm:f:g, eff:f:g, tfoRpm:y:t, tfoEff:t, avail:t. Only values that differ from master are kept,
 // so a setting nobody edited follows later master changes.
+// reeds (1.43.0): { 'fabricId:groupId': { [reedCount]: 'all' | looms } }, only rows that differ from the quality's
+// default reed (design 7.3): nothing = all on the default; one 'all' = wholly on another reed; a split names every reed.
 import { baseOf, fabricCalc, fabricLabel, groupPanna, isTpm, num, stripRfd, stripRs, tfoOutput, truthy, weftShares, yarnDenier } from './calc.js';
+import { reedsOf, stockByWidth, unitWidths } from './reeds.js';
 
 const IN_PER_M = 39.37;
 const MIN_PER_DAY = 1440;
 export const DEFAULT_SHORTAGE = 10;
 export const DEFAULT_SPINDLES = 252;
 
-export const emptyPlan = (unitId = '') => ({ unitId, looms: [], sides: [], receipts: [], settings: {}, soldAs: {} });
+export const emptyPlan = (unitId = '') => ({ unitId, looms: [], sides: [], receipts: [], settings: {}, soldAs: {}, reeds: {} });
 
 // ---------- qualities: a greige fabric and its RFD copy share one row ----------
 
@@ -387,6 +390,7 @@ export function planToLines(plan) {
   for (const r of plan.receipts || []) out.push({ kind: 'receipt', ref: r.yarnId, value: r.kg ?? '' });
   for (const [k, v] of Object.entries(plan.settings || {})) out.push({ kind: 'setting', ref: k, value: v });
   for (const [k, v] of Object.entries(plan.soldAs || {})) if (v === 'rfd') out.push({ kind: 'sold_as', ref: k, value: 'rfd' });
+  for (const [k, m] of Object.entries(plan.reeds || {})) for (const [c, v] of Object.entries(m || {})) out.push({ kind: 'reed', ref: `${k}:${c}`, value: v });
   return out.map((l) => ({ ...l, value: l.value === null || l.value === undefined ? '' : String(l.value) }));
 }
 
@@ -408,6 +412,9 @@ export function linesToPlan(unitId, lines) {
       if (ref && num(value) !== null) plan.settings[ref] = num(value);
     } else if (l.kind === 'sold_as') {
       if (ref && value === 'rfd') plan.soldAs[ref] = 'rfd';
+    } else if (l.kind === 'reed') {
+      const [fabricId, groupId, count] = ref.split(':');
+      if (fabricId && groupId && /^\d+$/.test(count || '') && value !== '') ((plan.reeds[`${fabricId}:${groupId}`] ||= {})[count] = value);
     }
   }
   return plan;
@@ -420,17 +427,175 @@ export function cleanPlan(plan, idx) {
   const groupOk = (g) => (idx.loomGroupsByUnit[plan.unitId] || []).some((x) => x.id === g);
   const typeOk = (t) => (idx.tfoTypesByUnit[plan.unitId] || []).some((x) => x.id === t);
   const looms = [];
+  // reed lines follow their row: a kept row keeps its own lines (moved to the greige quality's id with it); a dropped row
+  // (deleted fabric or loom group, or a second row on one quality and group) takes its lines with it (1.43.0)
+  const reeds = {};
   for (const r of plan.looms || []) {
     const q = byMember[r.fabricId];
     if (!q || !groupOk(r.groupId) || looms.some((x) => x.fabricId === q.id && x.groupId === r.groupId)) continue;
     looms.push({ ...r, fabricId: q.id });
+    const own = (plan.reeds || {})[`${r.fabricId}:${r.groupId}`];
+    if (own && Object.keys(own).length) reeds[`${q.id}:${r.groupId}`] = { ...own };
   }
   return {
     ...plan,
     looms,
+    reeds,
     sides: (plan.sides || []).filter((r) => idx.yarnsById[r.yarnId] && typeOk(r.typeId)),
     receipts: (plan.receipts || []).filter((r) => idx.yarnsById[r.yarnId]),
   };
+}
+
+// ---------- reeds (1.43.0, design section 7) ----------
+// The quality's reeds: def = the default reed of the fabric that stands for the quality (greige, else the RFD-only
+// fabric); others = every other reed on any fabric of the quality. A fabric with text and no reed rows has that reed.
+export function qualityReeds(q, idx) {
+  const own = reedsOf(q.fabric.id, idx);
+  const def = own.length ? own[0].reed_count : null;
+  const set = new Set();
+  for (const m of q.members) for (const r of reedsOf(m.id, idx)) if (r.reed_count !== def) set.add(r.reed_count);
+  const others = [...set].sort((a, b) => a - b);
+  return { def, others, all: def !== null ? [def, ...others] : others, has: (c) => c === def || set.has(c) };
+}
+
+export const reedKey = (fabricId, groupId) => `${fabricId}:${groupId}`;
+
+// One row's reeds: { mode: 'default' | 'all' | 'split' | 'none', parts: [{ count, looms }], missing, over }.
+// missing: looms the split leaves without a reed; over: looms typed beyond the row's looms (counted as typed).
+export function rowReeds(plan, fabricId, groupId, looms, qr) {
+  const lines = (plan.reeds || {})[reedKey(fabricId, groupId)] || {};
+  const counts = Object.keys(lines).filter((c) => /^\d+$/.test(c)).map(Number);
+  const rowLooms = Math.max(0, num(looms) ?? 0);
+  const order = (a, b) => Number(b.count === qr.def) - Number(a.count === qr.def) || Number(qr.has(b.count)) - Number(qr.has(a.count)) || a.count - b.count;
+  if (!counts.length) {
+    return qr.def !== null ? { mode: 'default', parts: [{ count: qr.def, looms: rowLooms }], missing: 0, over: 0 } : { mode: 'none', parts: [], missing: rowLooms, over: 0 };
+  }
+  if (counts.length === 1 && lines[counts[0]] === 'all') return { mode: 'all', parts: [{ count: counts[0], looms: rowLooms }], missing: 0, over: 0 };
+  const parts = [];
+  let sum = 0;
+  for (const c of counts) {
+    if (lines[c] === 'all') continue;
+    const n = Math.max(0, num(lines[c]) ?? 0);
+    parts.push({ count: c, looms: n });
+    sum += n;
+  }
+  // an 'all' line inside a split (not written by the app) takes what the figures leave
+  const allC = counts.filter((c) => lines[c] === 'all');
+  allC.forEach((c, i) => {
+    const rest = i === 0 ? Math.max(0, rowLooms - sum) : 0;
+    parts.push({ count: c, looms: rest });
+    sum += rest;
+  });
+  return { mode: 'split', parts: parts.sort(order), missing: Math.max(0, rowLooms - sum), over: Math.max(0, sum - rowLooms) };
+}
+
+// What a reed choice stores (7.3): one reed = nothing when it is the default, else 'all'; two or more = a looms figure
+// for every reed. choice: [{ count, looms }] (looms as typed; ignored for one reed). Returns the next plan.
+export function withRowReeds(plan, fabricId, groupId, choice, qr) {
+  const reeds = { ...(plan.reeds || {}) };
+  const key = reedKey(fabricId, groupId);
+  const list = (choice || []).filter((x) => x && Number.isInteger(x.count));
+  if (!list.length) delete reeds[key];
+  else if (list.length === 1) {
+    if (list[0].count === qr.def) delete reeds[key];
+    else reeds[key] = { [list[0].count]: 'all' };
+  } else reeds[key] = Object.fromEntries(list.map((x) => [x.count, String(x.looms ?? '').trim() === '' ? '0' : String(x.looms)]));
+  return { ...plan, reeds };
+}
+
+// The reed counter (7.2) and each row's reeds (7.1). Separate from computePlan: no other figure changes.
+// One reed per planned loom, single or double panna; Dobby and Plain looms of one width together.
+// widths: [{ width, groupIds, lines: [{ count, used, stock, left, short, noStock, qualities }], noReed: { looms,
+// qualities }, worst, noStockAtAll }], one per loom width of the unit, lowest first.
+// rows: { 'fabricId:groupId': { q, group, width, qr, mode, parts: [{ count, looms, inMaster, isDefault, short }], missing, over } }.
+// notInMaster: [{ q, count, looms }] (Save all), most looms first.
+export function reedUse(plan, idx) {
+  const unitId = plan.unitId;
+  const groups = (idx.loomGroupsByUnit[unitId] || []).slice().sort((a, b) => (num(a.reed_width_cm) ?? 0) - (num(b.reed_width_cm) ?? 0));
+  const { byMember } = qualityIndex(idx);
+  const stock = stockByWidth(unitId, idx);
+  const use = new Map(); // width → Map(count → { used, qualities })
+  const none = new Map(); // width → { looms, qualities }
+  const rows = {};
+  const qrCache = {};
+  const nim = new Map();
+  for (const entry of plan.looms || []) {
+    const q = byMember[entry.fabricId];
+    const group = groups.find((g) => g.id === entry.groupId);
+    if (!q || !group) continue;
+    const width = num(group.reed_width_cm);
+    const qr = (qrCache[q.id] ||= qualityReeds(q, idx));
+    const looms = Math.max(0, num(entry.looms) ?? 0);
+    const rr = rowReeds(plan, q.id, group.id, looms, qr);
+    const key = reedKey(q.id, group.id);
+    rows[key] = { q, group, width, qr, looms, ...rr, parts: rr.parts.map((p) => ({ ...p, inMaster: qr.has(p.count), isDefault: p.count === qr.def })) };
+    if (width === null) continue;
+    for (const p of rr.parts) {
+      if (!(p.looms > 0)) continue;
+      const m = use.get(width) || new Map();
+      const u = m.get(p.count) || { used: 0, qualities: new Set() };
+      u.used += p.looms;
+      u.qualities.add(q.label);
+      m.set(p.count, u);
+      use.set(width, m);
+      if (!qr.has(p.count)) {
+        const k = `${q.id}#${p.count}`;
+        const x = nim.get(k) || { q, count: p.count, looms: 0 };
+        x.looms += p.looms;
+        nim.set(k, x);
+      }
+    }
+    if (rr.missing > 0) {
+      const n = none.get(width) || { looms: 0, qualities: new Set() };
+      n.looms += rr.missing;
+      n.qualities.add(q.label);
+      none.set(width, n);
+    }
+  }
+  const widths = unitWidths(groups).map((width) => {
+    const st = stock[width] || [];
+    const m = use.get(width) || new Map();
+    const counts = [...new Set([...st.map((r) => r.reed_count), ...[...m.keys()].filter((c) => m.get(c).used > 0)])].sort((a, b) => a - b);
+    const lines = counts.map((count) => {
+      const s = st.find((r) => r.reed_count === count) || null;
+      const u = m.get(count) || { used: 0, qualities: new Set() };
+      const stockN = s ? s.qty : null;
+      return { count, used: u.used, stock: stockN, left: s ? stockN - u.used : null, short: !!s && u.used > stockN, noStock: !s && u.used > 0, qualities: [...u.qualities].sort() };
+    });
+    const n = none.get(width);
+    const shorts = lines.filter((l) => l.short).sort((a, b) => (a.left ?? 0) - (b.left ?? 0) || a.count - b.count);
+    return {
+      width,
+      groupIds: groups.filter((g) => num(g.reed_width_cm) === width).map((g) => g.id),
+      lines,
+      noReed: n ? { looms: n.looms, qualities: [...n.qualities].sort() } : null,
+      worst: shorts[0] || null,
+      noStockAtAll: !st.length,
+      used: lines.reduce((a, l) => a + l.used, 0),
+    };
+  });
+  for (const r of Object.values(rows)) {
+    const w = widths.find((x) => x.width === r.width);
+    for (const p of r.parts) p.short = !!(w && w.lines.some((l) => l.count === p.count && l.short));
+  }
+  return { widths, rows, notInMaster: [...nim.values()].sort((a, b) => b.looms - a.looms || a.count - b.count) };
+}
+
+// After a reed becomes the quality's default in master (7.4): no loom in the plan changes reed. A row of that quality
+// that stored nothing gets an 'all' line for the old default; a row with an 'all' line for the new default drops it.
+// Split rows already name every reed.
+export function afterNewDefault(plan, qualityId, oldDef, newDef) {
+  const reeds = { ...(plan.reeds || {}) };
+  for (const r of plan.looms || []) {
+    if (r.fabricId !== qualityId) continue;
+    const key = reedKey(r.fabricId, r.groupId);
+    const lines = reeds[key];
+    const counts = lines ? Object.keys(lines) : [];
+    if (!counts.length) {
+      if (oldDef !== null && oldDef !== undefined && oldDef !== newDef) reeds[key] = { [oldDef]: 'all' };
+    } else if (counts.length === 1 && Number(counts[0]) === newDef && lines[counts[0]] === 'all') delete reeds[key];
+  }
+  return { ...plan, reeds };
 }
 
 // Same inputs? (unsaved-changes marker)
