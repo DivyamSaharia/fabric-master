@@ -25,11 +25,15 @@ export function footerText(lastSync) {
 // Adds the footer and the time the card was made; drops empty notes and blocks.
 export function finishCard(c, type, x = {}) {
   const at = x.at || new Date().toISOString();
+  const blocks = (c.blocks || []).filter(Boolean);
+  // amber values (a yarn rate to review) get a one-line legend under the footer; message blocks do not count
+  const amber = JSON.stringify(blocks.filter((b) => b.kind !== 'message')).includes('"amber"');
   return {
     ...c,
+    legend: amber ? 'Amber: uses a yarn rate to review' : '',
     type: c.type || type,
     notes: (c.notes || []).filter((n) => n && String(n).trim()),
-    blocks: (c.blocks || []).filter(Boolean),
+    blocks,
     links: c.links || [],
     tries: c.tries || [],
     footer: footerText(x.lastSync),
@@ -53,15 +57,18 @@ export function manyOldNote(n) {
   return `${n} of these ${n === 1 ? 'fabrics uses a yarn rate' : 'fabrics use yarn rates'} to review.`;
 }
 
+// ₹ with the sign in front, as the other cards show it: −₹7,231 (fmt.rs alone would give ₹-7,231)
+const signed = (f) => (v) => (v === null || v === undefined ? f(v) : v < 0 ? `−${f(-v)}` : f(v));
+
 const pct = (v) => (v === null || v === undefined ? '—' : `${fmt.n(v, Math.abs(v % 1) > 1e-9 ? 1 : 0)}%`);
 
 // Formats, matching the screens.
 export const T = {
-  pick: fmt.pick, // ₹0.412           realisation and cost per pick
+  pick: signed(fmt.pick), // ₹0.412           realisation and cost per pick
   sPick: fmt.signedPick, // +₹0.012 / −₹0.040 profit per pick
-  rs: (v) => fmt.rs(v), // ₹45.00           per metre, per kg costs
-  rs0: (v) => fmt.rs(v, 0), // ₹12,345          per day, order totals
-  rate: fmt.rate, // ₹118             yarn and sale rates as typed
+  rs: signed((v) => fmt.rs(v)), // ₹45.00           per metre, per kg costs
+  rs0: signed((v) => fmt.rs(v, 0)), // ₹12,345          per day, order totals
+  rate: signed(fmt.rate), // ₹118             yarn and sale rates as typed
   spin: fmt.spin, // +₹0.00012        spindle profit
   int: fmt.int, // 6,000            ends, metres per day, spindles, looms
   n1: (v) => fmt.n(v, 1), // GSM, g/m, kg totals

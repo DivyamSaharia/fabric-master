@@ -188,7 +188,8 @@ function F6(s, mi, x) {
 // ---------- F7–F11: what-ifs ----------
 function F7(s, mi, x) {
   const f = s.fabric;
-  const rate = s.num.rate;
+  // the value as the Try box will hold it (setTempPrice keeps 2 decimals), so the card equals what the Try link applies
+  const rate = s.num.rate === null ? null : Math.round(s.num.rate * 100) / 100;
   if (!(rate > 0)) return ask('q:num:rate', 'The sale rate must be above zero.', 'Ask again with the rate.');
   const m = fabricCalc(f, mi);
   const t = fabricCalc(f, { ...mi, tempPrices: { [f.id]: rate } });
@@ -305,7 +306,8 @@ function F10(s, mi, x) {
   const f = s.fabric;
   const field = s.field;
   if (!F10_COL[field] && field !== 'tpm_delta') return ask('q:field', 'That field has no what-if. Try one of: shortage, VATAV, processing charge, brokering, TPM delta.');
-  const value = s.num.value;
+  // 2 decimals, as the store keeps a tried delta (and as the page would save a field)
+  const value = s.num.value === null ? null : Math.round(s.num.value * 100) / 100;
   const c = fabricCalc(f, mi);
   const title = `What-if on a costing field · ${labelOf(f)}`;
   const shown = (v) => (v === null || v === undefined ? 'not set' : PCT_FIELDS.includes(field) ? `${fmt.n(v, v % 1 ? 2 : 0)}%` : T.rate(v));
@@ -414,20 +416,24 @@ function F13(s, mi, x) {
   if (c.finish !== 'RFD') return card('F13', { title, blocks: [message(`${labelOf(f)} is greige: its cost is the raw material cost, ${T.rs(c.rmCost)} per metre.`)], links: [{ label: 'Open its costing', to: `/fabric/${f.id}` }] });
   const b = num(f.brokering_pct) ?? 0;
   const pc = num(f.processing_charge) ?? 0;
+  // no RFD shortage: the gain is not known, so nothing that uses it is shown (fabricCalc would take it as 0%)
+  const noShort = num(f.rfd_shortage_pct) === null;
+  const g = noShort ? null : c.g;
+  const ifG = (v, fm, suffix) => (g === null ? '—' : w(v, fm, suffix));
   return card('F13', {
     title,
     blocks: [kv([
-      { label: 'RFD shortage', value: T.pct(num(f.rfd_shortage_pct)) },
-      { label: 'Gain (greige m per RFD m)', value: c.g === null ? '—' : fmt.n(c.g, 4) },
+      { label: 'RFD shortage', value: noShort ? 'Not set' : T.pct(num(f.rfd_shortage_pct)), tone: noShort ? 'amber' : '' },
+      { label: 'Gain (greige m per RFD m)', value: g === null ? '—' : fmt.n(g, 4) },
       { label: 'RM cost per greige m', value: T.rs(c.rmCost) },
-      { label: 'RM per RFD m', value: T.rs(c.rmPerSaleM) },
-      { label: 'Processing × gain', value: c.g === null ? '—' : T.rs(pc * c.g) },
+      { label: 'RM per RFD m', value: ifG(c.rmPerSaleM, T.rs) },
+      { label: 'Processing × gain', value: g === null ? '—' : T.rs(pc * g) },
       { label: 'Transportation', value: `${T.rs(c.transport)} / RFD m` },
       { label: 'Brokering', value: c.price === null ? '—' : T.rs((b / 100) * c.price), sub: `${fmt.n(b, b % 1 ? 2 : 0)}% of the sale rate` },
-      { label: 'Finishing cost', value: T.rs(c.finishingCost) },
-      { label: 'RFD cost', value: w(c.rfdCost, T.rs, ' / m'), tone: '' },
+      { label: 'Finishing cost', value: ifG(c.finishingCost, T.rs) },
+      { label: 'RFD cost', value: ifG(c.rfdCost, T.rs, ' / m'), tone: '' },
     ])],
-    notes: [reviewNote(c, mi, x)],
+    notes: [noShort ? 'Set the RFD shortage on the fabric to see the gain and the RFD cost.' : '', reviewNote(c, mi, x)],
     links: [fabricLink(f)],
   });
 }
@@ -551,7 +557,8 @@ function F18(s, mi, x) {
 function F19(s, mi) {
   const f = s.fabric;
   const c = fabricCalc(f, mi);
-  const looms = s.num.looms && s.num.looms > 0 ? Math.round(s.num.looms) : 1;
+  if (s.num.looms !== null && !(s.num.looms > 0)) return ask('q:num:looms', 'The looms must be above zero.', 'Ask again with the number of looms.');
+  const looms = s.num.looms !== null ? Math.round(s.num.looms) || 1 : 1;
   const unit = s.unit || loomUnits(f, mi)[0] || null;
   const title = `Yarn consumption · ${labelOf(f)}`;
   if (!unit) return card('F19', { title, blocks: [message('No unit has loom groups and a loom efficiency yet.')], links: [fabricLink(f)] });
@@ -607,7 +614,8 @@ function F21(s, mi) {
   const { unit, title } = st;
   const req = spindleRequirement(c, f, unit, mi);
   if (!req) return card('F21', { title, blocks: [message(`${labelOf(f)} is not on a unit with TFO.`)], links: [fabricLink(f)] });
-  const looms = s.num.looms && s.num.looms > 0 ? Math.round(s.num.looms) : 1;
+  if (s.num.looms !== null && !(s.num.looms > 0)) return ask('q:num:looms', 'The looms must be above zero.', 'Ask again with the number of looms.');
+  const looms = s.num.looms !== null ? Math.round(s.num.looms) || 1 : 1;
   const tiles = req.tiles.filter((t) => !s.tfoType || t.type.id === s.tfoType.id);
   const head = ['Loom'];
   for (const t of tiles) head.push(`${t.type.name} warp`, `${t.type.name} weft`);

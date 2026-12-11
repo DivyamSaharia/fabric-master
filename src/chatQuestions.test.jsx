@@ -169,13 +169,13 @@ describe('fixed replies and drill-downs', () => {
     await send('pending orders');
     await screen.findByText(/That is not in this app's data/);
     await send('weather');
-    await screen.findByText("I can add, edit or delete fabrics and yarns, and answer questions on the app's data. I can't do that.");
+    await screen.findByText("That isn't something the app holds. I can add, edit or delete fabrics and yarns, and answer questions about them.");
     expect(cards()).toHaveLength(0);
   });
   it('a sound-alike fabric asks Did you mean; picking one answers; nothing learned', async () => {
     await open('#/chat');
     await send('gsm of Mos Crepe 60');
-    await screen.findByText(/Did you mean one of these/);
+    await screen.findByText('Which fabric do you mean by "Mos Crepe 60"?');
     fireEvent.click(screen.getByRole('button', { name: /Moss Crepe 60/ }));
     await waitFor(() => expect(lastCard()).toBeTruthy());
     expect(within(lastCard()).getByText('Weight and GSM · Moss Crepe 60')).toBeTruthy();

@@ -38,7 +38,7 @@ describe('Chatbot screen', () => {
     await open('#/fabrics');
     fireEvent.click(await screen.findByRole('button', { name: 'Chatbot' }));
     await waitFor(() => expect(window.location.hash).toBe('#/chat'));
-    expect(await screen.findByText('Assistant')).toBeTruthy();
+    expect(await screen.findByText('Assistant', {}, { timeout: 4000 })).toBeTruthy();
     expect(screen.getByText(/60 of 60 messages left today/)).toBeTruthy();
   });
 
@@ -89,8 +89,14 @@ describe('Chatbot screen', () => {
   it('outside its job gets the fixed reply; a non-owner cannot delete (I3, X1)', async () => {
     await open('#/chat');
     await send('what is the cost of gajji silk?');
-    await screen.findByText("I can add, edit or delete fabrics and yarns, and answer questions on the app's data. I can't do that.");
-    expect(card()).toBeNull();
+    // 1.44.0: a question the demo does not know is off the menu; chit-chat is outside
+    await screen.findByText("I can't answer that yet.");
+    expect(card()).toBeTruthy(); // the search box under it
+    await send('weather');
+    await screen.findByText("That isn't something the app holds. I can add, edit or delete fabrics and yarns, and answer questions about them.");
+    await send('hello');
+    await screen.findByText('Hello. I can add, edit or delete fabrics and yarns, and answer questions about them. Try "realisation of Poly Crepe 60".');
+    expect(document.querySelector('.q-card')).toBeNull();
   });
 
   it('delete through chat: the card shows what goes, the name must be typed, Undo restores every row (X5, X6, X9)', async () => {

@@ -85,7 +85,7 @@ function A2(s) {
 function A3() {
   return card('A3', {
     blocks: [list(WHATS_NEW.slice(0, 5).map(([v, text]) => ({ label: v, sub: plain(text) })))],
-    links: [{ label: "What's new", to: '/guide/new' }],
+    links: [{ label: "Settings · What's new", to: '/guide/new' }],
   });
 }
 

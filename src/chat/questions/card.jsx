@@ -102,7 +102,7 @@ export function AnswerCard({ card, onAsk }) {
           {buttons.map((l) => <Button kind="secondary" onClick={() => go(l.to)}>{l.label}</Button>)}
         </div>
       ) : null}
-      {card.footer ? <div class="q-foot">{card.footer}</div> : null}
+      {card.footer ? <div class="q-foot">{card.footer}{card.legend ? <div class="q-legend">{card.legend}</div> : null}</div> : null}
     </div>
   );
 }

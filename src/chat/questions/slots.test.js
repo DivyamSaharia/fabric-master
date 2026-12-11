@@ -42,9 +42,9 @@ describe('fabric slot', () => {
   it('a sound-alike asks Did you mean with None of these; nothing asks with a search box; answering resolves', () => {
     const st = run('F1', { fabrics: ['Mos Crepe 60'] });
     expect(st).toMatchObject({ type: 'question', id: 'q:fabric:0', kind: 'choice', search: true });
-    expect(st.title).toMatch(/Did you mean/);
+    expect(st.title).toBe('Which fabric do you mean by "Mos Crepe 60"?');
     expect(st.options.map((o) => o.value)).toContain('f_moss');
-    expect(st.options.at(-1)).toEqual({ value: 'none', label: 'None of these' });
+    expect(st.options.at(-1)).toEqual({ value: 'none', label: 'None of these: search' });
     expect(run('F1', { fabrics: ['Mos Crepe 60'] }, { answers: { 'q:fabric:0': 'none' } })).toMatchObject({ kind: 'search', kinds: ['fabric'] });
     expect(run('F1', { fabrics: ['Mos Crepe 60'] }, { answers: { 'q:fabric:0': 'f_moss' } }).s.fabric.id).toBe('f_moss');
     expect(run('F1', { fabrics: ['Zebra Satin'] })).toMatchObject({ type: 'question', kind: 'search', kinds: ['fabric'] });

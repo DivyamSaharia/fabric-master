@@ -127,7 +127,8 @@ function C2(s, mi, x) {
     else if (!tu.length) return card('C2', { blocks: [message('No unit has a TFO division with TFO types yet.')] });
     else return choiceAsk('q:unit', 'At which unit?', unitOpts(tu));
   }
-  const looms = s.num.looms && s.num.looms > 0 ? Math.round(s.num.looms) : 1;
+  if (s.num.looms !== null && !(s.num.looms > 0)) return ask('q:num:looms', 'The looms must be above zero.', 'Ask again with the number of looms.');
+  const looms = s.num.looms !== null ? Math.round(s.num.looms) || 1 : 1;
   const widths = compareWidths(unit, mi);
   const wk = s.width !== null ? (widths.find((w) => w.width === s.width) || {}).key || '' : '';
   const st = compareState({ unit: unit.id, width: wk, type: s.tfoType ? s.tfoType.id : '', f: fabrics.map((f) => f.id).join(','), looms }, mi);

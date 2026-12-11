@@ -310,7 +310,7 @@ export function resolveSlots(qdraft, type, qctx) {
     const found = findItem(text, ctx, ['fabric']);
     if (!found) return q({ id: qid, kind: 'search', title: `Which fabric is "${text}"?`, text: 'Nothing in the master has this name. Search for it, or say it another way.', kinds: ['fabric'] });
     if (found.pick) return choice(qid, `Which one is "${text}"?`, found.pick.map((x) => ({ value: x.item.id, label: itemLabel(x), sub: constructionText(x.item, ctx) })));
-    if (found.maybe) return choice(qid, `"${text}" is not in the master. Did you mean one of these?`, [...found.maybe.slice(0, 6).map((x) => ({ value: x.item.id, label: itemLabel(x), sub: constructionText(x.item, ctx) })), { value: 'none', label: 'None of these' }], { kinds: ['fabric'], search: true });
+    if (found.maybe) return choice(qid, `Which fabric do you mean by "${text}"?`, [...found.maybe.slice(0, 6).map((x) => ({ value: x.item.id, label: itemLabel(x), sub: constructionText(x.item, ctx) })), { value: 'none', label: 'None of these: search' }], { kinds: ['fabric'], search: true });
     s.fabrics.push(found.item);
   }
   if (!s.fabrics.length && a['q:fabric:0'] && mi.fabricsById[a['q:fabric:0']]) s.fabrics.push(mi.fabricsById[a['q:fabric:0']]);
@@ -325,7 +325,7 @@ export function resolveSlots(qdraft, type, qctx) {
     const found = findItem(yarnText, ctx, ['yarn']);
     if (!found) return q({ id: 'q:yarn', kind: 'search', title: `Which yarn is "${yarnText}"?`, text: 'Nothing in the master has this name. Search for it, or say it another way.', kinds: ['yarn'] });
     if (found.pick) return choice('q:yarn', `Which one is "${yarnText}"?`, found.pick.map((x) => ({ value: x.item.id, label: itemLabel(x) })));
-    if (found.maybe) return choice('q:yarn', `"${yarnText}" is not in the master. Did you mean one of these?`, [...found.maybe.map((x) => ({ value: x.item.id, label: itemLabel(x) })), { value: 'none', label: 'None of these' }], { kinds: ['yarn'], search: true });
+    if (found.maybe) return choice('q:yarn', `Which yarn do you mean by "${yarnText}"?`, [...found.maybe.map((x) => ({ value: x.item.id, label: itemLabel(x) })), { value: 'none', label: 'None of these: search' }], { kinds: ['yarn'], search: true });
     s.yarn = found.item;
   }
 
@@ -338,8 +338,8 @@ export function resolveSlots(qdraft, type, qctx) {
     const m = matchUnit(unitText, mi);
     if (m.all) s.allUnits = true;
     else if (m.unit) s.unit = m.unit;
-    else if (m.pick) return unitChoice('q:unit', `Which unit is "${unitText}"?`, m.pick);
-    else return unitChoice('q:unit', `Which unit is "${unitText}"?`, Object.values(mi.unitsById).sort(byName));
+    else if (m.pick) return unitChoice('q:unit', `Which unit do you mean by "${unitText}"?`, m.pick);
+    else return unitChoice('q:unit', `Which unit do you mean by "${unitText}"?`, Object.values(mi.unitsById).sort(byName));
   }
   s.text.unit = unitText;
 
@@ -387,8 +387,8 @@ export function resolveSlots(qdraft, type, qctx) {
   else if (typeText) {
     const m = matchTfoType(typeText, s.unit, mi);
     if (m.type) s.tfoType = m.type;
-    else if (m.pick) return choice('q:type', `Which TFO type is "${typeText}"?`, typeOptions(m.pick, mi));
-    else if (m.none.length) return choice('q:type', `Which TFO type is "${typeText}"?`, typeOptions(m.none, mi));
+    else if (m.pick) return choice('q:type', `Which TFO type do you mean by "${typeText}"?`, typeOptions(m.pick, mi));
+    else if (m.none.length) return choice('q:type', `Which TFO type do you mean by "${typeText}"?`, typeOptions(m.none, mi));
     else return info('q:type', 'No TFO types are entered yet.');
   }
 
@@ -419,8 +419,8 @@ export function resolveSlots(qdraft, type, qctx) {
       const again = matchPlan(planTexts[i], pu, mi, qctx.planner, now);
       if (again.ref) s.plans.push(again.ref);
       else if (again.pick) return choice(qid, 'Which plan?', planOptions(again.pick, mi));
-      else return info(qid, `No saved plan matches "${planTexts[i]}".`);
-    } else return choice(qid, `No saved plan matches "${planTexts[i]}". Which plan?`, planOptions(m.none.slice(0, 12), mi));
+      else return info(qid, `No saved plan is called "${planTexts[i]}".`, 'Ask again with the plan\'s name or date, or "latest plan".');
+    } else return choice(qid, `Which plan do you mean by "${planTexts[i]}"?`, planOptions(m.none.slice(0, 12), mi));
   }
   if (!s.plans.length && a['q:plan:0']) {
     const row = (mi.tables.TfoBalancePlans || []).find((p) => p.id === a['q:plan:0']);

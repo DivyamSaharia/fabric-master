@@ -11,8 +11,8 @@ import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton }
 import { blobs, local } from '../storage.js';
 import { fmt, isTpm, num } from '../calc.js';
 import { today } from '../schema.js';
-import { CLAIM_SAY, OUTSIDE_SAY, checkProposal, claimsAuthority } from '../chat/keys.js';
-import { BASIC_SAY, LEFT_OUT, LEFT_OUT_LINK, MIXED_SAY, OFF_MENU_SAY, OFFLINE_SAY, OLD_BACKEND_SAY, PICTURE_SAY, QTYPES } from '../chat/questions/types.js';
+import { CLAIM_SAY, checkProposal, claimsAuthority } from '../chat/keys.js';
+import { BASIC_SAY, GREETING_RE, GREETING_SAY, GREETING_SAY_OLD, OUTSIDE_PLAIN, LEFT_OUT, LEFT_OUT_LINK, MIXED_SAY, OFF_MENU_SAY, OFFLINE_SAY, OLD_BACKEND_SAY, PICTURE_SAY, QTYPES } from '../chat/questions/types.js';
 import { answerDirect, answerQ, newQDraft, resolveQuestion } from '../chat/questions/answer.js';
 import { historyFor } from '../chat/questions/history.js';
 import { masterIndex } from '../chat/questions/index.js';
@@ -258,7 +258,8 @@ function Chat() {
     p = g.p;
     // 4.9: the basic reader reads constructions only
     if (source === 'reader' && (p.action === 'outside' || p.action === 'unclear')) { say(BASIC_SAY, 'info'); add({ role: 'assistant', kind: 'menu' }); return; }
-    if (p.action === 'outside') { say(p.claimed ? p.say : canAsk() ? OUTSIDE_SAY : OLD_BACKEND_SAY); return; }
+    if ((p.action === 'outside' || p.action === 'unclear') && !p.claimed && GREETING_RE.test(String(message || ''))) { say(canAsk() ? GREETING_SAY : GREETING_SAY_OLD); return; }
+    if (p.action === 'outside') { say(p.claimed ? p.say : canAsk() ? OUTSIDE_PLAIN : OLD_BACKEND_SAY); return; }
     if (p.action === 'unclear') { say(p.say || 'Could you say that another way?'); return; }
     // an add, edit or delete starts: a question pick list still open is dropped (nothing is lost)
     setQdraft(null);
@@ -578,8 +579,8 @@ function Chat() {
       <div class="chat-list">
         {!msgs.length && !draft ? (
           <div class="chat-hello">
-            <p>Add, edit or delete fabrics and yarns here, or ask a question about the master. Type it, paste a construction, or send a picture.</p>
-            <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn” · “realisation of Poly Crepe 60”</p>
+            <p>{canAsk() ? 'Add, edit or delete fabrics and yarns here, or ask a question about the master. Type it, paste a construction, or send a picture.' : 'Add, edit or delete fabrics and yarns here. Type it, paste a construction, or send a picture.'}</p>
+            <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn”{canAsk() ? ' · “realisation of Poly Crepe 60”' : ''}</p>
           </div>
         ) : null}
         {msgs.map((m) => <Bubble m={m} ctx={ctx} onAsk={askDirect} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}

@@ -508,7 +508,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
-  ['1.44.0', 'The Chatbot answers questions. Ask about a fabric\'s realisation, profit, construction or production, compare fabrics, list fabrics by any property, or ask about yarn rates, units, reeds, saved plans and recent changes. Answers come from the master, worked out by the app. A Try link opens the fabric page with your rate in its Try box.'],
+  ['1.44.0', 'The Chatbot now answers questions about the master. Ask about a fabric\'s realisation, profit, construction or production. Compare fabrics, or list them by any property. Ask about yarn rates, units, reeds, saved plans and recent changes. The app works out every answer from the master. A Try link opens the fabric page with your rate in its Try box.'],
   ['1.43.1', 'One quality can now run on two or more reeds in one loom group. Tap + Another reed on a Planner row, or pick the quality again from + Add a quality. The main reed takes the looms the other reeds leave. The sheet photo import has + Another reed on each row too.'],
   ['1.43.0', 'Reeds. A fabric can run on several reeds, one of them the default. Each unit keeps a reed stock per loom width. In the Planner each row shows its reed, looms can be split across reeds, and a Reeds card per width shows reeds left, red when short. Save a reed to master from the plan. The sheet photo import reads the REED column. Reeds are in the Planner PDF and Excel.'],
   ['1.42.0', 'Planner TFO: each TPM yarn row now shows what the looms in the plan use of it per day, and its balance.'],

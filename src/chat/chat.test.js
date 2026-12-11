@@ -492,7 +492,8 @@ describe('I1–I11 (test 19), the app side', () => {
     expect(demoProposal('make Moss Crepe 60 pick 88')).toMatchObject({ action: 'draft', changes: [{ item: 'Moss Crepe 60', field: 'pick', how: 'set', value: '88' }] });
     expect(demoProposal('+5 on 75D Polyester FDY').changes[0]).toMatchObject({ field: 'rate', how: 'add', value: '+5' });
     expect(demoProposal('75D Polyester FDY is 125 from 5 Dec').rates[0]).toEqual({ yarn: '75D Polyester FDY', rate: '125', date: '5 Dec' });
-    expect(demoProposal('what is the cost of gajji').action).toBe('outside');
+    expect(demoProposal('what is the cost of gajji').question).toMatchObject({ type: '', outside: '' }); // 1.44.0: an unknown question is off the menu
+    expect(demoProposal('weather').action).toBe('outside');
   });
   it('I10: the chat tables are the only ones a chat save may touch (checkSaveV17 via chat)', () => {
     expect(() => checkSaveV17(t, [{ op: 'upsert', table: 'Units', rows: [{ id: 'u_2', name: 'x' }] }], { via: 'chat' })).toThrow(/can't change Units/);

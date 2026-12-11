@@ -110,3 +110,36 @@ describe('C1–C7', () => {
     expect(c.notes[0]).toMatch(/^Max realisation · 11 Dec 2026/);
   });
 });
+
+describe('review fixes (12 Dec)', () => {
+  it('negative ₹ figures use the signed form; amber values get a legend', () => {
+    const t = tablesB();
+    t.Units.find((u) => u.id === 'u_2').cost_per_pick = 0.5;
+    const c = cardOf('O5', { fabrics: ['Moss Crepe'], unit: 'Unit 2', numbers: { metres: '20000' } }, { tables: t });
+    expect(c.blocks[1].rows[0][1]).toMatch(/^−₹[\d,]+$/);
+    const old = tablesB();
+    old.YarnRates = old.YarnRates.filter((r) => r.yarn_id !== 'y_fdy75' || r.effective_date < '2026-11-01');
+    expect(cardOf('C1', { fabrics: ['Poly Crepe', 'Moss Crepe'] }, { tables: old }).legend).toBe('Amber: uses a yarn rate to review');
+    expect(cardOf('F1', { fabrics: ['Poly Crepe'] }).legend).toBe('');
+  });
+  it('F19, F21 and C2 with zero looms ask for the looms', () => {
+    expect(ask('F19', { fabrics: ['Poly Crepe'], numbers: { looms: '0' } })).toMatchObject({ kind: 'info', title: 'The looms must be above zero.' });
+    expect(ask('F21', { fabrics: ['Georgette'], numbers: { looms: '0' } })).toMatchObject({ kind: 'info', title: 'The looms must be above zero.' });
+    expect(ask('C2', { fabrics: ['Poly Crepe', 'Georgette'], numbers: { looms: '0' } })).toMatchObject({ kind: 'info' });
+  });
+  it('F7 and F10 work on the value as the Try box keeps it (2 decimals)', () => {
+    const c = cardOf('F7', { fabrics: ['Poly Crepe'], numbers: { rate: '61.756' } });
+    expect(c.tries[0].to).toBe('/fabric/f_crepe?try=sale&v=61.76');
+    expect(c.blocks[0].head[2]).toBe('At ₹61.76');
+    expect(cardOf('F10', { fabrics: ['Poly Crepe'], field: 'tpm_delta', numbers: { value: '60.004' } }).tries[0].to).toBe('/fabric/f_crepe?try=delta&y=y_tpm75&v=60');
+  });
+  it('F13 with no RFD shortage shows Not set and no gain', () => {
+    const t = tablesB();
+    t.Fabrics.find((f) => f.id === 'f_crepe').rfd_shortage_pct = '';
+    const c = cardOf('F13', { fabrics: ['Poly Crepe'] }, { tables: t });
+    expect(kvRow(c, 'RFD shortage').value).toBe('Not set');
+    expect(kvRow(c, 'Gain (greige m per RFD m)').value).toBe('—');
+    expect(kvRow(c, 'RFD cost').value).toBe('—');
+    expect(c.notes[0]).toMatch(/Set the RFD shortage/);
+  });
+});

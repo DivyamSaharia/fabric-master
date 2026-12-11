@@ -6,6 +6,12 @@ export const OUTSIDE_SAY_OLD = OLD;
 export const PICTURE_SAY = PIC;
 export const MIXED_SAY = 'Send the question and the change as two messages.';
 export const OFF_MENU_SAY = "I can't answer that yet.";
+// shown by the app for the AI's "outside" when questions are on (backend v19); plainer than the form's own OUTSIDE_SAY
+export const OUTSIDE_PLAIN = "That isn't something the app holds. I can add, edit or delete fabrics and yarns, and answer questions about them.";
+// a greeting gets a greeting and an example, not the outside reply
+export const GREETING_RE = /^\s*(hi+|hello+|hey+|hii+|helo|namaste|namaskar|good (morning|afternoon|evening)|kem cho|ram ram|jai shree krishna)\b[\s!.,]*(there|ji|bhai|sir)?[\s!.,]*$/i;
+export const GREETING_SAY = 'Hello. I can add, edit or delete fabrics and yarns, and answer questions about them. Try "realisation of Poly Crepe 60".';
+export const GREETING_SAY_OLD = 'Hello. I can add, edit or delete fabrics and yarns. Type a construction, or "make Poly Crepe 60 pick 74".';
 // backend older than v19 (section 2.6): the old words plus an update note
 export const OLD_BACKEND_SAY = 'I can only add, edit or delete fabrics and yarns. Questions need the script in your Google Sheet updated.';
 export const BASIC_SAY = 'The basic reader reads constructions only. Questions need the assistant.';

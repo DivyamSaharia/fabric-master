@@ -51,7 +51,7 @@ describe("A3 what's new", () => {
     const c = A.A3(S(), mi, x);
     expect(items(c).map((i) => i.label)).toEqual(WHATS_NEW.slice(0, 5).map((w) => w[0]));
     expect(items(c)[0].label).toBe('1.44.0');
-    expect(c.links[0]).toEqual({ label: "What's new", to: '/guide/new' });
+    expect(c.links[0]).toEqual({ label: "Settings · What's new", to: '/guide/new' });
   });
 });
 

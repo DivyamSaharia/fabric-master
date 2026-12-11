@@ -265,6 +265,9 @@ export function demoProposal(message) {
   if ((d = m.match(/^add\s+yarn\s+(.+)$/i))) return checkProposal({ action: 'yarn', yarn: { name: d[1] }, say: 'I read this as a new yarn.' }).proposal;
   const read = readText(m);
   if (read.action === 'fabric') return read;
+  // a question the canned rules do not know is a question off the menu (type ""), as the real assistant answers it:
+  // the app then shows "I can't answer that yet." with its search box. Anything else is outside.
+  if (/\?\s*$/.test(m) || /^(what|which|how|who|whose|when|where|why|is|are|does|do|can|show|list|tell|give|kitna|kitne|kitni|kya|kaunsa|kaunse|kaun|kab|kaha|kahan)\b/i.test(m)) return checkProposal({ action: 'question', question: { type: '', outside: '' } }).proposal;
   return checkProposal({ action: 'outside' }).proposal;
 }
 
