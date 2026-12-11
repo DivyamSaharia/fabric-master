@@ -68,13 +68,14 @@ export const TOPICS = [
       'Scroll to **Warp and weft** to see each yarn and its cost.',
       'Scroll to **Production centre** for metres and yarn per loom per day.',
       'Scroll to **Units · profit per pick** to compare units.',
+      'Scroll to **Spindle requirement** for the spindles one loom needs on each TFO type.',
     ],
     tips: [
       '**With VATAV** is realisation after the VATAV discount. This is the figure used everywhere.',
       '**Without VATAV** is the same figure before the discount.',
       '**Daily consumption** shows warp and weft kg one loom uses in a day.',
       '**TFO per side** shows how much yarn one TFO side twists in a day.',
-      '**Spindles one loom needs** shows the spindles a loom of this fabric needs on that TFO type.',
+      '**Spindle requirement** shows the spindles one loom needs on each TFO type, warp and weft apart.',
       'Where a TFO speed or a loom RPM is missing, tap the green link to set it.',
       'A loom width with no RPM stays folded in one line. Tap the line to open it.',
       'Pick an older date under **Yarn rates** to see the fabric at past prices.',
@@ -86,7 +87,7 @@ export const TOPICS = [
       'Profit per pick = realisation per pick − the unit\'s cost per pick. It uses realisation with VATAV.',
       'Metres per loom per day = RPM × 1,440 × the unit\'s loom efficiency ÷ (PPI × 39.37) × panna. Double panna is used where two reed spaces fit the loom\'s reed width.',
       'A 280 cm loom uses the fabric\'s double panna RPM (the 280 cm RPM), even when it weaves a single panna. A 190 or 210 cm loom uses the single panna RPM. If the 280 cm RPM is blank, the 280 cm figures stay blank until it is set.',
-      'Warp and weft kg per loom per day include shortage. The Production centre shows them per loom group; the unit cards show spindles for units with TFO.',
+      'Warp and weft kg per loom per day include shortage. The Production centre shows them per loom group; Spindle requirement shows the spindles for units with TFO.',
       'Loom realisation = realisation per pick with VATAV × metres per loom per day × PPI.',
     ],
     related: ['edit-fabric', 'temp-sale-rate', 'temp-rates', 'share'],
@@ -333,7 +334,8 @@ export const TOPICS = [
     ],
     how: [
       'TFO output per spindle per day = RPM ÷ TPM × 1,440 minutes × efficiency × denier ÷ 9,000,000 kg.',
-      'Spindle requirement per loom = kg of each TPM yarn a loom uses per day ÷ output per spindle, for each TFO type, single and double panna. It uses the fabric\'s loom RPM and the unit\'s loom efficiency.',
+      'Spindle requirement per loom = kg of the TPM yarns a loom uses per day ÷ output per spindle. It is worked out for each loom width and TFO type, warp and weft apart.',
+      'A loom 250 cm or wider uses the double panna RPM.',
     ],
     related: ['planner', 'words'],
   },
@@ -451,6 +453,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.40.0', 'A new Spindle requirement section on the fabric page: for each loom width, the spindles one loom needs on every TFO type, warp and weft apart. A missing TFO speed or loom RPM is a link in its own cell. The spindle lines are gone from TFO per side and from the unit cards.'],
   ['1.39.0', 'Temporary rates are now for trying only: they clear when you leave the fabric. TFO per side shows the spindles one loom needs. A missing TFO speed or loom RPM is a link that takes you where to set it. A loom width with no RPM stays folded. In the Planner, filter yarn consumption by Base or TPM, see the TPM balance as a % of consumption, and save an RPM you typed to the master.'],
   ['1.38.0', 'Yarn rates on the fabric page now work like Try a sale rate. Set a temporary yarn rate, or tap the ₹ steps, and see raw material cost, realisation, profit and loom realisation against the master. Save to master and Reset to master sit right there.'],
   ['1.37.0', 'The Chatbot: add, edit or delete fabrics and yarns in plain words, from a pasted construction or from a picture. The assistant reads; the app matches names, checks for doubles and writes only what the card shows, after your tap. Deletes on the fabric and yarn pages can now be restored for 30 days from Settings. Reed is kept as written, like 80/3.'],

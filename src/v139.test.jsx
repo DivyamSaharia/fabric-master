@@ -1,11 +1,11 @@
-// 1.39.0: temporary rates clear on leaving the fabric, spindles per loom in TFO per side, "Set …" links,
+// 1.39.0: temporary rates clear on leaving the fabric, "Set …" links,
 // folded loom widths with no RPM, and the Planner's kind filter, balance % and RPM Save to master.
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/preact';
 import { App, tempHomeAfter } from './app.jsx';
 import { answer } from './testUtil.js';
 import { sampleTables } from './sampleData.js';
-import { buildIndex, fabricCalc, loomPerDay, spindlesForUnit, tfoPerSide, tfoSpindlesPerLoom } from './calc.js';
+import { buildIndex, fabricCalc, loomPerDay, spindlesForUnit, tfoPerSide } from './calc.js';
 import { computePlan, emptyPlan, keys } from './planner.js';
 import { getIndex, getState, resetDemo } from './store.js';
 import { resetListState } from './listState.js';
@@ -41,40 +41,6 @@ describe('temporary rates belong to the fabric page', () => {
   });
 });
 
-describe('spindles per loom on the TFO per side tile', () => {
-  it('equals the unit card spindles (single panna, 190 cm) for every TFO type', () => {
-    const idx = buildIndex(sampleTables());
-    const f = idx.fabricsById.f_crepe;
-    const c = fabricCalc(f, idx);
-    const unit = idx.unitsById.u_2;
-    const loom = loomPerDay(c, f, unit, 1, 190);
-    const ref = spindlesForUnit(c, f, unit, idx, 1);
-    for (const t of tfoPerSide(c, unit, idx)) {
-      const s = tfoSpindlesPerLoom(c, t, loom);
-      const r = ref.find((x) => x.type.id === t.type.id);
-      expect(s.total).toBeCloseTo(r.total, 9);
-      expect(s.warp + s.weft).toBeCloseTo(s.total, 9);
-      expect(s.warp).toBeCloseTo(r.perYarn.filter((p) => p.side === 'warp').reduce((a, p) => a + p.spindles, 0), 9);
-    }
-  });
-  it('is blank with the yarns to fix when a speed is missing, and when the loom has no output', () => {
-    const t = sampleTables();
-    t.TfoSpeeds = t.TfoSpeeds.filter((s) => !(s.tfo_type_id === 'tt2' && s.yarn_id === 'y_tpm75'));
-    const idx = buildIndex(t);
-    const f = idx.fabricsById.f_crepe;
-    const c = fabricCalc(f, idx);
-    const unit = idx.unitsById.u_2;
-    const tiles = tfoPerSide(c, unit, idx);
-    const t2 = tiles.find((x) => x.type.id === 'tt2');
-    const s = tfoSpindlesPerLoom(c, t2, loomPerDay(c, f, unit, 1, 190));
-    expect(s.total).toBeNull();
-    expect(s.missing.map((y) => y.yarn.id)).toEqual(['y_tpm75']);
-    const none = tfoSpindlesPerLoom(c, tiles[0], loomPerDay(c, f, unit, 1, 280));
-    expect(none.total).toBeNull();
-    expect(none.noLoom).toBe(true);
-  });
-});
-
 describe('"Set …" links', () => {
   it('a missing TFO speed opens the unit page with Add speed filled in', async () => {
     const t = sampleTables();
@@ -82,18 +48,17 @@ describe('"Set …" links', () => {
     await open('#/fabric/f_crepe', t);
     await screen.findByText('Sale rate');
     const tile = [...document.querySelectorAll('.tiles .tile.tfo')].find((x) => x.textContent.includes('M/C 13–16'));
-    expect(tile.textContent).toContain('Set the TFO speed of every TPM yarn above');
     fireEvent.click(within(tile).getByRole('button', { name: /Set TFO speed/ }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/unit\/u_2\?speedYarn=y_tpm75&speedType=tt2$/));
     const sheet = await screen.findByRole('dialog', { name: 'Add speed' });
     expect(within(sheet).getByLabelText('TPM yarn').value).toBe('y_tpm75');
     expect(within(sheet).getByLabelText('TFO type').value).toBe('tt2');
-    // the unit card on the fabric page links too
+    // the Spindle requirement section links too (1.40.0)
     cleanup();
     await open('#/fabric/f_crepe', t);
     await screen.findByText('Sale rate');
-    const unitLinks = document.querySelectorAll('#sec-units .fix-link');
-    expect([...unitLinks].some((b) => /No speed set for this TFO type/.test(b.textContent))).toBe(true);
+    const reqLinks = document.querySelectorAll('#sec-spindles .fix-link');
+    expect([...reqLinks].some((b) => /Set speed/.test(b.textContent))).toBe(true);
   });
 
   it('a missing loom RPM opens Edit on that RPM box', async () => {

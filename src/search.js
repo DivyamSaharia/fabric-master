@@ -8,7 +8,7 @@ import { local } from './storage.js';
 // Sections of the fabric page, in page order. The first six are also the jump buttons.
 export const FABRIC_SECTIONS = [
   ['sec-summary', 'Summary'], ['sec-rates', 'Rates'], ['sec-construction', 'Construction'], ['sec-costing', 'Costing'],
-  ['sec-units', 'Units'], ['sec-production', 'Production'], ['sec-rpm', 'Try a loom RPM'], ['sec-beam', 'Beam length'],
+  ['sec-units', 'Units'], ['sec-spindles', 'Spindle requirement'], ['sec-production', 'Production'], ['sec-rpm', 'Try a loom RPM'], ['sec-beam', 'Beam length'],
   ['sec-sale-rates', 'Sale rate history'],
 ];
 

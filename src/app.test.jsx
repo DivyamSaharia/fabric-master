@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/preact';
+import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/preact';
 import { App } from './app.jsx';
 import { answer } from './testUtil.js';
 import { sampleTables } from './sampleData.js';
@@ -63,9 +63,11 @@ describe('every screen renders with demo data', () => {
     expect(screen.getAllByText(/22\.59/).length).toBeGreaterThan(0);
     // single panna uses the fabric's RPM and the unit's loom efficiency; no double panna RPM is set
     expect(screen.getAllByText('M/C 1–12').length).toBeGreaterThan(0);
-    expect(screen.getByText('130 spindles')).toBeTruthy();
-    expect(screen.getByText('112 spindles')).toBeTruthy();
-    expect(screen.getAllByText('Set double panna RPM on the fabric').length).toBeGreaterThan(0);
+    // Spindle requirement (1.40.0): weft only (the warp has no TPM yarn); 280 cm has no double panna RPM
+    const req = document.querySelector('#sec-spindles');
+    expect(req.querySelector('tbody tr').textContent).toContain('Toyota 190 cm');
+    expect([...req.querySelectorAll('tbody tr:first-child td')].map((c) => c.textContent)).toEqual(['—', '130', '—', '112']);
+    expect(req.textContent).toContain('Set double panna RPM');
     expect(screen.getByText('+₹0.042 / pick')).toBeTruthy();
     expect(screen.getByText('Realisation without VATAV')).toBeTruthy();
     expect(screen.getByText('Realisation with VATAV')).toBeTruthy();
@@ -116,14 +118,8 @@ describe('every screen renders with demo data', () => {
     expect(tfo[0].textContent).toContain('90% eff. assumed');
     expect(tfo[1].textContent).toContain('M/C 13–16');
     expect(tfo[1].textContent).toContain('28.6 kg');
-    // spindles per loom (1.39.0): same figure as the unit card's single panna spindles, one line per width with output
-    const sp = spindlesForUnit(cc, ix.fabricsById.f_crepe, ix.unitsById.u_2, ix, 1);
-    for (const [i, t] of tfo.entries()) {
-      const s0 = sp.find((x) => t.textContent.includes(x.type.name));
-      expect(t.querySelector('.t-spin').textContent).toContain(`Spindles one loom needs · 190 cm${fmt.int(s0.total)}`);
-      expect(t.querySelectorAll('.t-spin-row').length).toBe(1);
-      expect(i).toBeLessThan(2);
-    }
+    // 1.40.0: the TFO tiles hold kg per side only; spindles live in the Spindle requirement section
+    for (const t of tfo) expect(t.querySelector('.t-spin')).toBeNull();
     // folds back
     fireEvent.click(document.querySelector('.tiles .fold-tile'));
     expect(document.querySelectorAll('.tiles .tile').length).toBe(9);
@@ -132,7 +128,7 @@ describe('every screen renders with demo data', () => {
     expect(screen.getByText('Spindle profitability')).toBeTruthy();
     // production centre: per unit, per loom group
     expect(screen.getByText('Production centre')).toBeTruthy();
-    expect(screen.getByText('24 looms · single panna · 800 RPM')).toBeTruthy();
+    expect(within(document.querySelector('#sec-production')).getByText('24 looms · single panna · 800 RPM')).toBeTruthy();
     cleanup();
     await open('#/fabric/f_crepe/edit');
     expect(await screen.findByLabelText(/Transportation/)).toBeTruthy();

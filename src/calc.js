@@ -635,24 +635,54 @@ export function tfoPerSide(calc, unit, idx) {
   });
 }
 
-// Spindles one loom needs for its TPM yarns on one TFO type (1.39.0, fabric page TFO per side tile).
-// tile: one entry of tfoPerSide(); loom: a loomPerDay() result. A yarn's spindles = its kg per loom per day (shortage
-// included, as in spindlesForUnit) ÷ its kg per spindle per day on this TFO type. Null total while the loom has no output
-// or any TPM yarn has no speed on this type (missing: those yarns).
-export function tfoSpindlesPerLoom(calc, tile, loom) {
-  const missing = tile.yarns.filter((y) => y.kgPerSide === null);
-  if (!loom || loom.mPerDay === null) return { total: null, warp: null, weft: null, missing, noLoom: true };
-  if (missing.length) return { total: null, warp: null, weft: null, missing, noLoom: false };
-  let warp = 0, weft = 0;
-  for (const x of calc.tpmLines) {
-    const y = tile.yarns.find((o) => o.yarn.id === x.yarn.id);
-    const q = y.kgPerSide / tile.perSide;
-    const kg = x.gpm !== null ? (loom.mPerDay * x.gpm) / 1000 : null;
-    if (kg === null || !q) return { total: null, warp: null, weft: null, missing, noLoom: false };
-    if (x.line.side === 'warp') warp += kg / q;
-    else weft += kg / q;
+// Spindle requirement (1.40.0, fabric page): for one unit with TFO, one row per loom width of a make (a dobby and a plain
+// group of the same make and width are one row; their looms add up), and for every TFO type of the unit the spindles one
+// loom needs for its warp TPM yarns and for its weft TPM yarns, each worked out on its own (no total).
+// A cell's spindles = the kg of that side's TPM yarn(s) one loom uses per day (shortage included) ÷ kg one spindle twists
+// per day on that TFO type (kgPerSide ÷ spindles per side; the RPM is stored already × 2). Cell states:
+//   none (no TPM yarn on that side) · value · speed (a TPM yarn has no speed, or an incomplete one, on this type; fix = speedYarn)
+//   · blank (the kg is unknown: no yarn weight). A row with no loom RPM has noRpm = rpmField and no cells.
+export function spindleRequirement(calc, fabric, unit, idx) {
+  if (!unitHasTfo(calc, unit, idx)) return null;
+  const tiles = tfoPerSide(calc, unit, idx);
+  const rows = [];
+  for (const g of productionForUnit(calc, fabric, unit, idx)) {
+    const width = num(g.group.reed_width_cm);
+    const make = String(g.group.make || '').trim();
+    let row = rows.find((r) => r.width === width && r.make === make);
+    if (!row) {
+      row = { make, width, sheddings: [], looms: null, panna: g.panna, loom: g.loom, noRpm: false, cells: [] };
+      rows.push(row);
+    }
+    const sh = String(g.group.shedding || '').trim();
+    if (sh && !row.sheddings.includes(sh)) row.sheddings.push(sh);
+    if (g.looms !== null) row.looms = (row.looms || 0) + g.looms;
   }
-  return { total: warp + weft, warp, weft, missing, noLoom: false };
+  for (const row of rows) {
+    const loom = row.loom;
+    if (!row.panna || !loom) { row.noRpm = false; row.reason = 'Reed space wider than this loom'; continue; }
+    if (!loom.rpm) { row.noRpm = loom.rpmField; row.reason = loom.reason; continue; }
+    row.cells = tiles.map((tile) => {
+      const side = (name) => {
+        const lines = calc.tpmLines.filter((x) => x.line.side === name);
+        if (!lines.length) return { state: 'none', value: null };
+        let total = 0, fix = null, blank = false;
+        for (const x of lines) {
+          const y = tile.yarns.find((o) => o.yarn.id === x.yarn.id);
+          if (!y || y.kgPerSide === null) { if (!fix) fix = x.yarn.id; continue; }
+          const q = y.kgPerSide / tile.perSide;
+          const kg = loom.mPerDay !== null && x.gpm !== null ? (loom.mPerDay * x.gpm) / 1000 : null;
+          if (kg === null || !q) { blank = true; continue; }
+          total += kg / q;
+        }
+        if (fix) return { state: 'speed', value: null, speedYarn: fix };
+        if (blank) return { state: 'blank', value: null };
+        return { state: 'value', value: total };
+      };
+      return { type: tile.type, warp: side('warp'), weft: side('weft') };
+    });
+  }
+  return { unit, tiles, rows, perSide: tiles.length ? tiles[0].perSide : 252, warpYarns: calc.tpmLines.filter((x) => x.line.side === 'warp').map((x) => x.yarn.name), weftYarns: calc.tpmLines.filter((x) => x.line.side !== 'warp').map((x) => x.yarn.name) };
 }
 
 // ---------- formatting ----------

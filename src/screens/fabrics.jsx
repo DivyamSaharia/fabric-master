@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, tfoPerSide, tfoSpindlesPerLoom, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
+import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, spindleRequirement, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
@@ -491,7 +491,7 @@ function RangeRow({ label, min, max, onChange }) {
 // Jump buttons that stay under the fabric page's title (B1 a). The button for the part on screen is lit: on a phone
 // the last section whose top has passed the top bar; on a laptop (two columns, 1.27.0) the first section, in page
 // order, that shows in the top part of the window (as the CFM dashboard does).
-const JUMPS = FABRIC_SECTIONS.slice(0, 6);
+const JUMPS = FABRIC_SECTIONS.filter(([id]) => id !== 'sec-spindles').slice(0, 6);
 const headerHeight = () => {
   const h = typeof document !== 'undefined' ? document.querySelector('.navbar') : null;
   return h ? h.offsetHeight : 0;
@@ -835,13 +835,7 @@ export function FabricDetail({ id }) {
             <div class="t-sub">assign a unit to see it</div>
           </div>
         )}
-        {tfoTiles.map((t) => {
-          // spindles one loom needs on this TFO type, per loom width with an output (1.39.0); a width with no RPM is left out
-          const widths = dayTiles.filter((d) => d.loom && d.loom.mPerDay !== null);
-          const missing = t.yarns.filter((y) => y.kgPerSide === null);
-          const hasWarp = t.yarns.some((y) => y.sides.includes('warp'));
-          const hasWeft = t.yarns.some((y) => y.sides.includes('weft'));
-          return (
+        {tfoTiles.map((t) => (
           <div class="tile span tfo">
             <div class="t-label">TFO per side · {t.type.name}</div>
             <div class="t-lines">
@@ -853,30 +847,8 @@ export function FabricDetail({ id }) {
               ))}
             </div>
             <div class="t-sub">per side per day · {fmt.int(t.perSide)} spindles · {t.eff !== null ? `${fmt.n(t.eff, t.eff % 1 ? 1 : 0)}% eff. assumed` : 'efficiency per yarn as set'} · {tfoUnit.name}</div>
-            <div class="t-lines t-spin">
-              {widths.map((d) => {
-                const sp = tfoSpindlesPerLoom(calc, t, d.loom);
-                return (
-                  <div class="t-spin-row">
-                    <div class="t-line">
-                      <span class="t-k">Spindles one loom needs{d.width ? ` · ${fmt.int(d.width)} cm` : ''}</span>
-                      <span class="t-v">{sp.total !== null ? fmt.int(sp.total) : '—'}</span>
-                    </div>
-                    {sp.total === null && missing.length ? <div class="t-split-note">Set the TFO speed of every TPM yarn above to see it</div> : null}
-                    {sp.total !== null ? <div class="t-split-note">{[hasWarp ? `Warp ${fmt.int(Math.round(sp.warp))}` : null, hasWeft ? `Weft ${fmt.int(hasWarp ? Math.round(sp.total) - Math.round(sp.warp) : sp.total)}` : null, `${d.panna === 2 ? 'double' : 'single'} panna`, `${fmt.int(d.loom.rpm)} RPM`].filter(Boolean).join(' · ')}</div> : null}
-                  </div>
-                );
-              })}
-              {!widths.length ? (
-                <div class="t-line">
-                  <span class="t-k">Spindles one loom needs</span>
-                  <span class="t-v"><span class="t-miss">{dayTiles.length && dayTiles[0].loom && noRpm(dayTiles[0].loom) ? <LoomReason loom={dayTiles[0].loom} fabricId={id} text="Set the loom RPM" /> : 'needs loom output'}</span></span>
-                </div>
-              ) : null}
-            </div>
           </div>
-          );
-        })}
+        ))}
       </div>
 
       <TempPriceSection
@@ -997,11 +969,13 @@ export function FabricDetail({ id }) {
         </Section>
       )}
 
-      <Section id="sec-units" header="Units · profit per pick" footer={`Profit per pick uses realisation with VATAV.${calc.tpmLines.length && units.some((u) => truthy(u.has_tfo)) ? ' Spindles are per loom, per TFO type.' : ''}`}>
+      <Section id="sec-units" header="Units · profit per pick" footer="Profit per pick uses realisation with VATAV.">
         {units.map((u) => <UnitCard unit={u} fabric={fabric} calc={calc} idx={idx} />)}
         {!units.length ? <Row label="Not in any unit yet" sub="Assign it to see profit per pick and spindles." /> : null}
         <button type="button" class="add-row" onClick={() => setAssignOpen(true)}><Icon.plus size={20} />{units.length ? 'Change units' : 'Assign to units'}</button>
       </Section>
+
+      <SpindleRequirement units={units} fabric={fabric} calc={calc} idx={idx} />
 
       {units.length ? (
         <Section id="sec-production" header="Production centre" footer="Per loom per day, shortage included." guide="fabric">
@@ -1056,6 +1030,96 @@ export function FabricDetail({ id }) {
       <AssignSheet open={assignOpen} onClose={() => setAssignOpen(false)} fabric={fabric} idx={idx} />
       <PhotoSheet photo={viewer} onClose={() => setViewer(null)} />
     </div>
+  );
+}
+
+// Spindle requirement (1.40.0): per unit with TFO, a matrix of loom width per make × TFO type (warp, weft): the spindles one
+// loom needs per day. A phone shows one card per loom row instead of the table.
+const PHONE_QUERY = '(max-width: 520px)';
+function usePhone() {
+  const mq = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE_QUERY) : null);
+  const [phone, setPhone] = useState(() => { const m = mq(); return m ? m.matches : false; });
+  useEffect(() => {
+    const m = mq();
+    if (!m) return undefined;
+    const f = () => setPhone(m.matches);
+    f();
+    if (m.addEventListener) m.addEventListener('change', f);
+    else m.addListener(f);
+    return () => (m.removeEventListener ? m.removeEventListener('change', f) : m.removeListener(f));
+  }, []);
+  return phone;
+}
+const reqLabel = (r) => `${[r.make, r.width ? `${fmt.int(r.width)} cm` : null].filter(Boolean).join(' ') || 'Looms'}${r.sheddings.length ? ` · ${r.sheddings.join(', ')}` : ''}`;
+const reqSub = (r) => [r.looms ? `${fmt.int(r.looms)} looms` : null, r.panna ? `${r.panna === 2 ? 'double' : 'single'} panna` : null, r.loom && r.loom.rpm ? `${fmt.int(r.loom.rpm)} RPM` : null].filter(Boolean).join(' · ');
+const rpmFixText = (row) => `Set ${row.noRpm === 'loom_rpm_dp' ? 'double' : 'single'} panna RPM`;
+
+export function SpindleRequirement({ units, fabric, calc, idx }) {
+  const phone = usePhone();
+  const reqs = calc.tpmLines.length ? units.map((u) => spindleRequirement(calc, fabric, u, idx)).filter(Boolean) : [];
+  if (!reqs.length) return null;
+  const cell = (c, unit) => {
+    if (c.state === 'value') return <span class="tnum strong">{fmt.int(Math.round(c.value))}</span>;
+    if (c.state === 'speed') return <FixLink to={speedPath(unit.id, c.speedYarn, c.typeId)}>Set speed</FixLink>;
+    return <span class="sr-none">—</span>;
+  };
+  const withType = (c, type) => ({ ...c, typeId: type.id });
+  const names = (a) => [...new Set(a)].join(', ');
+  const foot = [reqs[0].warpYarns.length ? `Warp: ${names(reqs[0].warpYarns)}.` : null, reqs[0].weftYarns.length ? `Weft: ${names(reqs[0].weftYarns)}.` : null, 'Spindles = kg one loom uses per day ÷ kg one spindle twists per day on that machine type.'].filter(Boolean).join(' ');
+  return (
+    <Section id="sec-spindles" header="Spindle requirement · per loom per day" footer={foot}>
+      {reqs.map((req) => { const unit = req.unit; return (
+      <div class="unit-card sreq">
+        <div class="unit-head">
+          <div class="row-label strong">{unit.name}</div>
+          <div class="row-sub">{fmt.int(req.perSide)} spindles per side · shortage included</div>
+        </div>
+        {!req.rows.length ? <div class="row-sub">No loom groups of this unit can run this fabric.</div> : null}
+        {req.rows.length && !phone ? (
+          <div class="sreq-scroll">
+            <table class="sreq-table">
+              <thead>
+                <tr>
+                  <th rowSpan={2} class="sr-first">Loom</th>
+                  {req.tiles.map((t) => <th colSpan={2} class="sr-type">{t.type.name}</th>)}
+                </tr>
+                <tr>{req.tiles.map(() => <><th class="sr-side">Warp</th><th class="sr-side">Weft</th></>)}</tr>
+              </thead>
+              <tbody>
+                {req.rows.map((r) => (
+                  <tr>
+                    <th scope="row" class="sr-first"><div class="sr-name">{reqLabel(r)}</div>{reqSub(r) ? <div class="sr-sub">{reqSub(r)}</div> : null}</th>
+                    {r.cells.length ? r.cells.map((c) => <><td class="sr-cell">{cell(withType(c.warp, c.type), unit)}</td><td class="sr-cell">{cell(withType(c.weft, c.type), unit)}</td></>) : (
+                      <td colSpan={req.tiles.length * 2} class="sr-fix">{r.noRpm ? <FixLink to={rpmPath(fabric.id, r.noRpm)}>{rpmFixText(r)}</FixLink> : <span class="sr-none">{r.reason}</span>}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {req.rows.length && phone ? req.rows.map((r) => (
+          <div class="sreq-card">
+            <div class="pan-head"><span class="pan-label">{reqLabel(r)}</span></div>
+            {reqSub(r) ? <div class="row-sub">{reqSub(r)}</div> : null}
+            {r.cells.length ? (
+              <div class="sreq-types">
+                {r.cells.map((c) => (
+                  <div class="spin">
+                    <div class="s-label">{c.type.name}</div>
+                    <div class="sr-line"><span class="s-note">Warp</span>{cell(withType(c.warp, c.type), unit)}</div>
+                    <div class="sr-line"><span class="s-note">Weft</span>{cell(withType(c.weft, c.type), unit)}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div class="sr-fix">{r.noRpm ? <FixLink to={rpmPath(fabric.id, r.noRpm)}>{rpmFixText(r)}</FixLink> : <span class="sr-none">{r.reason}</span>}</div>
+            )}
+          </div>
+        )) : null}
+      </div>
+      ); })}
+    </Section>
   );
 }
 
@@ -1159,9 +1223,7 @@ export function UnitCard({ unit, fabric, calc, idx }) {
           <span class={`pan-note tnum ${sp.value >= 0 ? 'good' : 'bad'}`}>{fmt.spin(sp.value)} / pick / spindle</span>
         </div>
       ) : null}
-      {/* spindles per TFO type only: warp and weft kg live in the Production centre (B1 c) */}
-      {unitHasTfo(calc, unit, idx) ? <PanBlocks calc={calc} fabric={fabric} unit={unit} idx={idx} /> : null}
-    </div>
+          </div>
   );
 }
 

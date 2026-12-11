@@ -917,7 +917,6 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
 .shell.wide .tile.fold-tile { grid-column: 1 / -1; }
 .fold-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; border: 0; background: none; padding: 8px 0 2px; margin-top: 4px; border-top: 1px solid var(--sep, var(--card-edge)); font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .fold-row .pan-note { text-align: left; }
-.tile .t-spin { border-top: 1px solid var(--sep, var(--card-edge)); padding-top: 6px; margin-top: 6px; }
 .tile .t-split-note { font-size: 12px; color: var(--text-2); font-weight: 500; }
 .kind-filter { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; }
 .kind-filter .segmented { flex: 1; max-width: 260px; }
@@ -931,3 +930,21 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
 .fold-tile .link-btn.fix-link::after { inset: -4px -6px; }
 .sbox-note .link-btn.to-master { flex-basis: 100%; text-align: left; margin-top: 4px; }
 .ptable td .sbox-note .link-btn.to-master { text-align: right; }
+
+/* Spindle requirement (1.40.0) */
+.sreq-scroll { overflow-x: auto; }
+.sreq-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sreq-table th, .sreq-table td { padding: 6px 6px; text-align: right; vertical-align: middle; font-weight: 500; }
+.sreq-table .sr-first { text-align: left; padding-left: 0; }
+.sreq-table .sr-type { text-align: center; font-size: 12px; color: var(--text-2); border-bottom: 1px solid var(--sep, var(--card-edge)); }
+.sreq-table .sr-side { font-size: 12px; color: var(--text-2); }
+.sreq-table tbody tr + tr > * { border-top: 1px solid var(--sep, var(--card-edge)); }
+.sr-name { font-size: 13px; font-weight: 600; }
+.sr-sub { font-size: 12px; color: var(--text-2); font-weight: 400; }
+.sr-cell { font-size: 15px; }
+.sr-fix { text-align: left !important; font-size: 13px; }
+.sr-none { color: var(--text-2); }
+.sreq-table .fix-link, .sreq-card .fix-link { font-size: 13px; }
+.sreq-card { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--sep, var(--card-edge)); }
+.sreq-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sr-line { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 15px; }
