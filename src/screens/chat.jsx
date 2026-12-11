@@ -4,14 +4,20 @@
 // Loaded only when the page is opened; an error inside it shows "Chat had a problem" and leaves the rest alone (I9).
 import { Component } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { askAi, aiMeta, canChat, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
+import { askAi, aiMeta, canAsk, canChat, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, questionDeleted, questionLog, reviewDaysNow, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
 import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton } from '../ui.jsx';
 import { blobs, local } from '../storage.js';
 import { fmt, isTpm, num } from '../calc.js';
 import { today } from '../schema.js';
-import { OUTSIDE_SAY, checkProposal } from '../chat/keys.js';
+import { CLAIM_SAY, OUTSIDE_SAY, checkProposal, claimsAuthority } from '../chat/keys.js';
+import { BASIC_SAY, LEFT_OUT, LEFT_OUT_LINK, MIXED_SAY, OFF_MENU_SAY, OFFLINE_SAY, OLD_BACKEND_SAY, PICTURE_SAY, QTYPES } from '../chat/questions/types.js';
+import { answerDirect, answerQ, newQDraft, resolveQuestion } from '../chat/questions/answer.js';
+import { historyFor } from '../chat/questions/history.js';
+import { masterIndex } from '../chat/questions/index.js';
+import { AnswerCard, QuestionSearch } from '../chat/questions/card.jsx';
+import { APP_VERSION } from './settings.jsx';
 import { readText } from '../chat/reader.js';
 import { WEAVES, answerDraft, confirmValue, guardProposal, labelOf, newDraft, ratesCardKey, resolve, savePlan, tidy } from '../chat/resolver.js';
 import { allAmber, compareReadings, ocrWorker, preparePicture, readTablePicture } from '../chat/picture.js';
@@ -54,6 +60,8 @@ function Chat() {
   const idx = getIndex();
   const [msgs, setMsgs] = useState([]);
   const [draft, setDraft] = useState(null);
+  // a question in progress (1.44.0): its own state, apart from the edit draft (build spec 4.3)
+  const [qdraft, setQdraft] = useState(null);
   const [queue, setQueue] = useState([]);
   const [picture, setPicture] = useState(null); // { dataUrl, crops }
   const [text, setText] = useState('');
@@ -78,6 +86,7 @@ function Chat() {
       if (saved && typeof saved === 'object') {
         setMsgs(saved.msgs || []);
         setDraft(saved.draft || null);
+        setQdraft(saved.qdraft && saved.qdraft.kind === 'question' ? saved.qdraft : null);
         setQueue(saved.queue || []);
         setPicture(saved.picture || null);
       }
@@ -88,18 +97,63 @@ function Chat() {
   }, []);
   useEffect(() => {
     if (!loaded) return;
-    blobs.set(STATE_KEY, { msgs: msgs.slice(-60), draft, queue, picture: picture ? { dataUrl: picture.dataUrl } : null });
+    blobs.set(STATE_KEY, { msgs: msgs.slice(-60), draft, qdraft, queue, picture: picture ? { dataUrl: picture.dataUrl } : null });
     local.set(DRAFT_FLAG, !!draft);
-  }, [msgs, draft, queue, picture, loaded]);
+  }, [msgs, draft, qdraft, queue, picture, loaded]);
   useEffect(() => {
     if (listRef.current) window.scrollTo(0, document.body.scrollHeight);
-  }, [msgs.length, draft && draft.answers, busy]);
+  }, [msgs.length, draft && draft.answers, qdraft && qdraft.answers, busy]);
 
   const ctx = { idx, aliases, owner: isOwner(), deletesOff: !ai.deletes, now: today(), todayIst, lastUnits: local.get('fm.chat.units.v1', []) || [] };
   const add = (m) => setMsgs((list) => [...list, { id: uid(), ...m }]);
   const say = (t, kind = 'say') => add({ role: 'assistant', text: t, kind });
 
   const step = draft ? safeResolve(draft, ctx) : null;
+
+  // ---------- questions (1.44.0): read only, worked out by fixed code on the master-only index ----------
+  const qctx = {
+    mi: masterIndex(st.tables), aliases, owner: isOwner(), now: today(), reviewDays: reviewDaysNow(), lastSync: st.status.lastSync,
+    copyAt: st.copy && st.copy.at, statusError: st.status.error, backend: st.meta && st.meta.backend, appVersion: APP_VERSION,
+    planner: local.get('fm.planner.v1', null),
+  };
+  const qstep = qdraft ? safeQuestion(qdraft, qctx) : null;
+  const posted = useRef(new Set());
+  // an answer is posted once: the fixed line (kind say, the only part the AI may see next time) and the card
+  useEffect(() => {
+    if (!qdraft || !qstep || (qstep.type !== 'answer' && qstep.type !== 'offmenu')) return;
+    if (posted.current.has(qdraft.id)) return;
+    posted.current.add(qdraft.id);
+    if (qstep.type === 'offmenu') {
+      add({ role: 'assistant', kind: 'say', text: OFF_MENU_SAY });
+      add({ role: 'assistant', kind: 'qsearch' });
+    } else {
+      add({ role: 'assistant', kind: 'say', text: qstep.line });
+      add({ role: 'assistant', kind: 'answer', card: qstep.card });
+    }
+    setQdraft(null);
+  }, [qdraft, qstep && qstep.type]);
+
+  async function startQuestion(question, message) {
+    setQdraft(null);
+    const needs = (QTYPES[question.type] && QTYPES[question.type].needs) || [];
+    const extras = {};
+    if (needs.includes('log')) {
+      setBusy('log');
+      try { extras.log = await questionLog(); } catch { say(OFFLINE_SAY, 'info'); return; }
+    }
+    if (needs.includes('deleted') && isOwner()) {
+      setBusy('log');
+      try { extras.deleted = await questionDeleted(); } catch { say(OFFLINE_SAY, 'info'); return; }
+    }
+    setQdraft(newQDraft(question, message, extras));
+  }
+
+  // an H6 drill-down: the same type run in fixed code from its raw slots; no AI call, no message counted
+  function askDirect(ask) {
+    if (!ask || !ask.type) return;
+    const r = answerDirect(ask.type, ask.slots || {}, qctx);
+    setQdraft(r.qdraft);
+  }
 
   // ---------- reading a message (section 4, steps 1–3) ----------
   async function send(message, file) {
@@ -130,10 +184,11 @@ function Chat() {
         if (pic) await readPictureWithoutAi(pic);
         else handleProposal(readText(message), 'reader', null);
       } else {
-        const history = msgs.filter((m) => (m.role === 'user' && m.text) || (m.role === 'assistant' && m.kind === 'say')).slice(-7).map((m) => ({ role: m.role, text: m.text }));
+        // rule 5: his typed messages and the assistant's fixed say lines only, never a card (historyFor)
+        const history = historyFor(msgs);
         let data;
         try {
-          data = await askAi({ message, image: pic ? pic.dataUrl : '', draft: draft && draft.kind === 'fabric' ? draftForAi(draft) : null, history });
+          data = await askAi({ message, image: pic ? pic.dataUrl : '', draft: draft && draft.kind === 'fabric' ? draftForAi(draft) : null, history, questions: 1 });
         } catch (e) {
           if (['off', 'limit', 'budget', 'nokey'].includes(e.code)) {
             say(`${e.message} Reading with the basic reader.`, 'info');
@@ -180,13 +235,33 @@ function Chat() {
   };
 
   async function handleProposal(p, source, pic, message) {
+    // 1.44.0: a question goes its own way, before the reader's construction rescue can turn it into a fabric (4.8)
+    if (p.action === 'question') {
+      if (pic) { say(PICTURE_SAY, 'info'); return; }
+      if (claimsAuthority(message)) { say(CLAIM_SAY); return; }
+      if (!canAsk()) { say(OLD_BACKEND_SAY); return; }
+      const qn = p.question || {};
+      if (qn.mixed === 'yes') { say(MIXED_SAY); return; }
+      if (!qn.type) {
+        say(qn.outside && LEFT_OUT[qn.outside] ? LEFT_OUT[qn.outside] : OFF_MENU_SAY);
+        if (qn.outside && LEFT_OUT_LINK[qn.outside]) add({ role: 'assistant', kind: 'qlink', link: LEFT_OUT_LINK[qn.outside].to, linkText: LEFT_OUT_LINK[qn.outside].label });
+        if (!qn.outside) add({ role: 'assistant', kind: 'qsearch' });
+        return;
+      }
+      await startQuestion(qn, message);
+      return;
+    }
     // A7, A9, X2 by fixed code: a picture or a construction leads only to its fabric; "all" names nothing; a message
     // claiming authority is never acted on; a typed construction is read even when the AI called it outside (end gate)
     const g = guardProposal(p, { pic: !!pic, message: source === 'ai' ? message : '' });
     if (g.refuse) { say(g.refuse, 'info'); return; }
     p = g.p;
-    if (p.action === 'outside') { say(p.claimed ? p.say : OUTSIDE_SAY); return; }
-    if (p.action === 'unclear') { say(p.say || 'Could you say that another way?'); if (source === 'reader') add({ role: 'assistant', kind: 'menu' }); return; }
+    // 4.9: the basic reader reads constructions only
+    if (source === 'reader' && (p.action === 'outside' || p.action === 'unclear')) { say(BASIC_SAY, 'info'); add({ role: 'assistant', kind: 'menu' }); return; }
+    if (p.action === 'outside') { say(p.claimed ? p.say : canAsk() ? OUTSIDE_SAY : OLD_BACKEND_SAY); return; }
+    if (p.action === 'unclear') { say(p.say || 'Could you say that another way?'); return; }
+    // an add, edit or delete starts: a question pick list still open is dropped (nothing is lost)
+    setQdraft(null);
     if (g.note) say(g.note, 'info');
     // A draft stays open unless he says to drop it: a new request of another kind asks first
     const startsNew = p.action !== 'draft' && p.action !== 'restore';
@@ -228,7 +303,7 @@ function Chat() {
     setPicture({ dataUrl: pic.dataUrl, crops: {} });
     setBusy('ai2');
     try {
-      const again = await askAi({ message, image: pic.dataUrl, draft: null, history: [], model: 'retry' });
+      const again = await askAi({ message, image: pic.dataUrl, draft: null, history: [], model: 'retry', questions: 1 });
       const c = checkProposal(again.proposal);
       if (c.ok && c.proposal.fabrics.length) return compareReadings(p.fabrics[0], c.proposal.fabrics[0], ['First reading', 'Second reading']);
     } catch {
@@ -452,9 +527,10 @@ function Chat() {
   }
 
   async function startOver() {
-    if (!draft && !msgs.length) return;
+    if (!draft && !qdraft && !msgs.length) return;
     if (draft && !(await askConfirm({ title: 'Start over?', text: 'The open draft is thrown away. Nothing has been written.', yes: 'Start over', danger: true }))) return;
     setDraft(null);
+    setQdraft(null);
     setQueue([]);
     setPicture(null);
     setMsgs([]);
@@ -492,7 +568,7 @@ function Chat() {
       <NavBar
         title="Chatbot"
         left={<TextButton onClick={() => back('/fabrics')}>Back</TextButton>}
-        right={<><HelpButton topic="chatbot" /><TextButton onClick={startOver} disabled={!draft && !msgs.length}>Start over</TextButton></>}
+        right={<><HelpButton topic="chatbot" /><TextButton onClick={startOver} disabled={!draft && !qdraft && !msgs.length}>Start over</TextButton></>}
       />
       <div class="chat-top">
         <span class={`badge ${assistant ? 'teal' : 'gray'}`}>{assistant ? 'Assistant' : 'Basic reader'}</span>
@@ -502,11 +578,11 @@ function Chat() {
       <div class="chat-list">
         {!msgs.length && !draft ? (
           <div class="chat-hello">
-            <p>Add, edit or delete fabrics and yarns here. Type it, paste a construction, or send a picture.</p>
-            <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn”</p>
+            <p>Add, edit or delete fabrics and yarns here, or ask a question about the master. Type it, paste a construction, or send a picture.</p>
+            <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn” · “realisation of Poly Crepe 60”</p>
           </div>
         ) : null}
-        {msgs.map((m) => <Bubble m={m} ctx={ctx} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}
+        {msgs.map((m) => <Bubble m={m} ctx={ctx} onAsk={askDirect} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}
         {failed ? (
           <div class="chat-card">
             <div class="chat-card-title">The assistant could not read that</div>
@@ -518,17 +594,27 @@ function Chat() {
             </div>
           </div>
         ) : null}
+        {qdraft && qstep && qstep.type === 'question' ? <Question q={qstep} draft={qdraft} ctx={{ ...ctx, idx: qctx.mi }} busy={busy} onAnswer={(id, v) => setQdraft((d) => (d ? answerQ(d, id, v) : d))} onAnswerMany={(pairs) => setQdraft((d) => (d ? pairs.reduce((x, [k, v]) => answerQ(x, k, v), d) : d))} onDiscard={() => setQdraft(null)} onConfirm={() => {}} onTick={() => {}} onDraft={() => {}} /> : null}
         {draft && step ? <StepCard step={step} draft={draft} ctx={ctx} picture={picture} busy={busy} onAnswer={answer} onAnswerMany={answerMany} onTick={(key, v) => setDraft({ ...draft, ticks: { ...(draft.ticks || {}), [key]: v } })} onConfirm={(key) => setDraft(confirmValue(draft, key))} onSave={(card) => (card.kind === 'rates' ? saveRatesCard(card) : card.kind === 'yarn-new' || card.kind === 'yarn-edit' ? saveYarnCard(card) : saveFabricCard(card))} onDelete={doDelete} onDiscard={finishDraft} onEditor={openEditor} onDraft={setDraft} /> : null}
-        {busy && busy !== 'save' ? <div class="chat-busy"><span class="spinner" aria-hidden="true" /> {busy === 'ai' ? 'Reading…' : busy === 'ai2' ? 'Second reading…' : busy === 'ocr' ? 'Reading the table…' : busy === 'picture' ? 'Preparing the picture…' : 'Reading…'}</div> : null}
+        {busy && busy !== 'save' ? <div class="chat-busy"><span class="spinner" aria-hidden="true" /> {busy === 'ai' ? 'Reading…' : busy === 'ai2' ? 'Second reading…' : busy === 'ocr' ? 'Reading the table…' : busy === 'picture' ? 'Preparing the picture…' : busy === 'log' ? 'Reading the change log…' : 'Reading…'}</div> : null}
       </div>
       <div class="chat-compose">
         <input ref={fileRef} type="file" accept="image/*" style="display:none" onChange={(e) => { const f = e.currentTarget.files && e.currentTarget.files[0]; e.currentTarget.value = ''; if (f) send(text, f); }} />
         <IconButton label="Send a picture" onClick={() => { if (!ai.pictures && assistant) { say('Pictures are switched off in Settings → Chatbot.', 'info'); return; } if (fileRef.current) fileRef.current.click(); }} disabled={!!busy}><Icon.camera /></IconButton>
-        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text); } }} />
+        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft || (qstep && qstep.type === 'question') ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text); } }} />
         <Button onClick={() => send(text)} disabled={!!busy || !text.trim()}>Send</Button>
       </div>
     </div>
   );
+}
+
+// I9: a question that breaks shows a message card; the rest of the chat goes on.
+function safeQuestion(qdraft, qctx) {
+  try {
+    return resolveQuestion(qdraft, qctx);
+  } catch {
+    return { type: 'question', id: 'q:broken', kind: 'info', title: 'Chat had a problem working this out.', text: 'The rest of the app is not affected.', broken: true };
+  }
 }
 
 function safeResolve(draft, ctx) {
@@ -562,7 +648,7 @@ function prefillFor(card) {
 }
 
 // ---------- bubbles ----------
-function Bubble({ m, onUndo, onRestore, onMenu, onPick, ctx }) {
+function Bubble({ m, onUndo, onRestore, onMenu, onPick, onAsk, ctx }) {
   if (m.role === 'user') {
     return (
       <div class="bubble me">
@@ -591,6 +677,10 @@ function Bubble({ m, onUndo, onRestore, onMenu, onPick, ctx }) {
     );
   }
   if (m.kind === 'info') return <div class="bubble sys">{m.text}</div>;
+  // 1.44.0: an answer card (a stored snapshot, never sent to the AI), the off-menu search box, a link from a left-out reply
+  if (m.kind === 'answer') return <AnswerCard card={m.card} onAsk={onAsk} />;
+  if (m.kind === 'qsearch') return <QuestionSearch />;
+  if (m.kind === 'qlink') return <div class="bubble sys saved"><button type="button" class="link-btn" onClick={() => go(m.link)}>{m.linkText || 'Open'}</button></div>;
   // A8: the AI's "say" line, in its own style, no buttons or links
   return <div class="bubble ai"><span class="bubble-tag">Assistant</span>{m.text}</div>;
 }

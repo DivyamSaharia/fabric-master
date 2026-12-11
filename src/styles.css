@@ -1067,3 +1067,28 @@ button.rchip { cursor: pointer; }
 .reed-opt.main { grid-template-columns: 28px 1fr minmax(72px, auto); }
 .reed-hint { margin-top: 6px; font-size: 13px; color: var(--accent-ink); background: var(--accent-tint); border-radius: 8px; padding: 6px 10px; }
 .reed-sum.bad .reed-sum-line:not(.bad) { color: var(--amber); }
+
+/* ---------- Chatbot answer cards (1.44.0) ---------- */
+.q-card .chat-card-title { margin-bottom: 6px; }
+.q-block { margin: 8px 0; }
+.q-card .group.flush-card { margin: 8px 0; }
+.q-kv .row, .q-list .row { min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
+.q-kv .row-label, .q-list .row-label { font-size: 15px; }
+.q-kv .row-value { max-width: 62%; }
+.q-val { color: var(--text); font-weight: 500; }
+.q-title { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 10px 4px 4px; }
+.q-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; padding: 0 4px; }
+.q-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.q-table th, .q-table td { padding: 6px 8px; border-bottom: 0.5px solid var(--sep); text-align: left; vertical-align: top; }
+.q-table thead th { font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; border-bottom: 1px solid var(--sep); }
+.q-table .r { text-align: right; }
+.q-table td.r { white-space: nowrap; }
+.q-table tr:last-child td, .q-table tr:last-child th { border-bottom: 0; }
+.q-table .q-total td { font-weight: 600; border-top: 1px solid var(--sep); }
+.q-side tbody th { font-weight: 400; color: var(--text-2); min-width: 128px; }
+.q-side thead th.r { white-space: normal; min-width: 84px; }
+.q-side td { font-weight: 500; }
+.q-more { margin: 4px 4px 0; }
+.q-notes { margin: 8px 4px 0; display: flex; flex-direction: column; gap: 3px; }
+.q-btns .btn { flex: 1 1 160px; }
+.q-foot { margin: 10px 4px 0; font-size: 12px; color: var(--text-3); }

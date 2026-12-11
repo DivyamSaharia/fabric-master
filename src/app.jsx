@@ -65,7 +65,7 @@ function resolve({ path, query }) {
     case 'fabric':
       if (b === 'new') return { tab: 'fabrics', modal: true, el: <FabricEdit key="new" /> };
       if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} focus={query.focus} /> };
-      return { tab: 'fabrics', el: <FabricDetail key={b} id={b} /> };
+      return { tab: 'fabrics', el: <FabricDetail key={b} id={b} query={query} /> };
     case 'yarns':
       if (b === 'review') return { tab: 'yarns', sub: 'review', el: <RateReview key={query.fabric || 'all'} query={query} /> };
       return { tab: 'yarns', el: <YarnList /> };

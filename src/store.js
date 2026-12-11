@@ -1366,6 +1366,14 @@ export async function chatRestoreItem(deleteId) {
 
 export const listDeleted = () => (canChat() ? backend.chatDeleted() : Promise.resolve([]));
 
+// ---------- Chatbot questions (1.44.0, backend v19) ----------
+// Questions need backend v19 (its form carries the question; older scripts send questions to "outside"). Demo answers them.
+export const canAsk = () => backend.mode === 'demo' || (num(state.meta && state.meta.backend) ?? 0) >= 19;
+// Read only, marked as a question: the backend refuses every write with via 'question' and leaves out access and
+// settings lines (build spec 2.7). The last 500 changes are the most the backend sends.
+export const questionLog = () => backend.log(500, 'question');
+export const questionDeleted = () => (canChat() ? backend.chatDeleted('question') : Promise.resolve([]));
+
 // Learned names (section 14): read when the chat opens; written after a save (S8). Shared by everyone with a key.
 const CHAT_NAMES_CACHE = 'fm.chatNames.cache.v1';
 let chatNamesList = null;

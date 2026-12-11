@@ -221,10 +221,42 @@ function aiSettings() {
 }
 
 // Demo mode's canned AI: the basic reader reads constructions; a few plain-word forms are read by rules; the rest is outside.
+// Demo mode's canned questions (1.44.0, build spec 8.8). Each message shape maps to one question type with its slots as
+// written; checkProposal checks it like a real answer. Returns null when the message is not one of these shapes.
+const Q = (type, slots = {}) => checkProposal({ action: 'question', question: { type, ...slots } }).proposal;
+export function demoQuestion(m) {
+  const t = m.replace(/[?.!]+$/, '').trim();
+  let d;
+  if (/\band make\b/i.test(t)) return checkProposal({ action: 'question', question: { mixed: 'yes' } }).proposal;
+  if (/^weather\b/i.test(t)) return checkProposal({ action: 'outside' }).proposal;
+  if (/^average rs of all fabrics$/i.test(t)) return Q('', { outside: '' });
+  if (/^pending orders\b/i.test(t)) return Q('', { outside: 'not_in_app' });
+  if ((d = t.match(/^realisation of (.+)$/i))) return Q('F1', { fabrics: [d[1]] });
+  if ((d = t.match(/^profit of (.+?)(?: at (.+))?$/i))) return Q('F2', { fabrics: [d[1]], unit: d[2] || '' });
+  if ((d = t.match(/^gsm of (.+)$/i))) return Q('F16', { fabrics: [d[1]] });
+  if ((d = t.match(/^construction of (.+)$/i))) return Q('F15', { fabrics: [d[1]] });
+  if ((d = t.match(/^what if (.+?) at (.+)$/i))) return Q('F7', { fabrics: [d[1]], numbers: { rate: d[2] } });
+  if ((d = t.match(/^minimum price for (.+)$/i))) return Q('F11', { fabrics: [d[1]] });
+  if ((d = t.match(/^rm cost of (.+)$/i))) return Q('F12', { fabrics: [d[1]] });
+  if ((d = t.match(/^rates of (.+)$/i))) return Q('F14', { fabrics: [d[1]] });
+  if ((d = t.match(/^compare (.+?) and (.+)$/i))) return Q('C1', { fabrics: [d[1], d[2]] });
+  if ((d = t.match(/^top (\S+)$/i))) return Q('C3', { numbers: { n: d[1] } });
+  if ((d = t.match(/^which fabrics use (.+)$/i))) return Q('L1', { yarn: d[1] });
+  if ((d = t.match(/^looms of (.+)$/i))) return Q('U2', { unit: d[1] });
+  if (/^latest plan totals$/i.test(t)) return Q('P2', { plans: ['latest'] });
+  if ((d = t.match(/^who changed (.+)$/i))) return Q('H1', { fabrics: [d[1]] });
+  if ((d = t.match(/^where do i (.+)$/i))) return Q('A1', { words: d[1] });
+  if (/^what is new$/i.test(t)) return Q('A3');
+  if ((d = t.match(/^(.+?) rate$/i))) return Q('Y1', { yarn: d[1] });
+  return null;
+}
+
 export function demoProposal(message) {
   const m = String(message || '').trim();
   const low = m.toLowerCase();
   let d;
+  const asked = demoQuestion(m);
+  if (asked) return asked;
   if ((d = low.match(/^(?:delete|remove)\s+(?:the\s+)?(?:(fabric|yarn)\s+)?(.+)$/))) return checkProposal({ action: d[1] === 'yarn' ? 'delete_yarn' : 'delete_fabric', delete: { kind: d[1] || '', item: d[2] }, say: 'I read this as a delete. Check the card.' }).proposal;
   if ((d = low.match(/^restore\s+(.+)$/))) return checkProposal({ action: 'restore', delete: { kind: '', item: d[1] }, say: 'I read this as a restore.' }).proposal;
   if ((d = m.match(/^(?:make|set|change)\s+(.+?)\s+(pick|ppi|rs|reed|price|weave)\s+(?:to\s+)?(.+)$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: d[2].toLowerCase() === 'ppi' ? 'pick' : d[2].toLowerCase(), how: 'set', value: d[3] }], say: 'I read this as a change to the open draft.' }).proposal;
@@ -464,8 +496,9 @@ export function sheetBackend(url, key, { onWrite } = {}) {
     },
     chatDelete: (p) => call('chatDelete', { ...p, via: p.from === 'page' ? '' : 'chat' }),
     chatRestore: (p) => call('chatRestore', p),
-    async chatDeleted() {
-      return (await call('chatDeleted')).deleted || [];
+    // via 'question' (1.44.0): a read for a Chatbot question; the backend does not clear old deletes then
+    async chatDeleted(via) {
+      return (await call('chatDeleted', via ? { via } : {})).deleted || [];
     },
     async chatNames() {
       return (await call('chatNames')).names || [];
@@ -499,8 +532,9 @@ export function sheetBackend(url, key, { onWrite } = {}) {
       return data.url || null;
     },
     // Change log, newest first: { when, who, action, type, item, details, ref }
-    async log(limit = 200) {
-      const data = await call('log', { limit });
+    // via 'question' (1.44.0): the backend sends only fabric, yarn, unit and plan lines (never access or settings)
+    async log(limit = 200, via) {
+      const data = await call('log', via ? { limit, via } : { limit });
       return data.entries || [];
     },
     // Names confirmed in the photo import, kept in their own spreadsheet ("Fabric Master – Sheet Names").

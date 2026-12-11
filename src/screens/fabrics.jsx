@@ -3,8 +3,9 @@ import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, rev
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
-  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, toast, useStore,
+  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, setTempDelta, setTempPrice, setTempRate, setTempRpm, toast, useStore,
 } from '../store.js';
+import { readTry } from '../tryLink.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { local } from '../storage.js';
@@ -589,8 +590,35 @@ function FixReason({ fix, unitId, fabricId, text }) {
   return text || null;
 }
 
-export function FabricDetail({ id }) {
+// A "Try … on the fabric page" link from the Chatbot (1.44.0): the page puts the value in its own Try box with the
+// store's setter, as if typed here, then drops the query so back, reload or a shared address never apply it again.
+function useTryLink(id, query) {
+  const q = query || {};
+  useEffect(() => {
+    const t = readTry(q, id, getIndex());
+    if (!t) return;
+    if (t.bad) {
+      toast('That try link is out of date.');
+      replace(`/fabric/${id}`);
+      return;
+    }
+    if (t.kind === 'sale') setTempPrice(id, t.value);
+    else if (t.kind === 'yarn') setTempRate(t.yarnId, t.value);
+    else if (t.kind === 'rpm') setTempRpm(id, t.which, t.value);
+    else if (t.kind === 'delta') setTempDelta(t.yarnId, t.value);
+    toast(`Trying ${t.label} here. It clears when you leave this fabric.`);
+    replace(`/fabric/${id}`);
+    const sec = t.kind === 'sale' ? 'sec-rates' : t.kind === 'rpm' ? 'sec-rpm' : 'sec-yarn-rates';
+    setTimeout(() => {
+      const el = typeof document !== 'undefined' ? document.getElementById(sec) : null;
+      if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerHeight() - 6));
+    }, 150);
+  }, [id, q.try, q.v, q.y, q.w]);
+}
+
+export function FabricDetail({ id, query }) {
   useStore();
+  useTryLink(id, query);
   const idx = getIndex();
   const fabric = idx.fabricsById[id];
   const fileRef = useRef(null);
@@ -877,7 +905,7 @@ export function FabricDetail({ id }) {
       <TempRpmSection fabric={fabric} calc={calc} master={calcRpmMaster} unit={dayUnit} widths={dayTiles.map((d) => ({ width: d.width, panna: d.panna }))} />
 
       {sources.length ? (
-        <Section header="Yarn rates" footer="Pick an older rate, or try a temporary rate. A temporary rate is cleared when you leave this fabric, unless you save it to master." guide="temp-rates">
+        <Section id="sec-yarn-rates" header="Yarn rates" footer="Pick an older rate, or try a temporary rate. A temporary rate is cleared when you leave this fabric, unless you save it to master." guide="temp-rates">
           {sources.map((src) => (
             <>
             <label class={`row field${src.dates.length ? ' stacked' : ''}`}>

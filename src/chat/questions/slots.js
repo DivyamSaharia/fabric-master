@@ -448,7 +448,10 @@ export function resolveSlots(qdraft, type, qctx) {
   const personText = has('person') ? String(raw.person || '').trim() : '';
   if (a['q:person']) s.person = a['q:person'];
   else if (personText) {
-    const names = [...new Set(((qctx.extras && qctx.extras.log) || []).map((e) => String(e.who || '').trim()).filter(Boolean))];
+    // the fetched log rides on the question draft (chat.jsx, answerDirect); qctx.extras is the fallback; access and
+    // settings lines are left out first, so no name is matched from them
+    const logSrc = (qdraft.extras && qdraft.extras.log) || (qctx.extras && qctx.extras.log) || [];
+    const names = [...new Set(logSrc.filter((e) => e && ['Fabric', 'Yarn', 'Unit', 'TFO plan'].includes(e.type)).map((e) => String(e.who || '').trim()).filter(Boolean))];
     const eq = names.filter((n) => tidy(n) === tidy(personText));
     const first = eq.length ? eq : names.filter((n) => tidy(n).split(' ')[0] === tidy(personText).split(' ')[0]);
     if (first.length === 1) s.person = first[0];
