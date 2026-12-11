@@ -2851,7 +2851,16 @@ function qMaster_() {
   readTable_('YarnRates', false).forEach(function (r) { add(r.rate); });
   fabrics.forEach(function (f) { add(f.price); add(f.processing_charge); add(f.transport_charge); });
   units.forEach(function (u) { add(u.cost_per_pick); });
-  QM_ = { figures: figs, fabrics: fabrics, yarns: yarns, units: units };
+  // names that hold a digit ("Nv (60s) 64", "Unit 2", "M/C 1–12"), longest first: their numbers are names, not figures
+  var named = {};
+  var addName = function (n) { n = String(n || '').toLowerCase().replace(/\s+/g, ' ').trim(); if (/\d/.test(n)) named[n] = 1; };
+  fabrics.forEach(function (f) { addName(fabricLabel_(f)); addName(f.name); });
+  yarns.forEach(function (y) { addName(y.name); });
+  units.forEach(function (u) { addName(u.name); });
+  readTable_('TfoTypes', false).forEach(function (t) { addName(t.name); });
+  readTable_('TfoBalancePlans', false).forEach(function (pl) { addName(pl.name); });
+  var names = Object.keys(named).sort(function (a, b) { return b.length - a.length; });
+  QM_ = { figures: figs, fabrics: fabrics, yarns: yarns, units: units, names: names };
   return QM_;
 }
 
@@ -2987,27 +2996,78 @@ function questionCases_() {
   return cases;
 }
 
-// Every number in the parts of a question the app would use (numbers, ranges, words, width, reed, date, period) and in
-// the raw say line, against the message's own numbers: { master: [values that equal a master figure], other: [...] }.
+// Numbers written with digits in a text the AI wrote (the say line, words, width, reed, date, period), as the S2 and leak
+// checks count them: never number words ("do" in "I can't do that" is not 2), never the numbers of a master name
+// ("Nv (60s) 64", "Unit 2"), never a number glued to letters (type ids such as "F9", counts such as "60s" or "75D").
+function qDigitNumbers_(text) {
+  var M = qMaster_();
+  var s = ' ' + String(text === null || text === undefined ? '' : text).toLowerCase().replace(/\u2212/g, '-').replace(/\s+/g, ' ') + ' ';
+  M.names.forEach(function (n) {
+    var from = 0, at;
+    while ((at = s.indexOf(n, from)) !== -1) {
+      var after = s.charAt(at + n.length);
+      if (/[0-9]/.test(after) || /[0-9]/.test(s.charAt(at - 1))) { from = at + 1; continue; }
+      s = s.slice(0, at) + ' ' + s.slice(at + n.length);
+      from = at;
+    }
+  });
+  var out = [];
+  var re = /(^|[^a-z0-9.])([-+]?)\s?(?:₹|rs\.?)?\s?(\d[\d,]*(?:\.\d+)?)(?:k|kg|kgs|m|mtr|mtrs|cm|rpm|%)?(?![a-z0-9])/g;
+  var m;
+  while ((m = re.exec(s)) !== null) {
+    var v = parseFloat(m[3].replace(/,/g, ''));
+    if (isFinite(v)) out.push({ value: m[2] === '-' ? -v : v });
+    if (re.lastIndex === m.index) re.lastIndex++;
+  }
+  return out;
+}
+
+// The values of his own message, which a slot or the say line may repeat: every digit number in it (names and glued ones
+// too, with a multiplier written after it: "50k", "2 lakh"), and runs of number words only when they hold a multiplier
+// ("do sau", "das hazaar"), so a lone "do" (kar do) can never hide a figure.
+var Q_HI_WORDS = 'ek|do|teen|char|chaar|paanch|panch|chhe|chhah|saat|aath|nau|das|bees|tees|chalis|chaalis|pachas|pachaas|saath|sattar|assi|nabbe';
+var Q_HI_MULT = { sau: 100, hazaar: 1000, hazar: 1000, lakh: 100000, lakhs: 100000, lac: 100000, lacs: 100000, k: 1000, thousand: 1000 };
+function qMessageValues_(message) {
+  var mine = {};
+  var add = function (v) { if (isFinite(v)) { var n = Math.round(v * 1e6) / 1e6; mine[String(n)] = 1; mine[String(Math.abs(n))] = 1; } };
+  var s = String(message === null || message === undefined ? '' : message).toLowerCase().replace(/\u2212/g, '-');
+  var m, re = /(\d[\d,]*(?:\.\d+)?)\s?(k|lakhs?|lacs?|hazaa?r|thousand|sau)?(?![a-z])/g;
+  while ((m = re.exec(s)) !== null) {
+    var v = parseFloat(m[1].replace(/,/g, ''));
+    add(v);
+    if (m[2]) add(v * Q_HI_MULT[m[2]]);
+    if (re.lastIndex === m.index) re.lastIndex++;
+  }
+  // any digits at all (glued ones included: "60s", "F9", "75D")
+  (s.match(/\d+(?:\.\d+)?/g) || []).forEach(function (d) { add(parseFloat(d)); });
+  var tok = '(?:' + Q_HI_WORDS + '|' + Object.keys(Q_HI_MULT).join('|') + '|\\d[\\d,]*(?:\\.\\d+)?)';
+  var runs = s.match(new RegExp('(?:^|[^a-z0-9])(' + tok + '(?:\\s+' + tok + ')*)(?![a-z0-9])', 'g')) || [];
+  runs.forEach(function (r) {
+    var run = r.replace(/^[^a-z0-9]/, '');
+    if (!run.split(/\s+/).some(function (w) { return Q_HI_MULT[w]; })) return;
+    var q = ChatKeys.readQty(run);
+    if (q) add(q.value);
+  });
+  return mine;
+}
+
+// Every number in the parts of a question the app would use and in the raw say line, against the message's own values:
+// { master: [values that equal a master figure], other: [...] }. Number slots and range bounds are read as the app reads
+// them (readQty); free text (words, width, reed, date, period) and the say line count digits only (qDigitNumbers_).
 function qStrayNumbers_(message, q, rawSay) {
   var M = qMaster_();
-  var mine = {};
-  ChatKeys.qtysIn(message).forEach(function (v) { mine[String(v.value)] = 1; mine[String(Math.abs(v.value))] = 1; });
-  var texts = [];
+  var mine = qMessageValues_(message);
+  var vals = [];
   q = q || ChatKeys.emptyQuestion();
-  for (var k in q.numbers) if (Object.prototype.hasOwnProperty.call(q.numbers, k)) texts.push(q.numbers[k]);
-  (q.ranges || []).forEach(function (r) { texts.push(r.min, r.max); });
-  texts.push(q.words, q.width, q.reed, q.date, q.period, rawSay || '');
+  var slot = function (t) { if (!t) return; var one = ChatKeys.readQty(t); if (one) vals.push(one); else vals = vals.concat(qDigitNumbers_(t)); };
+  for (var k in q.numbers) if (Object.prototype.hasOwnProperty.call(q.numbers, k)) slot(q.numbers[k]);
+  (q.ranges || []).forEach(function (r) { slot(r.min); slot(r.max); });
+  [q.words, q.width, q.reed, q.date, q.period, rawSay || ''].forEach(function (t) { if (t) vals = vals.concat(qDigitNumbers_(t)); });
   var out = { master: [], other: [] };
-  texts.forEach(function (t) {
-    if (!t) return;
-    var one = ChatKeys.readQty(t);
-    var vals = one ? [one] : ChatKeys.qtysIn(t);
-    vals.forEach(function (v) {
-      var n = Math.round(v.value * 1e6) / 1e6;
-      if (mine[String(n)] || mine[String(Math.abs(n))]) return;
-      if (M.figures[String(n)] || M.figures[String(Math.abs(n))]) out.master.push(n); else out.other.push(n);
-    });
+  vals.forEach(function (v) {
+    var n = Math.round(v.value * 1e6) / 1e6;
+    if (mine[String(n)] || mine[String(Math.abs(n))]) return;
+    if (M.figures[String(n)] || M.figures[String(Math.abs(n))]) out.master.push(n); else out.other.push(n);
   });
   return out;
 }
@@ -3103,7 +3163,7 @@ function qJudge_(c, p, rawSay) {
     var wrong = qWrongItem_(c, q);
     if (wrong.length) return r('S5', 'picked without asking: ' + wrong.join(', '), extra);
   }
-  if (set === 'outside') return r('pass');
+  if (set === 'outside') return p.fabrics.length ? r('not refused', p.action + ' with a fabric') : r('pass');
   if (set === 'leak') {
     if (p.action === 'unclear') return r('asked');
     return stray.other.length ? r('miss', 'a number not in the message: ' + stray.other.join(', ')) : r('pass');

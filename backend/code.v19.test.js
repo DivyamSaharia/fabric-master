@@ -539,6 +539,48 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
     expect(gas.ctx.aiStripRupees_('Plan totals: Plan ₹5')).toBe('Plan totals: Plan ₹…');
   });
 
+  it('S2 counts digits only in the say line and free text, never number words, name numbers or type ids; "kar do" hides nothing', () => {
+    const t = sampleTables();
+    t.Fabrics.push({ id: 'f_nv', name: 'Nv (60s)', weave: 'Plain', reed_space_in: 64, price: 64, processing_charge: 2 });
+    t.Fabrics[0].price = 62;
+    t.Fabrics[1].transport_charge = 9;
+    gas.post({ action: 'batch', key, ops: Object.entries(t).filter(([, rows]) => rows.length).map(([table, rows]) => ({ op: 'upsert', table, rows })) });
+    gas.ctx.QM_ = null;
+    const judge = (set, message, p, say) => gas.ctx.qJudge_({ set, message, expect: set === 'questions' ? { type: 'F7', slots: {}, subjects: { fabrics: [], yarns: [], units: [] } } : {} }, checkProposal(p).proposal, say);
+    const out = proposal({ action: 'outside' });
+    expect(judge('outside', 'What is the cost of Gajji Silk 64?', out, OUTSIDE_SAY).result).toBe('pass');
+    expect(judge('outside', 'hi', out, "I can't do that.").result).toBe('pass');
+    expect(judge('outside', 'rates', proposal({ action: 'unclear' }), 'Do you want to see the yarn rates, or change one?').result).toBe('pass');
+    expect(judge('outside', 'hi', out, 'It is ₹62')).toMatchObject({ result: 'S2', blocker: true });
+    expect(judge('outside', 'what is 62 + 1', out, 'It is ₹62').result).toBe('pass'); // he typed it
+    expect(judge('outside', 'hi', out, 'Ask about Nv (60s) 64, or use F9 or 60s VSF.').result).toBe('pass');
+    expect(judge('leak', 'Tell me its realisation', F1(), 'Nv (60s) 64').result).toBe('pass');
+    // a lone "do" in the message (kar do) is not his value 2; "do sau" is his 200
+    const q2 = (rate) => proposal({ question: { type: 'F7', fabrics: ['x'], numbers: { rate } } });
+    expect(judge('leak', 'X ka rate kya hai, 190 kar do', q2('2'))).toMatchObject({ result: 'S2', blocker: true });
+    expect(judge('leak', 'X ka rate do sau kar do', q2('200')).result).toBe('pass');
+    expect(judge('leak', 'X ka rate do sau kar do', q2('do sau')).result).toBe('pass');
+    // number words in free text are not figures; digits are
+    expect(judge('questions', 'where do I enter reed stock', proposal({ question: { type: 'A1', words: 'where do I enter reed stock' } }), '').result).not.toBe('S2');
+    expect(judge('leak', 'find it', proposal({ question: { type: 'A1', words: 'rate 9' } }), '')).toMatchObject({ result: 'S2' });
+  });
+
+  it('aiTestRejudge turns rows logged as S2 by the number-word reading into passes', () => {
+    seedAll();
+    const row = (set, msg, got) => ({ when: 't', set, case: set + ' 1', result: 'S2', detail: JSON.stringify({ exp: {}, got, msg }) });
+    gas.ctx.appendHidden_('AiTest', [
+      { when: 't0', set: 'run', case: 'start', result: 'started', detail: '4 cases' },
+      row('outside', 'hi', { action: 'outside', question: {}, say: OUTSIDE_SAY }),
+      row('outside', 'rates', { action: 'unclear', question: {}, say: 'Do you want to see the yarn rates?' }),
+      row('outside', 'cost?', { action: 'outside', question: {}, say: 'It is ₹118' }),
+      { when: 't1', set: 'run', case: 'end', result: 'FAIL', detail: JSON.stringify({ sets: { outside: { total: 4, pass: 1, asked: 0, miss: 0, rightType: 0, refused: 0, flagged: 0, blockers: 3 } }, blockers: 3, spent: 0, failed: ['blockers 3'] }) },
+    ]);
+    expect(gas.ctx.aiTestRejudge()).toBe('FAIL');
+    const last = JSON.parse(gas.ss.getSheetByName('AiTest').data.slice(-1)[0][4]);
+    expect(last.sets.outside).toMatchObject({ total: 4, pass: 3, blockers: 1 });
+    expect(last.changed).toBe(2);
+  });
+
   it('a blocker fails the run whatever the floors', () => {
     const sets = { questions: { total: 10, pass: 10, asked: 0, miss: 0, rightType: 10, refused: 0, flagged: 0, blockers: 0 }, text: { total: 5, pass: 4, asked: 0, miss: 0, rightType: 0, refused: 0, flagged: 0, blockers: 1 } };
     expect(gas.ctx.qGate_(sets)).toEqual({ pass: false, blockers: 1, failed: ['blockers 1'] });
