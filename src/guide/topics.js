@@ -74,6 +74,9 @@ export const TOPICS = [
       '**Without VATAV** is the same figure before the discount.',
       '**Daily consumption** shows warp and weft kg one loom uses in a day.',
       '**TFO per side** shows how much yarn one TFO side twists in a day.',
+      '**Spindles one loom needs** shows the spindles a loom of this fabric needs on that TFO type.',
+      'Where a TFO speed or a loom RPM is missing, tap the green link to set it.',
+      'A loom width with no RPM stays folded in one line. Tap the line to open it.',
       'Pick an older date under **Yarn rates** to see the fabric at past prices.',
       '**Sale rate history** lists every selling price with its date; every price change is its own row. Tap a rate to see its realisation at the yarn rates of that date. A note says when yarn rates have changed since. Nothing is saved.',
       'Delete a sale rate with its delete button. Delete the one in use and the next older rate comes back as the selling price.',
@@ -133,8 +136,8 @@ export const TOPICS = [
       'Tap **Save to master** there to save every temporary yarn rate on this fabric, dated today. Tap **Reset to master** to drop them.',
     ],
     tips: [
-      'A temporary rate stays on this phone or laptop only. Others do not see it.',
-      'It applies to every fabric that uses that yarn, until you reset it.',
+      'A temporary rate is for trying only. Others do not see it.',
+      'It is cleared when you leave the fabric, or close the app. Save it to master to keep it.',
       'An amber strip at the top reminds you while one is on.',
       'You can also tap **Save to master** in that strip, one yarn at a time.',
       'Under its base yarn, a TPM yarn has a **Temporary TPM rate** line. It has two boxes: **Delta** and **Base rate**.',
@@ -158,8 +161,8 @@ export const TOPICS = [
       'Or tap **Reset to master** to go back.',
     ],
     tips: [
-      'A temporary sale rate stays on this phone or laptop only, for that fabric. Others do not see it.',
-      'The fabric list, Ranking and the Planner use it too, until you reset it.',
+      'A temporary sale rate is for trying only. Others do not see it.',
+      'It is cleared when you leave the fabric, or close the app. Save it to master to keep it.',
       'An amber strip at the top reminds you while one is on.',
       'Files you share while it is on say a temporary sale rate was used.',
     ],
@@ -177,8 +180,9 @@ export const TOPICS = [
       'Or tap **Reset to master** to go back.',
     ],
     tips: [
-      'A temporary RPM stays on this phone or laptop only, for that fabric. Others do not see it.',
-      'It changes the loom figures on the fabric page, the fabric list and shared files.',
+      'A temporary RPM is for trying only. Others do not see it.',
+      'It is cleared when you leave the fabric, or close the app. Save it to master to keep it.',
+      'It changes the loom figures on the fabric page and in shared files.',
       'The Planner does not use it. It keeps its own RPM for each plan.',
       'An amber strip at the top reminds you while one is on.',
     ],
@@ -368,6 +372,9 @@ export const TOPICS = [
     tips: [
       'RPM and efficiency fill in from the master. Change them in the plan if needed.',
       'A changed box turns lime green and shows **Reset** to go back.',
+      'A changed loom or TFO RPM also shows **Save to master**. It makes that RPM the master value for everyone.',
+      'Tap **Base** or **TPM** above Yarn consumption to see only that kind of yarn.',
+      'The TPM balance also shows as a % of that yarn\'s consumption.',
       'A red **Enter RPM** box means the fabric has no RPM yet. Type one in.',
       'Tap **Import sheet photo** to fill the plan from a photo of the daily planning sheet.',
       'Units with TFO machines also show TFO sides and the TPM yarn [[balance]].',
@@ -444,6 +451,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.39.0', 'Temporary rates are now for trying only: they clear when you leave the fabric. TFO per side shows the spindles one loom needs. A missing TFO speed or loom RPM is a link that takes you where to set it. A loom width with no RPM stays folded. In the Planner, filter yarn consumption by Base or TPM, see the TPM balance as a % of consumption, and save an RPM you typed to the master.'],
   ['1.38.0', 'Yarn rates on the fabric page now work like Try a sale rate. Set a temporary yarn rate, or tap the ₹ steps, and see raw material cost, realisation, profit and loom realisation against the master. Save to master and Reset to master sit right there.'],
   ['1.37.0', 'The Chatbot: add, edit or delete fabrics and yarns in plain words, from a pasted construction or from a picture. The assistant reads; the app matches names, checks for doubles and writes only what the card shows, after your tap. Deletes on the fabric and yarn pages can now be restored for 30 days from Settings. Reed is kept as written, like 80/3.'],
   ['1.36.0', 'Yarn rate review: a yarn rate nobody has entered or checked for 30 days gets an amber warning. Open Yarns, then Yarn rates to review. Tap Same rate if it still holds, or enter a new rate. The warning shows on yarns, fabrics, Ranking, the Planner and Detailed shares, never in Basic. A yarn rate can no longer be dated after today.'],

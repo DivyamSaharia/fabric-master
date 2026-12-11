@@ -39,11 +39,16 @@ export function UnitList() {
   );
 }
 
-export function UnitDetail({ id }) {
+// query.speedYarn / query.speedType (1.39.0): a "Set TFO speed" link opens Add speed with that yarn and TFO type filled in.
+export function UnitDetail({ id, query = {} }) {
   useStore();
   const idx = getIndex();
   const unit = idx.unitsById[id];
-  const [speed, setSpeed] = useState(null);
+  const [speed, setSpeed] = useState(() => {
+    if (!query.speedYarn) return null;
+    const have = (idx.speedsByUnit[id] || []).find((s) => s.yarn_id === query.speedYarn && s.tfo_type_id === query.speedType);
+    return have ? { ...have } : { unit_id: id, yarn_id: query.speedYarn, tfo_type_id: query.speedType || '' };
+  });
   if (!unit) {
     return (
       <div>
@@ -165,7 +170,7 @@ function SpindleCard({ fabric, calc, unit, idx }) {
         {classBadge(calc.tfoClass)}
       </div>
       {spins.length ? (
-        <PanBlocks calc={calc} fabric={fabric} unit={unit} idx={idx} showNote={multi} />
+        <PanBlocks calc={calc} fabric={fabric} unit={unit} idx={idx} showNote={multi} plain />
       ) : (
         <div class="row-sub">Add TFO types to this unit to see spindles.</div>
       )}

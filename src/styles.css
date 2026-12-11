@@ -904,3 +904,30 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
 .fold-head.small { width: 100%; margin: 6px 0; padding: 8px 10px; border-radius: 10px; }
 .chat-btn-wrap { position: relative; display: inline-flex; }
 .chat-dot { position: absolute; top: -2px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--bg); }
+
+/* 1.39.0: "Set …" links, folded loom widths with no RPM, spindles per loom in TFO per side */
+.link-btn.fix-link { font-size: inherit; font-weight: 600; display: inline; text-align: left; padding: 0; }
+.link-btn.fix-link svg { display: inline; vertical-align: -1px; margin-left: 3px; }
+.tile .t-miss .fix-link, .pan-note .fix-link, .s-note .fix-link { font-size: 13px; }
+.pan-note .fix-link { font-size: 12px; text-align: right; }
+.fold-tile { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; text-align: left; }
+.fold-tile .fold-main, .fold-row .fold-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fold-tile > svg, .fold-row > svg { flex: none; color: var(--hint); transform: rotate(90deg); transition: transform 0.15s; }
+.fold-tile.open > svg, .fold-row.open > svg { transform: rotate(-90deg); }
+.shell.wide .tile.fold-tile { grid-column: 1 / -1; }
+.fold-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; border: 0; background: none; padding: 8px 0 2px; margin-top: 4px; border-top: 1px solid var(--sep, var(--card-edge)); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.fold-row .pan-note { text-align: left; }
+.tile .t-spin { border-top: 1px solid var(--sep, var(--card-edge)); padding-top: 6px; margin-top: 6px; }
+.tile .t-split-note { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.kind-filter { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; }
+.kind-filter .segmented { flex: 1; max-width: 260px; }
+.kind-filter .segmented button { padding: 0 12px; }
+.kind-filter .kind-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.brow-pct { font-weight: 500; font-size: 12px; }
+
+.fold-tile .fold-main { flex: 1; }
+.fold-tile .fold-fix { flex: none; font-size: 15px; }
+.fold-tile .link-btn.fix-link { font-size: 15px; padding: 8px 0 8px 12px; }
+.fold-tile .link-btn.fix-link::after { inset: -4px -6px; }
+.sbox-note .link-btn.to-master { flex-basis: 100%; text-align: left; margin-top: 4px; }
+.ptable td .sbox-note .link-btn.to-master { text-align: right; }

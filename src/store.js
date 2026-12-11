@@ -22,42 +22,9 @@ const TEMP_DELTAS_KEY = 'fm.tempDeltas.v1';
 const TEMP_RPMS_KEY = 'fm.tempRpms.v1';
 
 const listeners = new Set();
-function readTempRates(key = TEMP_RATES_KEY) {
-  const raw = local.get(key, {});
-  const out = {};
-  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
-    const n = num(v);
-    if (n !== null && n > 0) out[k] = n;
-  }
-  return out;
-}
-
-// Temporary TPM deltas: { tpmYarnId: delta }; zero is allowed.
-function readTempDeltas() {
-  const raw = local.get(TEMP_DELTAS_KEY, {});
-  const out = {};
-  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
-    const n = num(v);
-    if (n !== null && n >= 0) out[k] = n;
-  }
-  return out;
-}
-
-// Temporary loom RPMs: { fabricId: { sp, dp } }, either may be missing.
-function readTempRpms() {
-  const raw = local.get(TEMP_RPMS_KEY, {});
-  const out = {};
-  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
-    if (!v || typeof v !== 'object') continue;
-    const e = {};
-    for (const w of ['sp', 'dp']) {
-      const n = num(v[w]);
-      if (n !== null && n > 0) e[w] = n;
-    }
-    if (Object.keys(e).length) out[k] = e;
-  }
-  return out;
-}
+// 1.39.0: temporary rates live in memory only and are cleared when the fabric page is left (app.jsx) or the app is
+// closed or reloaded. Copies kept on the device by older versions are dropped once, here.
+for (const k of [TEMP_RATES_KEY, TEMP_PRICES_KEY, TEMP_DELTAS_KEY, TEMP_RPMS_KEY]) local.remove(k);
 
 let state = {
   tables: emptyTables(),
@@ -65,12 +32,12 @@ let state = {
   // read now, so a screen opened straight from a link (e.g. Settings) starts from the saved source
   settings: { mode: 'demo', url: '', key: '', ...(local.get(SETTINGS_KEY, {}) || {}) },
   // temporary yarn rates, this device only: { yarnId: rate }. Never sent to the Sheet.
-  tempRates: readTempRates(),
+  tempRates: {},
   // temporary sale rates, this device only: { fabricId: price }. Never sent to the Sheet.
-  tempPrices: readTempRates(TEMP_PRICES_KEY),
+  tempPrices: {},
   // temporary TPM deltas { tpmYarnId: delta } and loom RPMs { fabricId: { sp, dp } }, this device only.
-  tempDeltas: readTempDeltas(),
-  tempRpms: readTempRpms(),
+  tempDeltas: {},
+  tempRpms: {},
   status: { loading: true, error: null, lastSync: null },
   syncing: false,
   // Retry pressed and still trying
@@ -115,10 +82,6 @@ function migrateTpmTemps() {
     if (b !== null && !(id in deltas)) deltas[id] = Math.max(0, Math.round((rates[id] - b) * 100) / 100);
     delete rates[id];
   }
-  if (Object.keys(rates).length) local.set(TEMP_RATES_KEY, rates);
-  else local.remove(TEMP_RATES_KEY);
-  if (Object.keys(deltas).length) local.set(TEMP_DELTAS_KEY, deltas);
-  else local.remove(TEMP_DELTAS_KEY);
   state = { ...state, tempRates: rates, tempDeltas: deltas };
 }
 
@@ -135,8 +98,6 @@ export function getIndex() {
 // Keyed by yarn id. A base yarn's temporary rate moves every TPM yarn on it (base + delta). A TPM yarn's temporary
 // rate is typed as its two parts: a temporary delta (tempDeltas) and the base yarn's temporary rate (see calc.yarnRate).
 function writeTempRates(next) {
-  if (Object.keys(next).length) local.set(TEMP_RATES_KEY, next);
-  else local.remove(TEMP_RATES_KEY);
   set({ tempRates: next });
 }
 
@@ -155,8 +116,6 @@ export function clearTempRate(yarnId) {
 }
 
 function writeTempDeltas(next) {
-  if (Object.keys(next).length) local.set(TEMP_DELTAS_KEY, next);
-  else local.remove(TEMP_DELTAS_KEY);
   set({ tempDeltas: next });
 }
 
@@ -327,8 +286,6 @@ export function clearFabricTempYarns(sources) {
 
 // ---------- temporary sale rates (this device only) ----------
 function writeTempPrices(next) {
-  if (Object.keys(next).length) local.set(TEMP_PRICES_KEY, next);
-  else local.remove(TEMP_PRICES_KEY);
   set({ tempPrices: next });
 }
 
@@ -364,8 +321,6 @@ export function activeTempPrices() {
 // { fabricId: { sp, dp } }: single panna (loom_rpm, 190 cm) and double panna (loom_rpm_dp, 280 cm) RPM to try.
 // Used by every fabric figure (calc.fabricCalc → loomPerDay), not by the Planner.
 function writeTempRpms(next) {
-  if (Object.keys(next).length) local.set(TEMP_RPMS_KEY, next);
-  else local.remove(TEMP_RPMS_KEY);
   set({ tempRpms: next });
 }
 
@@ -387,6 +342,14 @@ export function clearTempRpm(fabricId, which) {
   if (!which || !Object.keys(e).length) delete next[fabricId];
   else next[fabricId] = e;
   writeTempRpms(next);
+}
+
+// Every temporary rate on this device: yarn rates, TPM deltas, sale rates and loom RPMs (1.39.0).
+export function clearEveryTemp() {
+  const st = state;
+  if (!Object.keys(st.tempRates).length && !Object.keys(st.tempDeltas).length && !Object.keys(st.tempPrices).length && !Object.keys(st.tempRpms).length) return false;
+  set({ tempRates: {}, tempDeltas: {}, tempPrices: {}, tempRpms: {} });
+  return true;
 }
 
 export function clearAllTempRpms() {
@@ -1018,6 +981,38 @@ export async function saveSpeed(speed) {
   const row = { ...speed, id: speed.id || (dupe && dupe.id) || newId('sp') };
   await commit([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }]);
   toast('Speed saved');
+}
+
+// Planner "Save to master" (1.39.0). A loom RPM typed in a plan becomes the master RPM of every fabric in that quality
+// (a greige fabric and its RFD copies share one Planner row): field is 'loom_rpm' (190 cm) or 'loom_rpm_dp' (280 cm).
+// One write for all of them.
+export async function saveLoomRpmToMaster(fabricIds, field, rpm) {
+  const n = num(rpm);
+  if (n === null || n <= 0) throw new Error('RPM must be a number above zero');
+  if (field !== 'loom_rpm' && field !== 'loom_rpm_dp') throw new Error('Unknown RPM field');
+  const idx = getIndex();
+  const ops = [];
+  for (const id of fabricIds) {
+    const f = idx.fabricsById[id];
+    if (!f) continue;
+    const lines = idx.linesByFabric[id] || [];
+    const units = (idx.assignmentsByFabric[id] || []).map((a) => a.unit_id);
+    ops.push(...fabricOps({ ...f, [field]: n }, lines, units).ops);
+  }
+  if (!ops.length) throw new Error('Fabric not found');
+  await commit(ops);
+  toast('Loom RPM saved to master');
+}
+
+// A TFO RPM typed in a plan becomes the unit's TFO speed for that yarn on that TFO type (its efficiency is kept).
+export async function saveTfoRpmToMaster(unitId, yarnId, typeId, rpm) {
+  const n = num(rpm);
+  if (n === null || n <= 0) throw new Error('RPM must be a number above zero');
+  const idx = getIndex();
+  const have = (idx.speedsByUnit[unitId] || []).find((s) => s.yarn_id === yarnId && s.tfo_type_id === typeId);
+  const row = have ? { ...have, rpm: n } : { id: newId('sp'), unit_id: unitId, yarn_id: yarnId, tfo_type_id: typeId, rpm: n, efficiency: '' };
+  await commit([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }]);
+  toast('TFO speed saved to master');
 }
 
 export async function deleteSpeed(id) {

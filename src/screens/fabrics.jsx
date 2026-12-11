@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
+import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, tfoPerSide, tfoSpindlesPerLoom, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
@@ -551,6 +551,31 @@ function JumpBar({ hasUnits }) {
   );
 }
 
+// "Set …" links (1.39.0): a missing loom RPM opens the fabric's Edit on that RPM box; a missing TFO speed opens the
+// unit page with Add speed filled in for that yarn and TFO type.
+export const rpmPath = (fabricId, field) => `/fabric/${fabricId}/edit?focus=${field === 'loom_rpm_dp' ? 'rpm_dp' : 'rpm'}`;
+export const speedPath = (unitId, yarnId, typeId) => `/unit/${unitId}?speedYarn=${encodeURIComponent(yarnId)}&speedType=${encodeURIComponent(typeId || '')}`;
+export function FixLink({ to, children }) {
+  return (
+    <button type="button" class="link-btn fix-link" onClick={(e) => { e.preventDefault(); e.stopPropagation(); go(to); }}>
+      {children}<Icon.chevron size={10} />
+    </button>
+  );
+}
+// A loom reason ("Set double panna RPM on the fabric …") as a link when the RPM is what is missing.
+function LoomReason({ loom, fabricId, text }) {
+  const t = text || (loom && loom.reason) || '';
+  if (loom && !loom.rpm && loom.rpmField) return <FixLink to={rpmPath(fabricId, loom.rpmField)}>{t}</FixLink>;
+  return t;
+}
+const noRpm = (loom) => !!loom && !loom.rpm;
+// A reason with what fixes it (spindleProfit's fix: a TFO speed or a loom RPM) as a link.
+function FixReason({ fix, unitId, fabricId, text }) {
+  if (fix && fix.speedYarn) return <FixLink to={speedPath(unitId, fix.speedYarn, fix.speedType)}>{text}</FixLink>;
+  if (fix && fix.rpmField) return <FixLink to={rpmPath(fabricId, fix.rpmField)}>{text}</FixLink>;
+  return text || null;
+}
+
 export function FabricDetail({ id }) {
   useStore();
   const idx = getIndex();
@@ -563,6 +588,7 @@ export function FabricDetail({ id }) {
   const [slide, setSlide] = useState(0);
   // Older yarn rates picked on this page: { baseYarnId: 'yyyy-mm-dd' }. View only, never saved.
   const [picks, setPicks] = useState({});
+  const [openW, setOpenW] = useState({});
   useEffect(() => { setPicks({}); }, [id]);
   if (!fabric) {
     return (
@@ -625,7 +651,7 @@ export function FabricDetail({ id }) {
       label="Spindle profitability"
       sub={spin.value !== null ? `${spin.unit.name} · ${fmt.int(spin.spindles)} spindles on ${spin.type.name}` : spin.unit.name}
       value={<span class={`strong ${spin.value === null ? '' : spin.value >= 0 ? 'good' : 'bad'}`}>{fmt.spin(spin.value)}</span>}
-      valueSub={spin.value !== null ? 'profit per pick per spindle' : spin.reason}
+      valueSub={spin.value !== null ? 'profit per pick per spindle' : <FixReason fix={spin.fix} unitId={spin.unit.id} fabricId={id} text={spin.reason} />}
     />
   ) : null;
 
@@ -650,7 +676,11 @@ export function FabricDetail({ id }) {
     return { width: d.width, panna: d.panna, l, v, why };
   }) : [];
   const sameLr = lrTiles.length > 1 && lrTiles.every((t) => t.v !== null && t.v === lrTiles[0].v && t.panna === lrTiles[0].panna);
-  const lrShown = sameLr ? [{ ...lrTiles[0], widths: lrTiles.map((t) => t.width) }] : lrTiles.map((t) => ({ ...t, widths: t.width ? [t.width] : [] }));
+  // 1.39.0: a loom width with no RPM starts folded into one line; tapping it shows its tiles.
+  const wKey = (w) => (w === null || w === undefined ? 'x' : String(w));
+  const isFolded = (d) => noRpm(d.loom) && !openW[wKey(d.width)];
+  const foldedW = new Set(dayTiles.filter(isFolded).map((d) => wKey(d.width)));
+  const lrShown = (sameLr ? [{ ...lrTiles[0], widths: lrTiles.map((t) => t.width) }] : lrTiles.map((t) => ({ ...t, widths: t.width ? [t.width] : [] }))).filter((t) => !(t.widths.length <= 1 && foldedW.has(wKey(t.width))));
   // the last small tile fills the rest of its row, so no hole is left (C7): phone 2 columns, laptop 3
   const nSmall = 4 + lrShown.length;
   const fillCls = (i) => {
@@ -766,21 +796,37 @@ export function FabricDetail({ id }) {
           <div class={`tile loomreal${fillCls(4 + i)}`} title={t.v !== null ? `${fmt.pick(calc.realisationNetPerPick)} per pick × ${fmt.int(t.l.mPerDay)} m × ${calc.ppi} PPI · ${dayUnit.name}${dayAssumed ? ' (fabric not assigned to it)' : ''}` : undefined}>
             <div class="t-label">Loom realisation{widthsText(t.widths)}</div>
             <div class="t-value">{t.v === null ? '—' : fmt.rs(t.v, 0)}</div>
-            <div class="t-sub">{t.v !== null ? `per loom per day · ${t.panna === 2 ? 'double' : 'single'} panna` : t.why}</div>
+            <div class="t-sub">{t.v !== null ? `per loom per day · ${t.panna === 2 ? 'double' : 'single'} panna` : noRpm(t.l) ? <LoomReason loom={t.l} fabricId={id} text={t.why} /> : t.why}</div>
           </div>
         ))}
         {dayTiles.length ? dayTiles.map((d) => {
           const l = d.loom;
           const ok = l && l.mPerDay !== null;
+          const k = wKey(d.width);
+          const where = `${dayUnit.name}${dayAssumed ? ' (fabric not assigned to it)' : ''}`;
+          const fold = noRpm(l) ? (
+            <div role="button" tabIndex={0} class={`tile span fold-tile${openW[k] ? ' open' : ''}`} aria-expanded={!!openW[k]} onClick={() => setOpenW((o) => ({ ...o, [k]: !o[k] }))} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpenW((o) => ({ ...o, [k]: !o[k] })); } }}>
+              <span class="fold-main">
+                <span class="t-label">{d.width ? `${fmt.int(d.width)} cm looms` : 'Looms'} · no {l.rpmField === 'loom_rpm_dp' ? 'double panna' : 'single panna'} RPM</span>
+                <span class="t-sub">{openW[k] ? 'Tap to fold' : 'Tap to show its figures'}</span>
+              </span>
+              <span class="fold-fix"><LoomReason loom={l} fabricId={id} text="Set RPM" /></span>
+              <Icon.chevron size={12} />
+            </div>
+          ) : null;
+          if (fold && !openW[k]) return fold;
           return (
+            <>
+            {fold}
             <div class="tile span daily">
               <div class="t-label">Daily consumption{d.width ? ` · ${fmt.int(d.width)} cm` : ''}</div>
               <div class="t-split">
                 <div><span class="t-k">Warp</span><span class="t-v">{ok && l.warpKg !== null ? `${fmt.n(l.warpKg, 1)} kg` : '—'}</span></div>
                 <div><span class="t-k">Weft</span><span class="t-v">{ok && l.weftKg !== null ? `${fmt.n(l.weftKg, 1)} kg` : '—'}</span></div>
               </div>
-              <div class="t-sub">{ok ? `per loom per day (${fmt.int(l.mPerDay)} m) · ${d.panna === 2 ? 'double' : 'single'} panna · ${fmt.int(l.rpm)} RPM · ${fmt.n(l.eff, l.eff % 1 ? 1 : 0)}% eff. · ${dayUnit.name}${dayAssumed ? ' (fabric not assigned to it)' : ''}` : `${l ? l.reason : d.reason} · ${dayUnit.name}${dayAssumed ? ' (fabric not assigned to it)' : ''}`}</div>
+              <div class="t-sub">{ok ? `per loom per day (${fmt.int(l.mPerDay)} m) · ${d.panna === 2 ? 'double' : 'single'} panna · ${fmt.int(l.rpm)} RPM · ${fmt.n(l.eff, l.eff % 1 ? 1 : 0)}% eff. · ${where}` : <>{l ? <LoomReason loom={l} fabricId={id} /> : d.reason} · {where}</>}</div>
             </div>
+            </>
           );
         }) : (
           <div class="tile span daily">
@@ -789,20 +835,48 @@ export function FabricDetail({ id }) {
             <div class="t-sub">assign a unit to see it</div>
           </div>
         )}
-        {tfoTiles.map((t) => (
+        {tfoTiles.map((t) => {
+          // spindles one loom needs on this TFO type, per loom width with an output (1.39.0); a width with no RPM is left out
+          const widths = dayTiles.filter((d) => d.loom && d.loom.mPerDay !== null);
+          const missing = t.yarns.filter((y) => y.kgPerSide === null);
+          const hasWarp = t.yarns.some((y) => y.sides.includes('warp'));
+          const hasWeft = t.yarns.some((y) => y.sides.includes('weft'));
+          return (
           <div class="tile span tfo">
             <div class="t-label">TFO per side · {t.type.name}</div>
             <div class="t-lines">
               {t.yarns.map((y) => (
                 <div class="t-line">
                   <span class="t-k">{y.sides.map((x) => (x === 'warp' ? 'Warp' : 'Weft')).join(' + ')} · {y.yarn.name}</span>
-                  <span class="t-v">{y.kgPerSide === null ? <span class="t-miss">{y.reason}</span> : `${fmt.n(y.kgPerSide, 1)} kg`}</span>
+                  <span class="t-v">{y.kgPerSide === null ? <span class="t-miss"><FixLink to={speedPath(tfoUnit.id, y.yarn.id, t.type.id)}>{y.speed ? 'Speed incomplete' : 'Set TFO speed'}</FixLink></span> : `${fmt.n(y.kgPerSide, 1)} kg`}</span>
                 </div>
               ))}
             </div>
             <div class="t-sub">per side per day · {fmt.int(t.perSide)} spindles · {t.eff !== null ? `${fmt.n(t.eff, t.eff % 1 ? 1 : 0)}% eff. assumed` : 'efficiency per yarn as set'} · {tfoUnit.name}</div>
+            <div class="t-lines t-spin">
+              {widths.map((d) => {
+                const sp = tfoSpindlesPerLoom(calc, t, d.loom);
+                return (
+                  <div class="t-spin-row">
+                    <div class="t-line">
+                      <span class="t-k">Spindles one loom needs{d.width ? ` · ${fmt.int(d.width)} cm` : ''}</span>
+                      <span class="t-v">{sp.total !== null ? fmt.int(sp.total) : '—'}</span>
+                    </div>
+                    {sp.total === null && missing.length ? <div class="t-split-note">Set the TFO speed of every TPM yarn above to see it</div> : null}
+                    {sp.total !== null ? <div class="t-split-note">{[hasWarp ? `Warp ${fmt.int(Math.round(sp.warp))}` : null, hasWeft ? `Weft ${fmt.int(hasWarp ? Math.round(sp.total) - Math.round(sp.warp) : sp.total)}` : null, `${d.panna === 2 ? 'double' : 'single'} panna`, `${fmt.int(d.loom.rpm)} RPM`].filter(Boolean).join(' · ')}</div> : null}
+                  </div>
+                );
+              })}
+              {!widths.length ? (
+                <div class="t-line">
+                  <span class="t-k">Spindles one loom needs</span>
+                  <span class="t-v"><span class="t-miss">{dayTiles.length && dayTiles[0].loom && noRpm(dayTiles[0].loom) ? <LoomReason loom={dayTiles[0].loom} fabricId={id} text="Set the loom RPM" /> : 'needs loom output'}</span></span>
+                </div>
+              ) : null}
+            </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <TempPriceSection
@@ -818,7 +892,7 @@ export function FabricDetail({ id }) {
       <TempRpmSection fabric={fabric} calc={calc} master={calcRpmMaster} unit={dayUnit} widths={dayTiles.map((d) => ({ width: d.width, panna: d.panna }))} />
 
       {sources.length ? (
-        <Section header="Yarn rates" footer="Pick an older rate, or try a temporary rate: this device only, and it moves every fabric using that yarn." guide="temp-rates">
+        <Section header="Yarn rates" footer="Pick an older rate, or try a temporary rate. A temporary rate is cleared when you leave this fabric, unless you save it to master." guide="temp-rates">
           {sources.map((src) => (
             <>
             <label class={`row field${src.dates.length ? ' stacked' : ''}`}>
@@ -987,9 +1061,37 @@ export function FabricDetail({ id }) {
 
 // Production centre: one block per unit, one line per loom group the fabric can run on.
 export function ProductionCard({ unit, fabric, calc, idx }) {
+  const [openNoRpm, setOpenNoRpm] = useState(false);
   const groups = productionForUnit(calc, fabric, unit, idx);
   const kg = (v) => (v === null || v === undefined ? '—' : `${fmt.n(v, 1)} kg`);
   const fallback = !groups.length ? [1, 2].map((panna) => ({ group: null, panna, looms: null, loom: loomPerDay(calc, fabric, unit, panna) })) : [];
+  // 1.39.0: loom groups with no RPM for this fabric start folded into one line at the end.
+  const all = [...groups, ...fallback];
+  const shown = all.filter((g) => !noRpm(g.loom));
+  const hidden = all.filter((g) => noRpm(g.loom));
+  const hiddenWidths = [...new Set(hidden.map((g) => (g.group ? num(g.group.reed_width_cm) : null)).filter((w) => w !== null))];
+  const hiddenWhat = hiddenWidths.length ? `${hiddenWidths.map((w) => fmt.int(w)).join(' and ')} cm looms` : `${hidden.map((g) => (g.panna === 2 ? 'Double' : 'Single')).join(' and ')} panna`;
+  const renderGroup = (g) => {
+    const title = g.group ? groupLabel(g.group) : `${g.panna === 2 ? 'Double' : 'Single'} panna`;
+    const ok = g.loom && g.loom.mPerDay !== null;
+    const meta = [g.looms ? `${fmt.int(g.looms)} looms` : null, g.group && g.panna ? `${g.panna === 2 ? 'double' : 'single'} panna` : null, ok ? `${fmt.int(g.loom.rpm)} RPM` : null].filter(Boolean).join(' · ');
+    return (
+      <>
+        <div class="pan-head">
+          <span class="pan-label">{title}</span>
+          <span class="pan-note tnum">{ok ? meta : g.loom ? <LoomReason loom={g.loom} fabricId={fabric.id} /> : g.reason}</span>
+        </div>
+        {ok ? (
+          <div class="spin-grid three">
+            <div class="spin"><div class="s-label">Metres / day</div><div class="s-value">{fmt.int(g.loom.mPerDay)} m</div></div>
+            <div class="spin"><div class="s-label">Warp / day</div><div class="s-value">{kg(g.loom.warpKg)}</div></div>
+            <div class="spin"><div class="s-label">Weft / day</div><div class="s-value">{kg(g.loom.weftKg)}</div></div>
+          </div>
+        ) : null}
+        {ok ? <YarnWise rows={g.yarns || yarnConsumption(calc, g.loom.mPerDay, g.looms)} /> : null}
+      </>
+    );
+  };
   return (
     <div class="unit-card prod-card">
       <div class="unit-head">
@@ -998,27 +1100,17 @@ export function ProductionCard({ unit, fabric, calc, idx }) {
           <div class="row-sub">{num(unit.loom_eff_pct) ? `loom efficiency ${fmt.n(num(unit.loom_eff_pct), num(unit.loom_eff_pct) % 1 ? 1 : 0)}%` : 'loom efficiency not set'}{groups.length ? '' : ' · no loom groups, shown per panna'}</div>
         </div>
       </div>
-      {[...groups, ...fallback].map((g) => {
-        const title = g.group ? groupLabel(g.group) : `${g.panna === 2 ? 'Double' : 'Single'} panna`;
-        const ok = g.loom && g.loom.mPerDay !== null;
-        const meta = [g.looms ? `${fmt.int(g.looms)} looms` : null, g.group && g.panna ? `${g.panna === 2 ? 'double' : 'single'} panna` : null, ok ? `${fmt.int(g.loom.rpm)} RPM` : null].filter(Boolean).join(' · ');
-        return (
-          <>
-            <div class="pan-head">
-              <span class="pan-label">{title}</span>
-              <span class="pan-note tnum">{ok ? meta : g.loom ? g.loom.reason : g.reason}</span>
-            </div>
-            {ok ? (
-              <div class="spin-grid three">
-                <div class="spin"><div class="s-label">Metres / day</div><div class="s-value">{fmt.int(g.loom.mPerDay)} m</div></div>
-                <div class="spin"><div class="s-label">Warp / day</div><div class="s-value">{kg(g.loom.warpKg)}</div></div>
-                <div class="spin"><div class="s-label">Weft / day</div><div class="s-value">{kg(g.loom.weftKg)}</div></div>
-              </div>
-            ) : null}
-            {ok ? <YarnWise rows={g.yarns || yarnConsumption(calc, g.loom.mPerDay, g.looms)} /> : null}
-          </>
-        );
-      })}
+      {shown.map(renderGroup)}
+      {hidden.length ? (
+        <button type="button" class={`fold-row${openNoRpm ? ' open' : ''}`} aria-expanded={openNoRpm} onClick={() => setOpenNoRpm((v) => !v)}>
+          <span class="fold-main">
+            <span class="pan-label">{hiddenWhat} · no RPM set</span>
+            <span class="pan-note">{openNoRpm ? 'Tap to fold' : groups.length ? `${hidden.length} ${hidden.length === 1 ? 'loom group' : 'loom groups'} · tap to show` : 'Tap to show'}</span>
+          </span>
+          <Icon.chevron size={12} />
+        </button>
+      ) : null}
+      {openNoRpm ? hidden.map(renderGroup) : null}
     </div>
   );
 }
@@ -1075,7 +1167,8 @@ export function UnitCard({ unit, fabric, calc, idx }) {
 
 // Per loom per day, single and double panna: spindles for each TFO type (TPM fabrics in a unit
 // with TFO), otherwise warp and weft kg.
-export function PanBlocks({ calc, fabric, unit, idx, showNote }) {
+// plain: inside a card that is itself a button (unit page), so reasons are text, not links (no button in a button).
+export function PanBlocks({ calc, fabric, unit, idx, showNote, plain }) {
   const tfo = unitHasTfo(calc, unit, idx);
   return (
     <>
@@ -1086,7 +1179,7 @@ export function PanBlocks({ calc, fabric, unit, idx, showNote }) {
           return (
             <div class="pan-head">
               <span class="pan-label">{label}</span>
-              <span class="pan-note">{loom.reason}</span>
+              <span class="pan-note">{plain ? loom.reason : <LoomReason loom={loom} fabricId={fabric.id} />}</span>
             </div>
           );
         }
@@ -1094,7 +1187,7 @@ export function PanBlocks({ calc, fabric, unit, idx, showNote }) {
           ? spindlesForUnit(calc, fabric, unit, idx, panna).map((s) => (
               <div class="spin">
                 <div class="s-label">{s.type.name}</div>
-                {s.total === null ? <div class="s-note">{s.reason}</div> : <div class="s-value">{fmt.int(s.total)} spindles</div>}
+                {s.total === null ? <div class="s-note">{(() => { const miss = s.perYarn.find((p) => !p.speed || p.q === null); return miss && !plain ? <FixLink to={speedPath(unit.id, miss.yarn.id, s.type.id)}>{s.reason}</FixLink> : s.reason; })()}</div> : <div class="s-value">{fmt.int(s.total)} spindles</div>}
                 {s.total !== null ? <div class="s-note tnum">{(() => { const w = Math.round(s.perYarn.filter((p) => p.side === 'warp').reduce((t, p) => t + p.spindles, 0)); return `Warp ${fmt.int(w)} · Weft ${fmt.int(Math.round(s.total) - w)}`; })()}</div> : null}
               </div>
             ))
@@ -1346,7 +1439,7 @@ export const todayIst = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia
 
 const blankFabric = () => ({ name: '', weave: 'Plain', design_note: '', end_use: '', reed: '', ppi: '', reed_space_in: '', greige_width_in: '', warp_shortage_pct: '', weft_shortage_pct: '', price: '', sale_date: '', vatav_pct: '', finish: 'Greige', rfd_shortage_pct: '', processing_charge: '', brokering_pct: '', transport_charge: '', loom_rpm: '', loom_rpm_dp: '', loom_eff_pct: '', notes: '' });
 
-export function FabricEdit({ id }) {
+export function FabricEdit({ id, focus }) {
   const st = useStore();
   const existing = id ? getIndex().fabricsById[id] : null;
   if (id && !existing) {
@@ -1357,10 +1450,12 @@ export function FabricEdit({ id }) {
       </div>
     );
   }
-  return <FabricEditForm key={id || 'new'} id={id} />;
+  return <FabricEditForm key={id || 'new'} id={id} focus={focus} />;
 }
 
-function FabricEditForm({ id }) {
+// focus (1.39.0): 'rpm' or 'rpm_dp' from a "Set … RPM" link opens the form on that Loom RPM box.
+export const RPM_FIELD_LABEL = { rpm: 'Loom RPM (single panna)', rpm_dp: 'Loom RPM (double panna)' };
+function FabricEditForm({ id, focus }) {
   const st = useStore();
   const idx = getIndex();
   const existing = id ? idx.fabricsById[id] : null;
@@ -1510,8 +1605,8 @@ function FabricEditForm({ id }) {
       </Section>
 
       <Section header="Loom" footer="Loom efficiency is set on each unit." guide="edit-fabric">
-        <NumField label="Loom RPM (single panna)" value={f.loom_rpm} onInput={up('loom_rpm')} placeholder="not set" />
-        <NumField label="Loom RPM (double panna)" value={f.loom_rpm_dp} onInput={up('loom_rpm_dp')} placeholder="optional" />
+        <NumField label={RPM_FIELD_LABEL.rpm} value={f.loom_rpm} onInput={up('loom_rpm')} placeholder="not set" autofocus={focus === 'rpm'} />
+        <NumField label={RPM_FIELD_LABEL.rpm_dp} value={f.loom_rpm_dp} onInput={up('loom_rpm_dp')} placeholder="optional" autofocus={focus === 'rpm_dp'} />
       </Section>
 
       <Section header="Units">

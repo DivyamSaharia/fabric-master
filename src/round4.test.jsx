@@ -120,7 +120,8 @@ describe('screens: TPM rate typed as delta and base', () => {
     await waitFor(() => expect(document.querySelector('.temp-strip').textContent).toMatch(/1 temporary yarn rate active/));
     expect(document.querySelector('.temp-note').textContent).toMatch(/75D TPM 2000 S\/Z delta ₹62\/kg/);
     expect(document.body.textContent).toMatch(/₹118 \+ ₹62 = ₹180\/kg \(temp\)/);
-    expect(local.get('fm.tempDeltas.v1')).toEqual({ y_tpm75: 62 });
+    expect(getState().tempDeltas).toEqual({ y_tpm75: 62 });
+    expect(local.get('fm.tempDeltas.v1')).toBeNull(); // memory only (1.39.0)
     fireEvent.click(document.querySelector('.temp-strip'));
     await screen.findByText('Temporary rates');
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Temporary rates' })).getByRole('button', { name: 'Save to master' }));
@@ -130,12 +131,14 @@ describe('screens: TPM rate typed as delta and base', () => {
     await waitFor(() => expect(document.querySelector('.temp-strip')).toBeNull());
     expect(getIndex().yarnsById.y_tpm75.tpm_delta).toBe(62);
   });
-  it('the TPM yarn page shows a temporary delta and the yarn list says so', async () => {
+  it('1.39.0: a temporary delta is cleared once the fabric page is left, so the yarn pages show the master', async () => {
+    await open('#/fabric/f_crepe');
+    await screen.findByText('Finishing · RFD');
     setTempDelta('y_tpm75', 62);
-    await open('#/yarn/y_tpm75');
-    await screen.findByText('Temporary delta');
-    window.location.hash = '#/yarns';
-    await waitFor(() => expect(document.body.textContent).toMatch(/base ₹118 \+ ₹62 \(temp\), master ₹168/));
+    expect(getState().tempDeltas).toEqual({ y_tpm75: 62 });
+    window.location.hash = '#/yarn/y_tpm75';
+    await waitFor(() => expect(getState().tempDeltas).toEqual({}));
+    expect(screen.queryByText('Temporary delta')).toBeNull();
   });
   it('Detailed share marks a temporary delta', async () => {
     const { detailedModel } = await import('./export/detailed.js');

@@ -14,6 +14,7 @@ const r = (v, dp = 2) => (v === null || v === undefined ? '' : Math.round(v * 10
 const n1 = (v) => (v === null || v === undefined ? '—' : fmt.n(v, 1));
 const n0 = (v) => (v === null || v === undefined ? '—' : fmt.int(v));
 const signed = (v) => (v === null || v === undefined ? '—' : `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${fmt.n(Math.abs(v), 1)}`);
+const pctText = (v) => (v === null || v === undefined ? '—' : `${signed(v)}%`);
 const setText = (s) => (s.value === null ? 'Enter' : fmt.n(s.value, s.value % 1 ? 1 : 0));
 const soldText = (row) => (row.q.both ? (row.soldAs === 'rfd' ? 'RFD' : 'Greige') : row.soldAs === 'rfd' ? 'RFD' : 'Greige');
 
@@ -160,7 +161,7 @@ export async function exportPlanPdf(model, metaIn, { money = true } = {}) {
   }
   table('Received from outside', ['Yarn', 'kg/day'], model.receipts.map((x) => [x.yarn.name, n1(x.kg)]));
   table('Yarn consumption · all yarns (shortage included)', ['Yarn', 'Kind', 'Warp kg/day', 'Weft kg/day', 'Total kg/day', 'Used in'], model.consumption.map((x) => [x.yarn.name, x.tpm ? 'TPM' : 'Base', n1(x.warp), n1(x.weft), n1(x.total), x.used.join(', ')]), { left: [1, 5] });
-  table('TPM balance', ['TPM yarn', 'Consumption', 'TFO output', 'From outside', 'Balance kg/day'], model.balance.map((x) => [x.yarn.name, n1(x.consumption), n1(x.output), n1(x.received), signed(x.balance)]));
+  table('TPM balance', ['TPM yarn', 'Consumption', 'TFO output', 'From outside', 'Balance kg/day', '% of consumption'], model.balance.map((x) => [x.yarn.name, n1(x.consumption), n1(x.output), n1(x.received), signed(x.balance), pctText(x.pct)]));
 
   doc.setFont('DejaVu', 'normal');
   doc.setFontSize(7.5);
@@ -217,7 +218,7 @@ export function planWorkbookRows(model, meta, { money = true } = {}) {
     } : {}),
     'Yarn consumption': model.consumption.map((x) => ({ Yarn: x.yarn.name, Kind: x.tpm ? 'TPM' : 'Base', 'Warp kg/day': r(x.warp, 2), 'Weft kg/day': r(x.weft, 2), 'Total kg/day': r(x.total, 2), 'Used in': x.used.join(', ') })),
     ...(model.hasTfo ? {
-      'TPM balance': model.balance.map((x) => ({ 'TPM yarn': x.yarn.name, 'Consumption kg/day': r(x.consumption, 2), 'TFO output kg/day': r(x.output, 2), 'From outside kg/day': r(x.received, 2), 'Balance kg/day': r(x.balance, 2) })),
+      'TPM balance': model.balance.map((x) => ({ 'TPM yarn': x.yarn.name, 'Consumption kg/day': r(x.consumption, 2), 'TFO output kg/day': r(x.output, 2), 'From outside kg/day': r(x.received, 2), 'Balance kg/day': r(x.balance, 2), 'Balance % of consumption': x.pct === null ? '' : r(x.pct, 1) })),
     } : {}),
   };
 }

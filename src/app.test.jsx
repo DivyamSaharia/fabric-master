@@ -4,7 +4,7 @@ import { App } from './app.jsx';
 import { answer } from './testUtil.js';
 import { sampleTables } from './sampleData.js';
 import { whatsappText, fileName } from './export/exports.js';
-import { buildIndex, fabricCalc, fmt, loomRealisationForUnit, priceForPick } from './calc.js';
+import { buildIndex, fabricCalc, fmt, loomRealisationForUnit, priceForPick, spindlesForUnit } from './calc.js';
 import { computeRows, defaultFilters, sortOptions } from './screens/fabrics.jsx';
 import { resetListState } from './listState.js';
 import { getIndex, getState, resetDemo, saveTempPriceToMaster, saveTempRateToMaster, saveUnit, setTempPrice, setTempRate, todayIst } from './store.js';
@@ -75,11 +75,19 @@ describe('every screen renders with demo data', () => {
   it('a TPM fabric: sale rate 4th, daily consumption per loom width, TFO per side for each type; no GSM, consumption or cost tile', async () => {
     await open('#/fabric/f_crepe');
     await screen.findByText('Sale rate');
-    const tiles = [...document.querySelectorAll('.tiles .tile')];
-    expect(tiles.length).toBe(10);
+    let tiles = [...document.querySelectorAll('.tiles .tile')];
+    // 1.39.0: the 280 cm width has no RPM, so its loom realisation and daily consumption fold into one line
+    expect(tiles.length).toBe(9);
     expect(tiles.map((t) => t.querySelector('.t-label').textContent).join('|')).not.toMatch(/GSM|^Consumption|RM cost|RFD cost|Spindle/);
     expect(tiles[3].textContent).toContain('₹45.00');
     expect(tiles[3].textContent).toContain('per RFD metre');
+    const fold = document.querySelector('.tiles .fold-tile');
+    expect(fold.textContent).toContain('280 cm looms · no double panna RPM');
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(fold.querySelector('.fix-link').textContent).toContain('Set RPM');
+    fireEvent.click(fold);
+    tiles = [...document.querySelectorAll('.tiles .tile')];
+    expect(tiles.length).toBe(11);
     const daily = tiles.filter((t) => /Daily consumption/.test(t.textContent));
     expect(daily.map((t) => t.querySelector('.t-label').textContent)).toEqual(['Daily consumption · 190 cm', 'Daily consumption · 280 cm']);
     expect(daily[0].textContent).toContain('15.9 kg');
@@ -87,6 +95,7 @@ describe('every screen renders with demo data', () => {
     expect(daily[0].textContent).toContain('(311 m) · single panna · 800 RPM · 85% eff. · Unit 2');
     // 280 cm daily consumption: RS 60 runs single panna on 280 cm, at the 280 cm RPM (loom_rpm_dp), blank here (1.26.1)
     expect(daily[1].textContent).toContain('Set double panna RPM on the fabric (used on 280 cm looms)');
+    expect(daily[1].querySelector('.fix-link')).toBeTruthy();
     // loom realisation, right after the sale rate: one tile per width now that 280 cm has no figure
     const ix = buildIndex(sampleTables());
     const cc = fabricCalc(ix.fabricsById.f_crepe, ix);
@@ -100,12 +109,24 @@ describe('every screen renders with demo data', () => {
     expect(loomTiles[0].textContent).toContain('per loom per day · single panna');
     expect(loomTiles[1].querySelector('.t-value').textContent).toBe('—');
     expect(loomTiles[1].textContent).toContain('Set double panna RPM on the fabric (used on 280 cm looms)');
-    expect(tiles[8].textContent).toContain('TFO per side · M/C 1–12');
-    expect(tiles[8].textContent).toContain('Weft · 75D TPM 2000 S/Z');
-    expect(tiles[8].textContent).toContain('24.5 kg');
-    expect(tiles[8].textContent).toContain('90% eff. assumed');
-    expect(tiles[9].textContent).toContain('M/C 13–16');
-    expect(tiles[9].textContent).toContain('28.6 kg');
+    const tfo = tiles.filter((t) => t.classList.contains('tfo'));
+    expect(tfo[0].textContent).toContain('TFO per side · M/C 1–12');
+    expect(tfo[0].textContent).toContain('Weft · 75D TPM 2000 S/Z');
+    expect(tfo[0].textContent).toContain('24.5 kg');
+    expect(tfo[0].textContent).toContain('90% eff. assumed');
+    expect(tfo[1].textContent).toContain('M/C 13–16');
+    expect(tfo[1].textContent).toContain('28.6 kg');
+    // spindles per loom (1.39.0): same figure as the unit card's single panna spindles, one line per width with output
+    const sp = spindlesForUnit(cc, ix.fabricsById.f_crepe, ix.unitsById.u_2, ix, 1);
+    for (const [i, t] of tfo.entries()) {
+      const s0 = sp.find((x) => t.textContent.includes(x.type.name));
+      expect(t.querySelector('.t-spin').textContent).toContain(`Spindles one loom needs · 190 cm${fmt.int(s0.total)}`);
+      expect(t.querySelectorAll('.t-spin-row').length).toBe(1);
+      expect(i).toBeLessThan(2);
+    }
+    // folds back
+    fireEvent.click(document.querySelector('.tiles .fold-tile'));
+    expect(document.querySelectorAll('.tiles .tile').length).toBe(9);
     expect(screen.getByText('Transportation')).toBeTruthy();
     // spindle profitability is a row in the realisation section now
     expect(screen.getByText('Spindle profitability')).toBeTruthy();
@@ -435,7 +456,9 @@ describe('spindle profit sort', () => {
     await screen.findByText('Sale rate');
     expect(screen.queryByText(/Spindle profitability/)).toBeNull();
     expect(screen.queryByText(/TFO per side/)).toBeNull();
-    expect(document.querySelectorAll('.tiles .tile').length).toBe(6);
+    // a width with no RPM folds its two tiles into one line (1.39.0)
+    const folds = document.querySelectorAll('.tiles .fold-tile').length;
+    expect(document.querySelectorAll('.tiles .tile').length).toBe(6 - folds);
     cleanup();
   });
 });
@@ -488,6 +511,7 @@ describe('daily consumption for a fabric in no unit', () => {
     localStorage.setItem('fm.demo.v1', JSON.stringify(t));
     await open('#/fabric/f_crepe');
     await screen.findByText('Sale rate');
+    fireEvent.click(document.querySelector('.tiles .fold-tile'));
     const daily = [...document.querySelectorAll('.tiles .tile.daily')];
     expect(daily.map((d) => d.querySelector('.t-label').textContent)).toEqual(['Daily consumption · 190 cm', 'Daily consumption · 280 cm']);
     expect(daily[0].textContent).toContain('Unit 2 (fabric not assigned to it)');
@@ -651,18 +675,49 @@ describe('Planner', () => {
     await waitFor(() => expect(document.querySelector('.temp-strip').textContent).toMatch(/1 temporary yarn rate active/));
     expect(document.querySelector('.temp-note').textContent).toMatch(/75D Polyester FDY ₹140\/kg/);
     expect(document.body.textContent).toMatch(/₹190\/kg \(temp\)/);
-    // device only: stored on the device, the yarn master rows are untouched
-    expect(local.get('fm.tempRates.v1')).toEqual({ y_fdy75: 140 });
+    // 1.39.0: kept in memory only, never on the device; the yarn master rows are untouched
+    expect(getState().tempRates).toEqual({ y_fdy75: 140 });
+    expect(local.get('fm.tempRates.v1')).toBeNull();
     expect(JSON.stringify(getState().tables.YarnRates)).toBe(ratesBefore);
-    // the yarn master tags it
-    window.location.hash = '#/yarns';
-    await waitFor(() => expect(document.querySelector('.tag-temp')).toBeTruthy());
-    // reset from the strip panel
+    // reset from the strip panel, on the same page
     fireEvent.click(document.querySelector('.temp-strip'));
     await screen.findByText('Temporary rates');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
     await waitFor(() => expect(document.querySelector('.temp-strip')).toBeNull());
-    expect(local.get('fm.tempRates.v1')).toBeNull();
+    expect(getState().tempRates).toEqual({});
+  });
+
+  it('1.39.0: temporary rates stay on the fabric, its Edit and the Guide, and clear on any other move', async () => {
+    await resetDemo();
+    await open('#/fabric/f_crepe');
+    await screen.findByText('Finishing · RFD');
+    const input = screen.getByLabelText('Temporary rate for 75D Polyester FDY');
+    fireEvent.input(input, { target: { value: '140' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(document.querySelector('.temp-strip')).toBeTruthy());
+    setTempPrice('f_crepe', 50);
+    // Edit of the same fabric and a Guide page keep them
+    window.location.hash = '#/fabric/f_crepe/edit';
+    await waitFor(() => expect(location.hash).toBe('#/fabric/f_crepe/edit'));
+    window.location.hash = '#/guide/temp-rates';
+    await waitFor(() => expect(location.hash).toBe('#/guide/temp-rates'));
+    window.location.hash = '#/fabric/f_crepe';
+    await screen.findByText('Finishing · RFD');
+    expect(getState().tempRates).toEqual({ y_fdy75: 140 });
+    expect(getState().tempPrices).toEqual({ f_crepe: 50 });
+    // another tab clears everything
+    window.location.hash = '#/yarns';
+    await waitFor(() => expect(getState().tempRates).toEqual({}));
+    expect(getState().tempPrices).toEqual({});
+    expect(document.querySelector('.temp-strip')).toBeNull();
+    // another fabric clears too
+    window.location.hash = '#/fabric/f_crepe';
+    await screen.findByText('Finishing · RFD');
+    setTempPrice('f_crepe', 52);
+    const other = Object.keys(getIndex().fabricsById).find((id) => id !== 'f_crepe');
+    window.location.hash = `#/fabric/${other}`;
+    await waitFor(() => expect(getState().tempPrices).toEqual({}));
+    cleanup();
   });
 
   it('a temporary rate can be cleared by emptying the field on the fabric page', async () => {
@@ -702,7 +757,8 @@ describe('Planner', () => {
     fireEvent.input(input, { target: { value: '50' } });
     fireEvent.blur(input);
     await waitFor(() => expect(document.querySelector('.temp-strip').textContent).toMatch(/1 temporary sale rate active/));
-    expect(local.get('fm.tempPrices.v1')).toEqual({ f_crepe: 50 });
+    expect(getState().tempPrices).toEqual({ f_crepe: 50 });
+    expect(local.get('fm.tempPrices.v1')).toBeNull();
     expect(JSON.stringify(getState().tables.Fabrics)).toBe(before);
     const now = fabricCalc(getIndex().fabricsById.f_crepe, getIndex());
     expect(now.price).toBe(50);
@@ -714,17 +770,14 @@ describe('Planner', () => {
     expect(document.body.textContent).toMatch(/vs master/);
     // the +₹1 chip moves it from the temporary rate
     fireEvent.click(screen.getByLabelText('Raise by 1 rupee'));
-    await waitFor(() => expect(local.get('fm.tempPrices.v1')).toEqual({ f_crepe: 51 }));
+    await waitFor(() => expect(getState().tempPrices).toEqual({ f_crepe: 51 }));
     // files say so
     expect(tempRatesText(getIndex())).toMatch(/Temporary sale rate used.*Poly Crepe 60 \(RFD\) ₹51\.00\/m/);
-    // list tag
-    window.location.hash = '#/fabrics';
-    await waitFor(() => expect(screen.getAllByText('Temp sale rate').length).toBeGreaterThan(0));
     fireEvent.click(document.querySelector('.temp-strip'));
     await screen.findByText('Temporary rates');
     fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
     await waitFor(() => expect(document.querySelector('.temp-strip')).toBeNull());
-    expect(local.get('fm.tempPrices.v1')).toBeNull();
+    expect(getState().tempPrices).toEqual({});
   });
 
   it('No profit chip lands on the rate where profit per pick at the unit is zero', async () => {

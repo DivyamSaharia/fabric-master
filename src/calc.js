@@ -450,6 +450,8 @@ export function loomPerDay(calc, fabric, unit, panna = 1, widthCm = null) {
   return {
     rpm,
     rpmTemp,
+    // which fabric RPM this loom uses (1.39.0: the "Set … RPM" links open that box in Edit)
+    rpmField: wide ? 'loom_rpm_dp' : 'loom_rpm',
     eff,
     mPerDay,
     warpKg: mPerDay !== null && calc.warpGpm !== null ? (mPerDay * calc.warpGpm) / 1000 : null,
@@ -478,7 +480,7 @@ export function spindlesForUnit(calc, fabric, unit, idx, panna = 1) {
     });
     const complete = perYarn.every((p) => p.spindles !== null);
     const reason = loom.mPerDay === null ? loom.reason : perYarn.some((p) => !p.speed) ? 'No speed set for this TFO type' : complete ? null : 'Speed incomplete';
-    return { type, perYarn, total: complete ? perYarn.reduce((s, p) => s + p.spindles, 0) : null, reason };
+    return { type, perYarn, total: complete ? perYarn.reduce((s, p) => s + p.spindles, 0) : null, reason, rpmField: loom.rpm ? null : loom.rpmField };
   });
 }
 
@@ -500,13 +502,16 @@ export function spindleProfit(calc, fabric, unit, idx) {
   const type = refTfoType(idx.tfoTypesByUnit[unit.id] || []);
   const s = spindlesForUnit(calc, fabric, unit, idx, 1).find((x) => x.type.id === type.id);
   const spindles = s ? s.total : null;
-  const missingSpeed = s ? s.perYarn.filter((p) => !p.speed).map((p) => p.yarn.name) : [];
+  const noSpeed = s ? s.perYarn.filter((p) => !p.speed) : [];
+  const missingSpeed = [...new Set(noSpeed.map((p) => p.yarn.name))];
   const profit = unitProfit(calc, unit).profitPerPick;
   let reason = null;
   if (spindles === null) reason = missingSpeed.length ? `No TFO speed for ${missingSpeed.join(', ')}` : (s && s.reason) || 'Spindles not available';
   else if (profit === null) reason = num(unit.cost_per_pick) === null ? 'Set cost per pick on the unit' : 'Realisation not available';
   const value = spindles && profit !== null ? profit / spindles : null;
-  return { value, spindles, unit, type, reason };
+  // what a "Set …" link fixes (1.39.0): a missing TFO speed (yarn on this type) or a missing loom RPM
+  const fix = spindles !== null ? null : noSpeed.length ? { speedYarn: noSpeed[0].yarn.id, speedType: type.id } : s && s.rpmField ? { rpmField: s.rpmField } : null;
+  return { value, spindles, unit, type, reason, fix };
 }
 
 // ---------- rate pickers ----------
@@ -628,6 +633,26 @@ export function tfoPerSide(calc, unit, idx) {
     const effs = [...new Set(yarns.map((y) => y.eff).filter((e) => e !== null))];
     return { type, perSide, yarns, eff: effs.length === 1 ? effs[0] : null };
   });
+}
+
+// Spindles one loom needs for its TPM yarns on one TFO type (1.39.0, fabric page TFO per side tile).
+// tile: one entry of tfoPerSide(); loom: a loomPerDay() result. A yarn's spindles = its kg per loom per day (shortage
+// included, as in spindlesForUnit) ÷ its kg per spindle per day on this TFO type. Null total while the loom has no output
+// or any TPM yarn has no speed on this type (missing: those yarns).
+export function tfoSpindlesPerLoom(calc, tile, loom) {
+  const missing = tile.yarns.filter((y) => y.kgPerSide === null);
+  if (!loom || loom.mPerDay === null) return { total: null, warp: null, weft: null, missing, noLoom: true };
+  if (missing.length) return { total: null, warp: null, weft: null, missing, noLoom: false };
+  let warp = 0, weft = 0;
+  for (const x of calc.tpmLines) {
+    const y = tile.yarns.find((o) => o.yarn.id === x.yarn.id);
+    const q = y.kgPerSide / tile.perSide;
+    const kg = x.gpm !== null ? (loom.mPerDay * x.gpm) / 1000 : null;
+    if (kg === null || !q) return { total: null, warp: null, weft: null, missing, noLoom: false };
+    if (x.line.side === 'warp') warp += kg / q;
+    else weft += kg / q;
+  }
+  return { total: warp + weft, warp, weft, missing, noLoom: false };
 }
 
 // ---------- formatting ----------

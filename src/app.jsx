@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { init, setPendingShare, startAutoSync, useStore } from './store.js';
 import { shareFile } from './export/exports.js';
-import { go, tab, useRoute } from './router.js';
+import { go, parse, tab, useRoute } from './router.js';
 import { ConfirmHost, Empty, NavBar, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
 import { FabricDetail, FabricEdit, FabricList } from './screens/fabrics.jsx';
 import { YarnEdit, YarnList } from './screens/yarns.jsx';
@@ -15,7 +15,27 @@ import { TempRatesPanel, TempRatesStrip } from './screens/tempRates.jsx';
 import { Guide } from './screens/guide.jsx';
 import { SearchSheet, SidebarSearch } from './screens/search.jsx';
 import { notePlace, openSearch, TAB_PLACES } from './search.js';
-import { getIndex } from './store.js';
+import { clearEveryTemp, getIndex } from './store.js';
+
+// 1.39.0: temporary rates (yarn, TPM delta, sale rate, loom RPM) belong to the fabric page they are tried on. They stay
+// while that fabric's page, its Edit screen or a Guide page opened from it is on screen; any other move clears them all.
+// Closing or reloading the app clears them too (they are kept in memory only, store.js).
+export function tempHomeAfter(home, path) {
+  const [a, b] = path;
+  if (a === 'guide') return { home, clear: false };
+  if (a === 'fabric' && b && b !== 'new') return { home: b, clear: home !== b };
+  return { home: null, clear: true };
+}
+let tempHome = null;
+if (typeof window !== 'undefined') {
+  tempHome = tempHomeAfter(null, parse(location.hash).path).home;
+  // registered after the router's own listener (imported above), so a move the leave guard stops never gets here
+  window.addEventListener('hashchange', () => {
+    const r = tempHomeAfter(tempHome, parse(location.hash).path);
+    tempHome = r.home;
+    if (r.clear) clearEveryTemp();
+  });
+}
 
 // The Temporary rates strip sits inside every top bar, so it stays in view while you scroll (B14).
 setNavStrip(TempRatesStrip);
@@ -43,7 +63,7 @@ function resolve({ path, query }) {
   switch (a) {
     case 'fabric':
       if (b === 'new') return { tab: 'fabrics', modal: true, el: <FabricEdit key="new" /> };
-      if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} /> };
+      if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} focus={query.focus} /> };
       return { tab: 'fabrics', el: <FabricDetail key={b} id={b} /> };
     case 'yarns':
       if (b === 'review') return { tab: 'yarns', sub: 'review', el: <RateReview key={query.fabric || 'all'} query={query} /> };
@@ -55,7 +75,7 @@ function resolve({ path, query }) {
     case 'unit':
       if (b === 'new') return { tab: 'units', modal: true, el: <UnitEdit key="new" /> };
       if (c === 'edit') return { tab: 'units', modal: true, el: <UnitEdit key={`e${b}`} id={b} /> };
-      return { tab: 'units', el: <UnitDetail key={b} id={b} /> };
+      return { tab: 'units', el: <UnitDetail key={`${b}${query.speedYarn || ''}${query.speedType || ''}`} id={b} query={query} /> };
     case 'ranking':
       return { tab: 'ranking', el: <Ranking /> };
     case 'planner':

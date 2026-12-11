@@ -325,7 +325,8 @@ export function computePlan(plan, idx) {
       const need = used ? used.total : 0;
       const out = made.get(id) || 0;
       const rec = received.get(id) || 0;
-      return { yarn, consumption: need, output: out, received: rec, balance: out + rec - need };
+      // pct (1.39.0): the balance as a % of that yarn's consumption (null when nothing is used)
+      return { yarn, consumption: need, output: out, received: rec, balance: out + rec - need, pct: need > 0 ? ((out + rec - need) / need) * 100 : null };
     })
     .filter((b) => b.yarn && isTpm(b.yarn))
     .sort((a, b) => a.balance - b.balance || String(a.yarn.name).localeCompare(String(b.yarn.name)));

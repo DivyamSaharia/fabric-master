@@ -444,7 +444,7 @@ export function TempRpmSection({ fabric, calc, master, unit, widths }) {
   }
 
   return (
-    <Section header="Try a loom RPM" id="sec-rpm" footer="This device only, until you reset it. Used on this fabric's pages and shares, not in the Planner." guide="temp-rpm">
+    <Section header="Try a loom RPM" id="sec-rpm" footer="Cleared when you leave this fabric, unless you save it. Used on this fabric's page and shares, not in the Planner." guide="temp-rpm">
       <label class="row field cmp rpm-field">
         <span class="row-main">
           <span class="row-label">Single panna RPM</span>
@@ -543,7 +543,7 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
     <Section
       header="Try a sale rate"
       id="sec-rates"
-      footer="This device only, until you reset it."
+      footer="Cleared when you leave this fabric, unless you save it to master."
       guide="temp-sale-rate"
     >
       <label class="row field cmp price-field">

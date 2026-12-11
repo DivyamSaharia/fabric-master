@@ -4,14 +4,14 @@
 // The open plan is a working draft kept on this device; plans are saved by date to the Sheet (TfoBalancePlans/Lines).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fmt, num } from '../calc.js';
-import { deletePlan, duplicatePlan, getIndex, savePlan, toast, useStore, reviewInfo } from '../store.js';
+import { deletePlan, duplicatePlan, getIndex, saveLoomRpmToMaster, savePlan, saveTfoRpmToMaster, toast, useStore, reviewInfo } from '../store.js';
 import { local } from '../storage.js';
 import { askConfirm } from '../confirm.js';
 import { go } from '../router.js';
 import { planReview, planReviewText } from '../rateReview.js';
 import {
   cleanPlan, computePlan, defaultPlanName, emptyPlan, groupLabel, groupOptions, keys, linesToPlan,
-  allUnitsRollup, planSig, planSummary, planToLines, plannerUnits, resetAll, todayIst, tpmYarns, withSetting,
+  allUnitsRollup, planSig, planSummary, planToLines, plannerUnits, resetAll, todayIst, tpmYarns, usesWideRpm, withSetting,
 } from '../planner.js';
 import { HelpButton } from './guide.jsx';
 import { Badge, Button, Chip, Empty, Icon, IconButton, NavBar, SearchPicker, Segmented, Sheet, TextButton, Toggle, useWide } from '../ui.jsx';
@@ -90,7 +90,8 @@ function NumBox({ value, onChange, label, placeholder, need, edited, focusKey, p
 }
 
 // A setting box: prefilled from master, lime with "edited" when changed, Reset back to master.
-function SettingBox({ s, label, onChange, needText = 'Enter' }) {
+// onSave (1.39.0, loom and TFO RPM only): an edited value can also be saved to the master.
+function SettingBox({ s, label, onChange, needText = 'Enter', onSave }) {
   return (
     <div class="sbox">
       <NumBox value={s.value} label={label} placeholder={s.missing ? needText : ''} need={s.missing} edited={s.edited} onChange={onChange} />
@@ -99,6 +100,7 @@ function SettingBox({ s, label, onChange, needText = 'Enter' }) {
           <span class="ed-tag">edited</span>
           <span>{s.master === null ? 'no master' : `master ${fmt.n(s.master, s.master % 1 ? 1 : 0)}`}</span>
           <button type="button" class="link-btn" onClick={() => onChange('')}>Reset</button>
+          {onSave && s.value !== null && s.value > 0 ? <button type="button" class="link-btn to-master" aria-label={`Save ${label} to master`} onClick={onSave}>Save to master</button> : null}
         </div>
       ) : null}
     </div>
@@ -243,6 +245,42 @@ export function Planner() {
   const setReceipt = (yarnId, v) => setPlan((p) => ({ ...p, receipts: p.receipts.map((r) => (r.yarnId === yarnId ? { ...r, kg: v } : r)) }));
   const removeReceipt = (yarnId) => setPlan((p) => ({ ...p, receipts: p.receipts.filter((r) => r.yarnId !== yarnId) }));
   const setSetting = (s) => (raw) => setPlan((p) => withSetting(p, s.key, raw, s.master));
+
+  // Save to master (1.39.0): an RPM edited in the plan becomes the master value for everyone; the plan's own edit is then
+  // dropped, so the box reads the (new) master. Other saved plans keep their own edits.
+  const unitName = (idx.unitsById[unitId] || {}).name || 'this unit';
+  const n0 = (v) => fmt.n(v, v % 1 ? 1 : 0);
+  async function loomRpmToMaster(q, group, s) {
+    const field = usesWideRpm(group) ? 'loom_rpm_dp' : 'loom_rpm';
+    const names = q.members.map((m) => m.name).join(', ');
+    const which = field === 'loom_rpm_dp' ? 'double panna RPM (used on 280 cm looms)' : 'single panna RPM';
+    const ok = await askConfirm({
+      title: `Save ${n0(s.value)} RPM to master?`,
+      text: `${names} ${q.members.length === 1 ? 'gets' : 'get'} a ${which} of ${n0(s.value)}, for everyone. ${s.master === null ? 'There is no master RPM now.' : `The master is ${n0(s.master)} now.`} The fabric page, shares and plans that don't set their own RPM use it.`,
+      yes: `Save ${n0(s.value)} RPM to master`,
+    });
+    if (!ok) return;
+    try {
+      await saveLoomRpmToMaster(q.members.map((m) => m.id), field, s.value);
+      setPlan((p) => withSetting(p, s.key, '', null));
+    } catch (e) {
+      toast(e.message || 'Could not save the loom RPM', 'error');
+    }
+  }
+  async function tfoRpmToMaster(yarn, type, s) {
+    const ok = await askConfirm({
+      title: `Save ${n0(s.value)} TFO RPM to master?`,
+      text: `${yarn.name} on ${type.name} at ${unitName} gets a TFO speed of ${n0(s.value)} RPM (already × 2), for everyone. ${s.master === null ? 'There is no master speed now.' : `The master is ${n0(s.master)} now.`} Every fabric using this yarn at ${unitName} moves.`,
+      yes: `Save ${n0(s.value)} RPM to master`,
+    });
+    if (!ok) return;
+    try {
+      await saveTfoRpmToMaster(unitId, yarn.id, type.id, s.value);
+      setPlan((p) => withSetting(p, s.key, '', null));
+    } catch (e) {
+      toast(e.message || 'Could not save the TFO speed', 'error');
+    }
+  }
 
   const openSaved = (row) => {
     const lines = (idx.tables.TfoBalanceLines || []).filter((l) => l.plan_id === row.id);
@@ -393,6 +431,7 @@ export function Planner() {
             onRemove={removeLoom}
             onSoldAs={setSoldAs}
             setSetting={setSetting}
+            onRpmToMaster={loomRpmToMaster}
           />
         ))}
         {!model.groups.length ? <p class="section-footer">This unit has no loom groups. Add them on the Units tab.</p> : null}
@@ -417,7 +456,7 @@ export function Planner() {
                         <tr>
                           <td class="txt"><div class="tname">{r.yarn.name}</div><div class="tmeta">{r.denier ? `${fmt.n(r.denier, 0)} D` : 'no count'} · {num(r.yarn.tpm) ? `${fmt.int(num(r.yarn.tpm))} TPM` : 'no TPM'}</div></td>
                           <td><NumBox value={r.sidesRaw} label={`Sides ${r.yarn.name} ${b.type.name}`} onChange={(v) => setSides(r.yarn.id, b.type.id, v)} focusKey={`sides:${r.yarn.id}:${b.type.id}`} pendingFocus={pendingFocus} /></td>
-                          <td><SettingBox s={s} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(s)} /></td>
+                          <td><SettingBox s={s} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(s)} onSave={() => tfoRpmToMaster(r.yarn, b.type, s)} /></td>
                           <td>{kg(r.perSideKg)}</td>
                           <td class="strong">{kg(r.output)}</td>
                           <td><button type="button" class="link-btn danger" onClick={() => removeSide(r.yarn.id, b.type.id)}>Remove</button></td>
@@ -435,7 +474,7 @@ export function Planner() {
                     </div>
                     <div class="pline-boxes">
                       <Labeled label="Sides"><NumBox value={r.sidesRaw} label={`Sides ${r.yarn.name} ${b.type.name}`} onChange={(v) => setSides(r.yarn.id, b.type.id, v)} focusKey={`sides:${r.yarn.id}:${b.type.id}`} pendingFocus={pendingFocus} /></Labeled>
-                      <Labeled label="TFO RPM"><SettingBox s={r.rpm} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(r.rpm)} /></Labeled>
+                      <Labeled label="TFO RPM"><SettingBox s={r.rpm} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={() => tfoRpmToMaster(r.yarn, b.type, r.rpm)} /></Labeled>
                     </div>
                     <div class="pline-out">{kg(r.perSideKg)} per side per day · <b>{kg(r.output)}</b> a day</div>
                   </div>
@@ -486,7 +525,7 @@ export function Planner() {
         <section class="section">
           <h2 class="section-header">TPM balance</h2>
           <BalanceTable rows={model.balance} wide={wide} />
-          <p class="section-footer">Kg per day: TFO output plus received, minus consumption. <button type="button" class="link-btn guide-link" onClick={() => go('/guide/planner')}>How this is worked out</button></p>
+          <p class="section-footer">Kg per day: TFO output plus received, minus consumption. The % is that balance as a share of the yarn's consumption. <button type="button" class="link-btn guide-link" onClick={() => go('/guide/planner')}>How this is worked out</button></p>
         </section>
       ) : null}
 
@@ -572,7 +611,7 @@ function BalanceChart({ balance }) {
               <div class="brow-mid" />
               <div class={`brow-bar ${short ? 'short' : 'surplus'}`} style={short ? { right: '50%', width: w } : { left: '50%', width: w }} />
             </div>
-            <div class={`brow-val ${short ? 'bad' : b.balance > 0.05 ? 'good' : ''}`}>{signedKg(b.balance)}</div>
+            <div class={`brow-val ${short ? 'bad' : b.balance > 0.05 ? 'good' : ''}`}>{signedKg(b.balance)}{b.pct !== null ? <span class="brow-pct"> · {signedPct(b.pct)}</span> : null}</div>
           </div>
         );
       })}
@@ -580,7 +619,7 @@ function BalanceChart({ balance }) {
   );
 }
 
-function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney, pendingFocus, onAdd, onLooms, onRemove, onSoldAs, setSetting }) {
+function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney, pendingFocus, onAdd, onLooms, onRemove, onSoldAs, setSetting, onRpmToMaster }) {
   const g = block.group;
   const opts = groupOptions(list, g, idx, { assignedOnly, unitId, exclude: block.rows.map((r) => r.fabricId) });
   const label = (q) => `${q.label} · ${q.fabric.weave || 'Plain'}${q.both ? ' · Greige + RFD' : ''}`;
@@ -624,7 +663,7 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
                     {sold(r) ? <div class="sold">{sold(r)}</div> : null}
                   </td>
                   <td><NumBox value={r.loomsRaw} label={`Looms ${r.q.label} ${groupLabel(g)}`} onChange={(v) => onLooms(r.fabricId, g.id, v)} focusKey={`looms:${r.fabricId}:${g.id}`} pendingFocus={pendingFocus} /></td>
-                  <td><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} /></td>
+                  <td><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={onRpmToMaster ? () => onRpmToMaster(r.q, g, r.rpm) : undefined} /></td>
                   <td><SettingBox s={r.eff} label={`Efficiency ${r.q.label} ${groupLabel(g)}`} onChange={setSetting(r.eff)} /></td>
                   <td>{fmt.int(r.mPerDay)}</td>
                   <td class="strong">{fmt.int(r.mTotal)}</td>
@@ -648,7 +687,7 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
               </div>
               <div class="pline-boxes three">
                 <Labeled label="Looms"><NumBox value={r.loomsRaw} label={`Looms ${r.q.label} ${groupLabel(g)}`} onChange={(v) => onLooms(r.fabricId, g.id, v)} focusKey={`looms:${r.fabricId}:${g.id}`} pendingFocus={pendingFocus} /></Labeled>
-                <Labeled label="RPM"><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} /></Labeled>
+                <Labeled label="RPM"><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={onRpmToMaster ? () => onRpmToMaster(r.q, g, r.rpm) : undefined} /></Labeled>
                 <Labeled label="Eff %"><SettingBox s={r.eff} label={`Efficiency ${r.q.label} ${groupLabel(g)}`} onChange={setSetting(r.eff)} /></Labeled>
               </div>
               {sold(r) ? <div class="sold">{sold(r)}</div> : null}
@@ -710,12 +749,31 @@ function ProductionTable({ rows, total, wide }) {
   );
 }
 
-function ConsumptionTable({ rows, wide, noTfo }) {
+// Kind filter (1.39.0): Both, Base or TPM yarns; screen only, totals follow the filter. Shared files are not changed.
+const KIND_OPTIONS = [{ value: 'both', label: 'Both' }, { value: 'base', label: 'Base' }, { value: 'tpm', label: 'TPM' }];
+const byKind = (rows, kind) => (kind === 'base' ? rows.filter((r) => !r.tpm) : kind === 'tpm' ? rows.filter((r) => r.tpm) : rows);
+function KindFilter({ value, onChange }) {
+  return (
+    <div class="kind-filter">
+      <span class="kind-label">Kind</span>
+      <Segmented small label="Show yarn kind" options={KIND_OPTIONS} value={value} onChange={onChange} />
+    </div>
+  );
+}
+const kindEmpty = (kind) => <div class="group"><div class="pline"><div class="pline-meta">{kind === 'tpm' ? 'No TPM yarn in this plan.' : 'No base yarn in this plan.'}</div></div></div>;
+
+function ConsumptionTable({ rows: allRows, wide, noTfo }) {
+  const [kind, setKind] = useState('both');
   const tag = (r) => (r.tpm ? <Badge kind="amber">{noTfo ? 'TPM · no TFO here' : 'TPM'}</Badge> : null);
-  if (!rows.length) return <div class="group"><div class="pline"><div class="pline-meta">Enter looms to see what they consume.</div></div></div>;
+  if (!allRows.length) return <div class="group"><div class="pline"><div class="pline-meta">Enter looms to see what they consume.</div></div></div>;
+  const rows = byKind(allRows, kind);
+  const filter = <KindFilter value={kind} onChange={setKind} />;
+  if (!rows.length) return <>{filter}{kindEmpty(kind)}</>;
   const tot = (k) => rows.reduce((s, r) => s + r[k], 0);
   if (!wide) {
     return (
+      <>
+      {filter}
       <div class="group">
         {rows.map((r) => (
           <div class="pline">
@@ -726,11 +784,14 @@ function ConsumptionTable({ rows, wide, noTfo }) {
             <div class="pline-meta">Warp {kg(r.warp)} · Weft {kg(r.weft)}{r.used.length ? ` · ${r.used.join(', ')}` : ''}</div>
           </div>
         ))}
-        <div class="pline"><div class="pline-top"><div class="pline-name">Total</div><div class="pline-val">{kg(tot('total'))}</div></div></div>
+        <div class="pline"><div class="pline-top"><div class="pline-name">Total{kind !== 'both' ? (kind === 'tpm' ? ' · TPM' : ' · base') : ''}</div><div class="pline-val">{kg(tot('total'))}</div></div></div>
       </div>
+      </>
     );
   }
   return (
+    <>
+    {filter}
     <div class="table-wrap">
       <table class="ftable">
         <thead><tr><th class="txt"><span class="th">Yarn</span></th><th class="txt"><span class="th">Kind</span></th><th><span class="th">Warp kg/day</span></th><th><span class="th">Weft kg/day</span></th><th><span class="th">Total kg/day</span></th><th class="txt"><span class="th">Used in</span></th></tr></thead>
@@ -745,13 +806,17 @@ function ConsumptionTable({ rows, wide, noTfo }) {
               <td class="txt muted">{r.used.join(', ')}</td>
             </tr>
           ))}
-          <tr><td class="txt strong">Total</td><td /><td class="strong">{fmt.n(tot('warp'), 1)}</td><td class="strong">{fmt.n(tot('weft'), 1)}</td><td class="strong">{fmt.n(tot('total'), 1)}</td><td /></tr>
+          <tr><td class="txt strong">Total</td><td class="txt muted">{kind === 'both' ? '' : kind === 'tpm' ? 'TPM' : 'Base'}</td><td class="strong">{fmt.n(tot('warp'), 1)}</td><td class="strong">{fmt.n(tot('weft'), 1)}</td><td class="strong">{fmt.n(tot('total'), 1)}</td><td /></tr>
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
+// Balance as a % of the yarn's consumption (1.39.0): +12.5% surplus, −8.0% short; none used → no %.
+export const signedPct = (v) => (v === null || v === undefined ? '—' : `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${fmt.n(Math.abs(v), 1)}%`);
+const pctText = (r) => (r.pct === null ? 'nothing used' : `${signedPct(r.pct)} of use`);
 function BalanceTable({ rows, wide }) {
   if (!rows.length) return <div class="group"><div class="pline"><div class="pline-meta">No TPM yarn in this plan yet.</div></div></div>;
   if (!wide) {
@@ -763,7 +828,7 @@ function BalanceTable({ rows, wide }) {
               <div class="pline-name">{r.yarn.name}</div>
               <div class={`pline-val ${r.balance < -0.05 ? 'bad' : r.balance > 0.05 ? 'good' : ''}`}>{signedKg(r.balance)}</div>
             </div>
-            <div class="pline-meta">Use {kg(r.consumption)} · TFO {kg(r.output)} · outside {kg(r.received)}</div>
+            <div class="pline-meta">{pctText(r)} · use {kg(r.consumption)} · TFO {kg(r.output)} · outside {kg(r.received)}</div>
           </div>
         ))}
       </div>
@@ -772,7 +837,7 @@ function BalanceTable({ rows, wide }) {
   return (
     <div class="table-wrap">
       <table class="ftable">
-        <thead><tr><th class="txt"><span class="th">TPM yarn</span></th><th><span class="th">Consumption</span></th><th><span class="th">TFO output</span></th><th><span class="th">From outside</span></th><th><span class="th">Balance kg/day</span></th></tr></thead>
+        <thead><tr><th class="txt"><span class="th">TPM yarn</span></th><th><span class="th">Consumption</span></th><th><span class="th">TFO output</span></th><th><span class="th">From outside</span></th><th><span class="th">Balance kg/day</span></th><th><span class="th">% of consumption</span></th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr>
@@ -781,6 +846,7 @@ function BalanceTable({ rows, wide }) {
               <td>{fmt.n(r.output, 1)}</td>
               <td>{fmt.n(r.received, 1)}</td>
               <td class={`strong ${r.balance < -0.05 ? 'bad' : r.balance > 0.05 ? 'good' : ''}`}>{signedKg(r.balance)}</td>
+              <td class={r.balance < -0.05 ? 'bad' : r.balance > 0.05 ? 'good' : ''}>{signedPct(r.pct)}</td>
             </tr>
           ))}
         </tbody>
@@ -1036,12 +1102,18 @@ function AllUnits({ idx, wide, showMoney, top, onOpenUnit }) {
   );
 }
 
-function AllUnitsYarn({ rows, wide }) {
-  if (!rows.length) return <div class="group"><div class="pline"><div class="pline-meta">No saved plans with looms yet.</div></div></div>;
+function AllUnitsYarn({ rows: allRows, wide }) {
+  const [kind, setKind] = useState('both');
+  if (!allRows.length) return <div class="group"><div class="pline"><div class="pline-meta">No saved plans with looms yet.</div></div></div>;
+  const rows = byKind(allRows, kind);
+  const filter = <KindFilter value={kind} onChange={setKind} />;
+  if (!rows.length) return <>{filter}{kindEmpty(kind)}</>;
   const by = (r) => r.byUnit.map((x) => `${x.unit.name} ${fmt.n(x.kg, 1)}`).join(' · ');
   const total = rows.reduce((s, r) => s + r.total, 0);
   if (!wide) {
     return (
+      <>
+      {filter}
       <div class="group">
         {rows.map((r) => (
           <div class="pline">
@@ -1052,11 +1124,14 @@ function AllUnitsYarn({ rows, wide }) {
             <div class="pline-meta">{by(r)}</div>
           </div>
         ))}
-        <div class="pline"><div class="pline-top"><div class="pline-name">Total</div><div class="pline-val">{kg(total)}</div></div></div>
+        <div class="pline"><div class="pline-top"><div class="pline-name">Total{kind !== 'both' ? (kind === 'tpm' ? ' · TPM' : ' · base') : ''}</div><div class="pline-val">{kg(total)}</div></div></div>
       </div>
+      </>
     );
   }
   return (
+    <>
+    {filter}
     <div class="table-wrap">
       <table class="ftable">
         <thead><tr><th class="txt"><span class="th">Yarn</span></th><th class="txt"><span class="th">Kind</span></th><th><span class="th">Warp kg/day</span></th><th><span class="th">Weft kg/day</span></th><th><span class="th">Total kg/day</span></th><th class="txt"><span class="th">By unit, kg/day</span></th></tr></thead>
@@ -1071,9 +1146,10 @@ function AllUnitsYarn({ rows, wide }) {
               <td class="txt muted">{by(r)}</td>
             </tr>
           ))}
-          <tr><td class="txt strong">Total</td><td /><td /><td /><td class="strong">{fmt.n(total, 1)}</td><td /></tr>
+          <tr><td class="txt strong">Total</td><td class="txt muted">{kind === 'both' ? '' : kind === 'tpm' ? 'TPM' : 'Base'}</td><td /><td /><td class="strong">{fmt.n(total, 1)}</td><td /></tr>
         </tbody>
       </table>
     </div>
+    </>
   );
 }
