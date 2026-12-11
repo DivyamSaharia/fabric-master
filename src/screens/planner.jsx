@@ -308,13 +308,16 @@ export function Planner() {
       yes: `Save ${list.length} ${list.length === 1 ? 'reed' : 'reeds'}`,
     });
     if (!ok) return;
+    // the plan's rows are handled before the save (7.4), and put back if the save fails
+    const before = plan.reeds || {};
+    setPlan((p) => [...firstOf.entries()].reduce((acc, [qid, c]) => {
+      const q = list.find((x) => x.q.id === qid).q;
+      return qualityReeds(q, idx).def === null ? afterNewDefault(acc, qid, null, c) : acc;
+    }, p));
     try {
       await saveReedsToMaster(list.map((x) => ({ fabricIds: x.q.members.map((m) => m.id), count: x.count, asDefault: false })));
-      setPlan((p) => [...firstOf.entries()].reduce((acc, [qid, c]) => {
-        const q = list.find((x) => x.q.id === qid).q;
-        return qualityReeds(q, idx).def === null ? afterNewDefault(acc, qid, null, c) : acc;
-      }, p));
     } catch (e) {
+      setPlan((p) => ({ ...p, reeds: before }));
       toast(e.message || 'Could not save the reeds', 'error');
     }
   }
@@ -583,7 +586,7 @@ export function Planner() {
       ) : null}
 
       <ReedSheet open={!!reedSheet && !!reeds.rows[reedSheet]} onClose={() => setReedSheet(null)} row={reedSheet ? reeds.rows[reedSheet] : null} reeds={reeds} plan={plan} unitId={unitId} idx={idx} setPlan={setPlan} />
-      <ReedMasterSheet target={reedMaster && reeds.rows[reedMaster.key] ? { ...reedMaster, row: reeds.rows[reedMaster.key] } : null} onClose={() => setReedMaster(null)} setPlan={setPlan} />
+      <ReedMasterSheet target={reedMaster && reeds.rows[reedMaster.key] ? { ...reedMaster, row: reeds.rows[reedMaster.key] } : null} onClose={() => setReedMaster(null)} plan={plan} setPlan={setPlan} />
       <SaveSheet open={sheet === 'save'} onClose={() => setSheet(null)} draft={draft} planRow={planRow} unitId={unitId} model={model} onSaved={(d) => setDraft(d)} />
       <PlansSheet open={sheet === 'plans'} onClose={() => setSheet(null)} idx={idx} unitId={unitId} hasTfo={hasTfo} plans={savedPlans} currentId={planRow ? planRow.id : null} unsaved={!!(unsaved && hasInputs)} showMoney={showMoney} onOpen={openSaved} onDeleted={(id) => { if (id === draft.planId) setDraft((d) => ({ ...d, planId: null, savedSig: '' })); }} />
       <ExportSheet open={sheet === 'export'} onClose={() => setSheet(null)} model={model} reeds={reeds} planRow={planRow} unsaved={unsaved} showMoney={showMoney} />
@@ -956,7 +959,7 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
 
 // Save to master for a reed that is not on the quality's fabrics (7.4): add it as another reed, or make it the default.
 // A quality with no reed gets it as the default after a plain confirm. One save, for everyone.
-function ReedMasterSheet({ target, onClose, setPlan }) {
+function ReedMasterSheet({ target, onClose, plan, setPlan }) {
   const [busy, setBusy] = useState(false);
   const open = !!target;
   const row = target ? target.row : null;
@@ -972,13 +975,16 @@ function ReedMasterSheet({ target, onClose, setPlan }) {
       if (ok) await run(true);
     })();
   }, [open]);
+  // a new default: the plan's rows of the quality are handled before the save (7.4), and put back if the save fails
   async function run(asDefault) {
     setBusy(true);
+    const before = plan.reeds || {};
+    if (asDefault) setPlan((p) => afterNewDefault(p, q.id, qr.def, count));
     try {
       await saveReedsToMaster([{ fabricIds: q.members.map((m) => m.id), count, asDefault }]);
-      if (asDefault) setPlan((p) => afterNewDefault(p, q.id, qr.def, count));
       onClose();
     } catch (e) {
+      if (asDefault) setPlan((p) => ({ ...p, reeds: before }));
       toast(e.message || 'Could not save the reed', 'error');
     }
     setBusy(false);
