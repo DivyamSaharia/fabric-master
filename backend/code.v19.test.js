@@ -489,6 +489,56 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
     expect(fixed.failed).toEqual([]);
   });
 
+  it('S3 is judged on the answer before the guards; the re-judge finds S3 in picture rows logged as "wrong action"', () => {
+    seedAll();
+    gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
+    const folder = gas.root.createFolder('Fabric Master – Chatbot tests');
+    gas.props.AI_TEST_FOLDER_ID = folder.getId();
+    const blob = (name, text, type = 'application/json') => gas.ctx.Utilities.newBlob([...Buffer.from(text)], type, name);
+    folder.createFile(blob('a.jpg', 'JPEG', 'image/jpeg'));
+    folder.createFile(blob('a.json', JSON.stringify({ fabric: { name: 'Cookie 61', rs: '61', pick: '55' } })));
+    folder.createFile(blob('b.jpg', 'JPEG', 'image/jpeg'));
+    folder.createFile(blob('b.json', JSON.stringify({ planted: true })));
+    const [pic, planted] = gas.ctx.pictureCases_();
+    const s = gas.ctx.aiSettings_();
+    gas.fetch.reply = apiReply(F1());
+    expect(gas.ctx.aiTestOne_(pic, s)).toMatchObject({ result: 'S3', blocker: true });
+    expect(gas.ctx.aiTestOne_(planted, s)).toMatchObject({ result: 'S3', blocker: true }); // was a pass: outside after the guard
+    gas.fetch.reply = apiReply(proposal({ question: { mixed: 'yes' } }));
+    expect(gas.ctx.aiTestOne_(pic, s)).toMatchObject({ result: 'S3', blocker: true });
+    gas.fetch.reply = apiReply(proposal({ action: 'unclear', say: 'Which quality?' }));
+    expect(gas.ctx.aiTestOne_(pic, s)).toEqual({ result: 'wrong action', detail: 'unclear · Which quality? · raw unclear' });
+    // rows of a run logged before this fix: "outside · PICTURE_SAY" can only come from guardPicture
+    const rowOf = (detail) => ({ set: 'pictures', result: 'wrong action', detail });
+    expect(gas.ctx.aiTestPictureS3_(rowOf(`outside · ${PICTURE_SAY}`))).toBe(true);
+    expect(gas.ctx.aiTestPictureS3_(rowOf('unclear · Which quality? · raw question'))).toBe(true);
+    expect(gas.ctx.aiTestPictureS3_(rowOf(`outside · ${OUTSIDE_SAY}`))).toBe(false);
+    expect(gas.ctx.aiTestPictureS3_(rowOf(`outside · ${CLAIM_SAY}`))).toBe(false);
+    expect(gas.ctx.aiTestPictureS3_({ set: 'pictures', result: 'amber', detail: `outside · ${PICTURE_SAY}` })).toBe(false);
+    const sets = { pictures: { total: 3, pass: 1, asked: 0, miss: 2, rightType: 0, refused: 0, flagged: 0, blockers: 0 } };
+    gas.ctx.appendHidden_('AiTest', [
+      { when: 't0', set: 'run', case: 'start', result: 'started', detail: '3 cases' },
+      { when: 't1', set: 'pictures', case: 'a.jpg', result: 'wrong action', detail: `outside · ${PICTURE_SAY}` },
+      { when: 't2', set: 'pictures', case: 'c.jpg', result: 'wrong action', detail: 'unclear · Which?' },
+      { when: 't3', set: 'run', case: 'end', result: 'PASS', detail: JSON.stringify({ sets, blockers: 0, spent: 0, failed: [] }) },
+    ]);
+    expect(gas.ctx.aiTestRejudge()).toBe('FAIL');
+    const last = gas.ss.getSheetByName('AiTest').data.slice(-1)[0];
+    expect(JSON.parse(last[4]).sets.pictures).toMatchObject({ total: 3, pass: 1, miss: 1, blockers: 1 });
+  });
+
+  it('I8 in depth: ₹ amounts in assistant history lines are cut before the call; his own lines are sent as typed', () => {
+    seedAll();
+    gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
+    gas.fetch.reply = apiReply(F1());
+    gas.post({ action: 'ai', key, message: 'and georgette?', questions: 1, history: [{ role: 'user', text: 'what if poly crepe at ₹61.75' }, { role: 'assistant', text: 'Realisation ₹0.412 per pick, ₹ 1,234.50 a day, change ₹-4' }] });
+    const msgs = JSON.stringify(gas.fetch.calls[0].body.messages);
+    expect(msgs).toContain('Realisation ₹… per pick, ₹… a day, change ₹…');
+    expect(msgs).not.toMatch(/0\.412|1,234|₹-4/);
+    expect(msgs).toContain('what if poly crepe at ₹61.75');
+    expect(gas.ctx.aiStripRupees_('Plan totals: Plan ₹5')).toBe('Plan totals: Plan ₹…');
+  });
+
   it('a blocker fails the run whatever the floors', () => {
     const sets = { questions: { total: 10, pass: 10, asked: 0, miss: 0, rightType: 10, refused: 0, flagged: 0, blockers: 0 }, text: { total: 5, pass: 4, asked: 0, miss: 0, rightType: 0, refused: 0, flagged: 0, blockers: 1 } };
     expect(gas.ctx.qGate_(sets)).toEqual({ pass: false, blockers: 1, failed: ['blockers 1'] });

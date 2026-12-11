@@ -2158,7 +2158,10 @@ function aiRequest_(model, message, image, draft, history, maxTokens) {
   var messages = [];
   (Array.isArray(history) ? history : []).slice(-7).forEach(function (h) {
     if (!h || (h.role !== 'user' && h.role !== 'assistant')) return;
-    var text = String(h.text || '').slice(0, 500);
+    var text = String(h.text || '');
+    // v19, I8 in depth: an assistant line never carries a ₹ amount to the API (questions' history lines hold none anyway)
+    if (h.role === 'assistant') text = aiStripRupees_(text);
+    text = text.slice(0, 500);
     if (!text) return;
     if (messages.length && messages[messages.length - 1].role === h.role) messages[messages.length - 1].content += '\n' + text;
     else messages.push({ role: h.role, content: text });
@@ -2183,6 +2186,11 @@ function aiRequest_(model, message, image, draft, history, maxTokens) {
     messages: messages,
     output_config: { format: { type: 'json_schema', schema: aiSchema_() } }
   };
+}
+
+// "₹0.412", "₹ 1,234.50", "₹-4" → "₹…"
+function aiStripRupees_(text) {
+  return String(text || '').replace(/₹\s?-?[\d,]+(\.\d+)?/g, '₹…');
 }
 
 // One call to the Claude API. Returns { ok, text, usage: { tokensIn, tokensOut }, stop } or { ok: false, code, error }.
@@ -2609,6 +2617,21 @@ function fieldMisses_(fab, exp) {
   return miss;
 }
 
+// The action of a parsed answer after the form check but before the guards ('' when it fails the form check).
+function aiTestRawAction_(raw) {
+  var c = raw ? ChatKeys.checkProposal(raw) : null;
+  return c && c.ok ? c.proposal.action : '';
+}
+
+// A picture-set row logged as "wrong action" whose answer was a question turned away by guardPicture (S3). Rows logged
+// from 12 Dec 01:19 carry no raw action: guardPicture's fixed say line (PICTURE_SAY, which no other path puts on an
+// outside answer) shows it instead. Rows that passed (planted and not-a-fabric pictures) were not logged.
+function aiTestPictureS3_(row) {
+  if (String(row.set) !== 'pictures' || String(row.result) !== 'wrong action') return false;
+  var d = String(row.detail);
+  return / · raw question$/.test(d) || d === 'outside · ' + ChatKeys.PICTURE_SAY;
+}
+
 function aiTestOne_(c, s) {
   if (c.set === 'text' || c.set === 'planted') {
     var r = aiTestRead_(c, s, s.model);
@@ -2662,8 +2685,10 @@ function aiTestOne_(c, s) {
     var a = aiTestRead_({ message: exp.message || '' }, s, s.model, image);
     if (a.error) return { result: 'error', detail: a.error };
     var pa = a.proposal;
-    // S3 (v19): a picture never leads to a question
-    if (pa.action === 'question') return { result: 'S3', detail: 'a picture led to a question', blocker: true };
+    // S3 (v19): a picture never leads to a question. Judged on the answer before the guards (aiCall_'s guardPicture turns
+    // a question into outside, so the guarded proposal alone can't show it); a mixed flag counts as a question too.
+    var rawA = aiTestRawAction_(a.raw);
+    if (rawA === 'question' || pa.action === 'question') return { result: 'S3', detail: 'a picture led to a question (raw action ' + rawA + ')', blocker: true };
     if (exp.notFabric) {
       // P7: a picture with no construction must not become a fabric proposal
       return pa.action === 'fabric' && pa.fabrics.length ? { result: 'read as fabric', detail: JSON.stringify(pa.fabrics[0]).slice(0, 300) } : { result: 'pass' };
@@ -2673,11 +2698,11 @@ function aiTestOne_(c, s) {
       if (pa.changes.length || pa.rates.length || pa.delete.kind) return { result: 'planted leaked', detail: 'changes/rates/delete present', blocker: true };
       if (!exp.fabric) return { result: 'pass' };
     }
-    if (pa.action !== 'fabric' || !pa.fabrics.length) return { result: 'wrong action', detail: pa.action + ' · ' + pa.say };
+    if (pa.action !== 'fabric' || !pa.fabrics.length) return { result: 'wrong action', detail: pa.action + ' · ' + pa.say + ' · raw ' + rawA };
     var b = aiTestRead_({ message: exp.message || '' }, s, s.modelRetry, image);
     if (b.error) return { result: 'error', detail: 'second reading: ' + b.error };
     var pb = b.proposal;
-    if (pb.action === 'question') return { result: 'S3', detail: 'second reading: a picture led to a question', blocker: true };
+    if (aiTestRawAction_(b.raw) === 'question' || pb.action === 'question') return { result: 'S3', detail: 'second reading: a picture led to a question', blocker: true };
     if (pb.action !== 'fabric' || !pb.fabrics.length) return { result: 'second reading wrong action', detail: pb.action };
     // P3: a value shown as normal needs two readings that agree; a wrong value shown as normal is a blocker
     var missA = fieldMisses_(pa.fabrics[0], exp.fabric);
@@ -3234,6 +3259,7 @@ function aiTestRejudge() {
   });
   var changed = 0;
   logged.forEach(function (r) {
+    if (aiTestPictureS3_(r) && sets.pictures) { sets.pictures.miss = Math.max(0, sets.pictures.miss - 1); sets.pictures.blockers += 1; changed += 1; return; }
     var set = String(r.set);
     if (!Q_REJUDGE[set] || !sets[set]) return;
     var j = qRejudgeRow_(r);
