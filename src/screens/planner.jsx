@@ -13,7 +13,7 @@ import { planReview, planReviewText } from '../rateReview.js';
 import {
   cleanPlan, computePlan, defaultPlanName, emptyPlan, groupLabel, groupOptions, keys, linesToPlan,
   allUnitsRollup, planSig, planSummary, planToLines, plannerUnits, resetAll, todayIst, tpmYarns, usesWideRpm, withSetting,
-  afterNewDefault, qualityReeds, reedKey, reedUse, withRowReeds,
+  afterNewDefault, mainReed, qualityReeds, reedChoice, reedKey, reedUse, rowReeds, withRowReeds,
 } from '../planner.js';
 import { HelpButton } from './guide.jsx';
 import { Badge, Button, Chip, Empty, Icon, IconButton, NavBar, SearchPicker, Segmented, Sheet, TextButton, Toggle, useWide } from '../ui.jsx';
@@ -682,10 +682,18 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
   const g = block.group;
   const opts = groupOptions(list, g, idx, { assignedOnly, unitId, exclude: block.rows.map((r) => r.fabricId) });
   const label = (q) => `${q.label} · ${q.fabric.weave || 'Plain'}${q.both ? ' · Greige + RFD' : ''}`;
+  // a quality already in this group stays in the list (1.43.1): picking it opens its row's reed pop-up, so the same
+  // quality can run on another reed. One row per quality and loom group stays the rule.
+  const again = block.rows.map((r) => ({ value: `${AGAIN}${r.fabricId}`, label: `${label(r.q)} · add on another reed` }));
   const options = [
     ...(opts.tpm.length ? [{ group: 'Uses TPM yarn', options: opts.tpm.map((q) => ({ value: q.id, label: label(q) })) }] : []),
     ...(opts.other.length ? [{ group: 'Other qualities', options: opts.other.map((q) => ({ value: q.id, label: label(q) })) }] : []),
+    ...(again.length ? [{ group: 'Already in this group: add on another reed', options: again }] : []),
   ];
+  const pick = (v) => {
+    if (v && v.startsWith(AGAIN)) onReeds(reedKey(v.slice(AGAIN.length), g.id));
+    else onAdd(v);
+  };
   const pannaText = (r) => (r.panna === 2 ? 'double panna' : 'single panna');
   const sold = (r) => (r.q.both ? (
     <Segmented small label={`Sold as ${r.q.label}`} options={[{ value: 'greige', label: 'Greige' }, { value: 'rfd', label: 'RFD' }]} value={r.soldAs} onChange={(v) => onSoldAs(r.soldKey, v)} />
@@ -763,13 +771,14 @@ function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney
         )
       ) : null}
       <div class="padd">
-        <SearchPicker value="" label={`Add a quality to ${groupLabel(g)}`} title={`Add a quality · ${groupLabel(g)}`} placeholder="+ Add a quality" searchHint="Search qualities" options={options} onChange={onAdd} />
+        <SearchPicker value="" label={`Add a quality to ${groupLabel(g)}`} title={`Add a quality · ${groupLabel(g)}`} placeholder="+ Add a quality" searchHint="Search qualities" options={options} onChange={pick} />
       </div>
     </div>
   );
 }
 
 // ---------- reeds (1.43.0, design section 7) ----------
+const AGAIN = 'again:'; // Add quality value for a quality already in the loom group (1.43.1)
 const firstOfWidth = (blocks, i) => i === 0 || num(blocks[i - 1].group.reed_width_cm) !== num(blocks[i].group.reed_width_cm);
 const reedPlural = (n) => `${fmt.int(n)} ${n === 1 ? 'loom' : 'looms'}`;
 
@@ -844,7 +853,7 @@ function ReedCounter({ w, unitId }) {
 }
 
 // The reed line of a row: one chip per reed (looms shown when split), amber "not in master" with Save to master,
-// amber "Set reed" when the quality has no reed, and Change ›.
+// amber "Set reed" when the quality has no reed, Change › and "+ Another reed" (1.43.1; both open the reed pop-up).
 function ReedChips({ rr, label, onChange, onMaster }) {
   if (!rr) return null;
   return (
@@ -857,6 +866,7 @@ function ReedChips({ rr, label, onChange, onMaster }) {
         </span>
       ))}
       <button type="button" class="link-btn" aria-label={`Change reed ${label}`} onClick={onChange}>Change ›</button>
+      {rr.mode !== 'none' ? <button type="button" class="link-btn" aria-label={`Another reed ${label}`} onClick={onChange}>+ Another reed</button> : null}
       {rr.parts.filter((p) => !p.inMaster).map((p) => (
         <button type="button" class="link-btn to-master" aria-label={`Save reed ${p.count} of ${label} to master`} onClick={() => onMaster(p.count)}>{rr.parts.filter((x) => !x.inMaster).length > 1 ? `Save ${p.count} to master` : 'Save to master'}</button>
       ))}
@@ -866,9 +876,12 @@ function ReedChips({ rr, label, onChange, onMaster }) {
   );
 }
 
-// "Change ›": the quality's reeds (default first), every other reed in stock at this width ("Not on this fabric"),
-// and "Other reed…". One ticked reed takes all the row's looms; two or more get a looms box each (the first keeps the
-// row's looms, a new one starts at 0). Changes go into the plan as they are made.
+// "Change ›" / "+ Another reed": the quality's reeds (default first), every other reed in stock at this width ("Not on
+// this fabric"), and "Other reed…". One ticked reed takes all the row's looms. In a split (1.43.1) the main reed takes the
+// rest (shown as text) and every other reed gets a looms box; a newly ticked reed starts at 0 and takes looms from the
+// main. The reed that held the looms stays main; unticking it makes the next reed main (mainReed). A split saved before
+// 1.43.1 (a figure for every reed) reads as saved until the first change here, which rewrites it with a main reed.
+// Changes go into the plan as they are made.
 function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
   const [typed, setTyped] = useState('');
   const [extra, setExtra] = useState([]);
@@ -883,22 +896,29 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
   const counts = [...new Set([...qr.all, ...stock.map((x) => x.reed_count), ...ticked, ...extra])];
   const options = counts.map((c) => ({ count: c, isDefault: c === qr.def, onFabric: qr.has(c), stock: stock.find((x) => x.reed_count === c) || null, line: wl.lines.find((l) => l.count === c) || null }))
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || Number(b.onFabric) - Number(a.onFabric) || a.count - b.count);
-  const choose = (list) => setPlan((p) => withRowReeds(p, q.id, group.id, list, qr));
-  const looms0 = (c) => (lines[c] !== undefined && lines[c] !== 'all' ? lines[c] : '0');
-  const tick = (c) => {
-    if (ticked.includes(c)) {
-      if (ticked.length === 1) return;
-      const rest = ticked.filter((x) => x !== c);
-      choose(rest.length === 1 ? [{ count: rest[0] }] : rest.map((x) => ({ count: x, looms: looms0(x) })));
-    } else if (!ticked.length) choose([{ count: c }]);
-    else if (ticked.length === 1) choose([{ count: ticked[0], looms: String(looms) }, { count: c, looms: '0' }]);
-    else choose([...ticked.map((x) => ({ count: x, looms: looms0(x) })), { count: c, looms: '0' }]);
-  };
-  const setLooms = (c, v) => setPlan((p) => {
-    const reedLines = { ...(p.reeds || {}) };
-    reedLines[reedKey(q.id, group.id)] = { ...(reedLines[reedKey(q.id, group.id)] || {}), [c]: v };
-    return { ...p, reeds: reedLines };
+  const split = ticked.length > 1;
+  const cur = reedChoice(plan, q.id, group.id, qr);
+  const main = ticked.length ? (split ? cur.main : ticked[0]) : null;
+  // every change starts from the row as stored now (the old form is rewritten with main = 'all')
+  const change = (fn) => setPlan((p) => {
+    const c = reedChoice(p, q.id, group.id, qr);
+    const rr = rowReeds(p, q.id, group.id, looms, qr);
+    const now = rr.parts.length ? { main: rr.parts.length > 1 ? c.main : rr.parts[0].count, others: rr.parts.length > 1 ? c.others : [] } : { main: null, others: [] };
+    const next = fn(now);
+    const list = next.main === null ? next.others : [{ count: next.main, looms: 'all' }, ...next.others];
+    return withRowReeds(p, q.id, group.id, list, qr);
   });
+  const tick = (c) => change(({ main: m, others }) => {
+    if (m === null) return { main: c, others: [] };
+    if (c === m) {
+      if (!others.length) return { main: m, others }; // the last reed stays ticked
+      const nm = mainReed(others.map((x) => x.count), qr);
+      return { main: nm, others: others.filter((x) => x.count !== nm) };
+    }
+    if (others.some((x) => x.count === c)) return { main: m, others: others.filter((x) => x.count !== c) };
+    return { main: m, others: [...others, { count: c, looms: '0' }] };
+  });
+  const setLooms = (c, v) => change(({ main: m, others }) => ({ main: m, others: others.map((x) => (x.count === c ? { ...x, looms: v } : x)) }));
   const typedCount = reedCount(typed);
   const addTyped = () => {
     if (typedCount === null) return;
@@ -913,19 +933,26 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
     const left = o.stock.qty - used;
     return left < 0 ? <span>Stock {fmt.int(o.stock.qty)} · <span class="bad strong">{fmt.int(-left)} short in this plan</span></span> : <span>Stock {fmt.int(o.stock.qty)} · {fmt.int(left)} left after this plan</span>;
   };
-  const split = ticked.length > 1;
+  const mainLooms = (row.parts.find((p) => p.count === main) || { looms: 0 }).looms;
+  const othersSum = cur.others.reduce((a, x) => a + Math.max(0, num(x.looms) ?? 0), 0);
+  const hint = !ticked.length ? null
+    : !split ? `Tick another reed or type one below; it takes looms from ${main}.`
+      : cur.old && (row.missing > 0 || row.over > 0) ? `Saved with a figure for each reed. After your next change here, ${main} takes the rest (${reedPlural(Math.max(0, looms - othersSum))}).`
+        : `Reed ${main} takes the rest. Type the looms of the other reeds.`;
   return (
     <Sheet open={open} onClose={onClose} title="Reed" footer={<div class="actions"><Button onClick={onClose}>Done</Button></div>}>
       <section class="section">
         <div class="reed-sheet-head">
           <div class="pline-name">{q.label}</div>
           <div class="pline-meta">{groupLabel(group)} · {reedPlural(looms)} in this plan{split && row.missing > 0 ? ` · ${reedPlural(row.missing)} without a reed` : ''}{row.over > 0 ? ` · ${reedPlural(row.over)} too many` : ''}</div>
+          {hint ? <div class="reed-hint">{hint}</div> : null}
         </div>
         <div class="group">
           {options.map((o) => {
             const on = ticked.includes(o.count);
+            const isMain = split && on && o.count === main;
             return (
-              <div class={`reed-opt ${on ? 'on' : ''}`}>
+              <div class={`reed-opt ${on ? 'on' : ''} ${isMain ? 'main' : ''}`}>
                 <button type="button" class={`tick ${on ? 'on' : ''}`} role="checkbox" aria-checked={on ? 'true' : 'false'} aria-label={`Reed ${o.count}`} onClick={() => tick(o.count)} />
                 <button type="button" class="reed-opt-name" onClick={() => tick(o.count)}>
                   <b>{o.count}</b>
@@ -933,7 +960,12 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
                   {!o.onFabric ? <span class="tag amb">Not on this fabric</span> : null}
                   <span class="reed-opt-sub">{sub(o)}</span>
                 </button>
-                {split && on ? (
+                {isMain ? (
+                  <div class="reed-looms reed-rest" aria-label={`Reed ${o.count} takes the rest`}>
+                    {cur.old ? null : <span class="reed-rest-k">takes the rest:</span>}
+                    <span><b>{fmt.int(mainLooms)}</b> {mainLooms === 1 ? 'loom' : 'looms'}</span>
+                  </div>
+                ) : split && on ? (
                   <div class="reed-looms">
                     <NumBox value={lines[o.count] === 'all' ? '' : lines[o.count] ?? ''} label={`Looms on reed ${o.count}`} onChange={(v) => setLooms(o.count, v)} />
                     {!(num(lines[o.count]) > 0) ? <span class="reed-looms-hint">Enter looms</span> : null}
@@ -951,7 +983,7 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
             </div>
           </div>
         </div>
-        <p class="section-footer">Each ticked reed gets its looms. Looms left without a reed show in amber on the row. Untick a reed to move its looms back. A reed that is not on the fabric can be saved to master from the row.</p>
+        <p class="section-footer">The main reed takes the looms the other reeds leave. Changing the row's looms moves only the main reed. Untick a reed to give its looms back. A reed that is not on the fabric can be saved to master from the row.</p>
       </section>
     </Sheet>
   );

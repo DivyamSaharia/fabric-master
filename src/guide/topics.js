@@ -418,10 +418,14 @@ export const TOPICS = [
       'The TPM balance also shows as a % of that yarn\'s consumption.',
       'A red **Enter RPM** box means the fabric has no RPM yet. Type one in.',
       'Tap **Import sheet photo** to fill the plan from a photo of the daily planning sheet.',
-      'Each loom row shows its reed. Tap **Change** to pick another reed or split the looms.',
+      'Each loom row shows its reed. Tap **Change** to pick another reed.',
+      'Tap **+ Another reed** to run some of a row\'s looms on a second reed. The main reed takes the rest.',
+      'Or pick a quality already in the group from **+ Add a quality**. It opens that row\'s reeds.',
+      'Changing a row\'s looms moves only its main reed. The other reeds keep their looms.',
       'The **Reeds** card of each loom width shows reeds used, stock and left. Short is red.',
       'Using more reeds than the stock is a warning only. The plan still saves.',
       'A reed that is not on the fabric shows **Save to master**.',
+      'Photo import rows have **+ Another reed** too, for looms on a second reed.',
       'After a photo import, **Save all** puts every new reed on its fabric at once.',
       'Units with TFO machines also show TFO sides and the TPM yarn [[balance]].',
       'Tap **All units** to add up the latest saved plan of every unit.',
@@ -498,6 +502,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.43.1', 'One quality can now run on two or more reeds in one loom group. Tap + Another reed on a Planner row, or pick the quality again from + Add a quality. The main reed takes the looms the other reeds leave. The sheet photo import has + Another reed on each row too.'],
   ['1.43.0', 'Reeds. A fabric can run on several reeds, one of them the default. Each unit keeps a reed stock per loom width. In the Planner each row shows its reed, looms can be split across reeds, and a Reeds card per width shows reeds left, red when short. Save a reed to master from the plan. The sheet photo import reads the REED column. Reeds are in the Planner PDF and Excel.'],
   ['1.42.0', 'Planner TFO: each TPM yarn row now shows what the looms in the plan use of it per day, and its balance.'],
   ['1.41.0', 'Compare: TPM fabrics side by side for one unit, loom width and TFO type. See warp and weft spindles per loom, realisation per pick and per side realisation. Open it from Compare on a fabric\'s Spindle requirement card, or the spindle button on Fabrics.'],

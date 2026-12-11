@@ -241,7 +241,8 @@ describe('Planner reeds', () => {
     expect(zero.widths[0].noReed).toBeNull();
   });
 
-  it('a stored choice: one reed = nothing (default) or all; two = a figure for each', () => {
+  // 1.43.1: a split now stores its main reed as 'all' (takes the rest) and a figure for each other reed
+  it('a stored choice: one reed = nothing (default) or all; two = main all + a figure for the other', () => {
     const idx = buildIndex(tables());
     const q = qualityIndex(idx).byMember.f_moss;
     const qr = qualityReeds(q, idx);
@@ -250,7 +251,7 @@ describe('Planner reeds', () => {
     p = withRowReeds(p, 'f_moss', 'lg1', [{ count: 88 }], qr);
     expect(p.reeds).toEqual({ 'f_moss:lg1': { 88: 'all' } });
     p = withRowReeds(p, 'f_moss', 'lg1', [{ count: 96, looms: '7' }, { count: 88, looms: '7' }], qr);
-    expect(p.reeds).toEqual({ 'f_moss:lg1': { 96: '7', 88: '7' } });
+    expect(p.reeds).toEqual({ 'f_moss:lg1': { 96: 'all', 88: '7' } });
     expect(rowReeds(p, 'f_moss', 'lg1', 14, qr).parts.map((x) => [x.count, x.looms])).toEqual([[96, 7], [88, 7]]);
     p = withRowReeds(p, 'f_moss', 'lg1', [{ count: 96 }], qr);
     expect(p.reeds).toEqual({});
@@ -333,7 +334,8 @@ describe('photo import', () => {
       { fabricId: 'f_geo', groupId: 'lg1', looms: 2, rpm: null, reed: 84 },
       { fabricId: 'f_geo', groupId: 'lg1b', looms: 3, rpm: null, reed: 84 },
     ], list, groups, idx);
-    expect(next.reeds).toEqual({ 'f_moss:lg1': { 96: '7', 88: '7' }, 'f_pv:lg1b': { 80: 'all' }, 'f_geo:lg1': { 84: 'all' }, 'f_geo:lg1b': { 84: 'all' } });
+    // 1.43.1: the split's main reed (the default, 96) is stored as 'all'
+    expect(next.reeds).toEqual({ 'f_moss:lg1': { 96: 'all', 88: '7' }, 'f_pv:lg1b': { 80: 'all' }, 'f_geo:lg1': { 84: 'all' }, 'f_geo:lg1b': { 84: 'all' } });
     expect(next.looms.find((r) => r.fabricId === 'f_moss')).toEqual({ fabricId: 'f_moss', groupId: 'lg1', looms: '14' });
     // a quality with no reed and an unread part: those looms have no reed
     const t2 = tables((x) => { x.Fabrics.find((f) => f.id === 'f_pv').reed = ''; });
@@ -508,14 +510,16 @@ describe('the screens', () => {
     expect(within(card).getByText('96 short by 10')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Change reed Moss Crepe 60' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Reed 88' }));
-    await waitFor(() => expect(screen.getByLabelText('Looms on reed 96').value).toBe('14'));
-    fireEvent.input(screen.getByLabelText('Looms on reed 96'), { target: { value: '4' } });
+    // 1.43.1: the main reed (96) takes the rest, shown as text; only 88 gets a box
+    await waitFor(() => expect(screen.getByLabelText('Reed 96 takes the rest').textContent).toContain('14 looms'));
+    expect(screen.queryByLabelText('Looms on reed 96')).toBeNull();
     fireEvent.input(screen.getByLabelText('Looms on reed 88'), { target: { value: '10' } });
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds).toEqual({ 'f_moss:lg1': { 96: '4', 88: '10' } }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds).toEqual({ 'f_moss:lg1': { 96: 'all', 88: '10' } }));
+    await waitFor(() => expect(screen.getByLabelText('Reed 96 takes the rest').textContent).toContain('4 looms'));
     // a reed not on the fabric, typed
     fireEvent.input(screen.getByLabelText('Other reed count'), { target: { value: '84' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds['f_moss:lg1']).toEqual({ 96: '4', 88: '10', 84: '0' }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds['f_moss:lg1']).toEqual({ 96: 'all', 88: '10', 84: '0' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Reed 84' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Reed 96' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

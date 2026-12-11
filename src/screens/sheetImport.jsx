@@ -9,7 +9,7 @@ import { countChecks } from '../sheetImport/parse.js';
 import { aliasText, applyImport, checkRpm, codeFree, defaultSource, matchRow, membersWithoutCode, noteWithCode, placeLooms, widthGroups } from '../sheetImport/match.js';
 import { fitsGroup } from '../planner.js';
 import { loadSheetNames, saveImportMemory, toast } from '../store.js';
-import { Badge, Button, SearchPicker, Sheet } from '../ui.jsx';
+import { Badge, Button, Icon, SearchPicker, Sheet } from '../ui.jsx';
 
 const SKIP = '__skip';
 
@@ -165,7 +165,30 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
     const typed = st.manual ?? '';
     const value = source === 'sheet' ? (snap ? snap.count : null) : source === 'master' ? qr.def : source === 'manual' ? reedCount(typed) : null;
     const typedBad = source === 'manual' && String(typed).trim() !== '' && value === null;
-    return { qr, snap, source, value, typed, typedBad };
+    // "+ Another reed" (1.43.1): some of the row's looms on a second reed; the rest stay on the row's own reed. With the
+    // row over two loom groups (Dobby and Plain of one width) they come from the groups in the order shown, first first.
+    const an = st.another || null;
+    const rowLooms = Math.max(0, loomsOf(row) ?? 0);
+    const anCount = an ? reedCount(an.count) : null;
+    const anN = an ? num(an.looms) : null;
+    const anOk = anCount !== null && anN !== null && Number.isInteger(anN) && anN > 0;
+    const anLooms = anOk ? Math.min(anN, rowLooms) : 0;
+    const anCountBad = !!an && String(an.count ?? '').trim() !== '' && anCount === null;
+    const anLoomsBad = !!an && String(an.looms ?? '').trim() !== '' && !(anN !== null && Number.isInteger(anN) && anN >= 0);
+    const anOver = anOk && anN > rowLooms;
+    let left = anLooms;
+    const anParts = placesOf(row).map((p) => {
+      const take = Math.min(left, p.looms);
+      left -= take;
+      return { groupId: p.groupId, other: take, own: p.looms - take };
+    });
+    return { qr, snap, source, value, typed, typedBad, another: an, anCount, anLooms, anCountBad, anLoomsBad, anOver, anParts, rowLooms };
+  };
+  // the reeds a row's looms go on (no reed = the default)
+  const reedsOfRow = (row) => {
+    const rd = reedOf(row);
+    const own = rd.value ?? rd.qr.def;
+    return [...(rd.anLooms < rd.rowLooms && own !== null ? [own] : []), ...(rd.anLooms > 0 ? [rd.anCount] : [])];
   };
 
   // merges: two sheet rows ending on the same quality and group
@@ -173,6 +196,13 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
     const q = qOf(row);
     if (!q) return [];
     return active.filter((o) => o.key !== row.key && o.width === row.width && qOf(o) && qOf(o).id === q.id);
+  };
+  // the same quality at this width on other reeds in other rows (1.43.1): the plan row is split across those reeds
+  const otherReeds = (row) => {
+    const mine = reedsOfRow(row);
+    const set = new Set();
+    for (const o of sameAs(row)) if (!skipped(o)) for (const c of reedsOfRow(o)) if (!mine.includes(c)) set.add(c);
+    return [...set].sort((a, b) => a - b);
   };
 
   const checks = result ? countChecks({ ...result.parsed, sections: result.parsed.sections.map((s) => ({ ...s, rows: s.rows.map((r, i) => ({ ...r, planning: r.kind === 'stopped' ? r.planning : loomsOf({ key: `${s.width}:${i}`, r }) ?? 0 })) })) }, fleetBy(groups)) : null;
@@ -192,8 +222,11 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
       for (const row of imported) {
         const q = qOf(row);
         const value = rpmOf(row).check.value;
-        const rd = reedOf(row).value;
-        for (const p of placesOf(row)) entries.push({ fabricId: q.id, groupId: p.groupId, looms: p.looms, rpm: value, reed: rd });
+        const rd = reedOf(row);
+        for (const p of rd.anParts) {
+          if (p.other > 0) entries.push({ fabricId: q.id, groupId: p.groupId, looms: p.other, rpm: value, reed: rd.anCount });
+          if (p.own > 0) entries.push({ fabricId: q.id, groupId: p.groupId, looms: p.own, rpm: value, reed: rd.value });
+        }
       }
       const next = applyImport(plan, entries, list, groups, idx);
       // remember answers and add missing codes (best effort: the plan goes in either way)
@@ -276,6 +309,7 @@ export function SheetImport({ open, onClose, idx, unitId, list, plan, onApply })
                     rd={qOf(row) ? reedOf(row) : null}
                     onReed={(patch) => setReed((p) => ({ ...p, [row.key]: { ...(p[row.key] || {}), ...patch } }))}
                     merged={sameAs(row)}
+                    otherReeds={qOf(row) ? otherReeds(row) : []}
                     codeOn={codes[row.key] !== false}
                     onPick={(v) => setPicks((p) => ({ ...p, [row.key]: v }))}
                     onLooms={(v) => setLooms((p) => ({ ...p, [row.key]: v }))}
@@ -342,7 +376,7 @@ function CountBanner({ checks, problems }) {
   );
 }
 
-function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad, places, r, rpmState, rd, onReed, merged, codeOn, onPick, onLooms, onRpm, onCode }) {
+function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad, places, r, rpmState, rd, onReed, merged, otherReeds = [], codeOn, onPick, onLooms, onRpm, onCode }) {
   const m = row.m;
   const [label, tone] = picksBadge(m, q, skipped);
   const wg = widthGroups(groups, row.width);
@@ -413,7 +447,8 @@ function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad,
             </div>
           ) : null}
 
-          {q && rd ? <ReedLine row={row} pixels={pixels} rd={rd} onReed={onReed} /> : null}
+          {q && rd ? <ReedLine row={row} pixels={pixels} rd={rd} groups={groups} onReed={onReed} /> : null}
+          {otherReeds.length ? <div class="imp-info">Same quality on {otherReeds.length === 1 ? 'reed' : 'reeds'} {otherReeds.join(', ')} in another row · split in the plan</div> : null}
 
           {merged.length ? <div class="imp-info">Same quality as {merged.map((o) => o.r.name).join(', ')}: looms are added together on one plan row, RPM weighted by looms.</div> : null}
           {canCode ? (
@@ -429,7 +464,7 @@ function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad,
 }
 
 // The Reed line of one import row (1.43.0): Sheet / Master / Type, like the RPM.
-function ReedLine({ row, pixels, rd, onReed }) {
+function ReedLine({ row, pixels, rd, groups, onReed }) {
   const opts = [
     ...(rd.snap ? [{ value: 'sheet', k: 'Sheet', v: rd.snap.count }] : []),
     ...(rd.qr.def !== null ? [{ value: 'master', k: 'Master', v: rd.qr.def }] : []),
@@ -454,7 +489,39 @@ function ReedLine({ row, pixels, rd, onReed }) {
         {rd.typedBad ? <div class="imp-warn">A reed count is a whole number from 20 to 200. Until then {fallback}.</div> : null}
         {rd.source === 'sheet' && rd.snap && rd.snap.amber ? <div class="imp-warn">{rd.snap.note} <Crop pixels={pixels} rect={row.r.rect.reed} h={22} /></div> : null}
         {!rd.snap && rd.source !== 'manual' && row.r.rect.reed ? <div class="pline-meta">{row.r.reedRaw ? `Reed not read (“${row.r.reedRaw}”)` : 'No reed on the sheet'}: {fallback}.</div> : null}
+        <AnotherReed row={row} rd={rd} groups={groups} onReed={onReed} />
       </div>
+    </div>
+  );
+}
+
+// "+ Another reed" on an import row (1.43.1): a reed count and its looms; the rest of the row stays on the row's reed.
+// Never blocks: a bad or empty box just leaves every loom on the row's reed.
+function AnotherReed({ row, rd, groups, onReed }) {
+  const an = rd.another;
+  const name = row.r.name;
+  if (!an) return <button type="button" class="link-btn imp-add-reed" aria-label={`Another reed ${name}`} onClick={() => onReed({ another: { count: '', looms: '' } })}>+ Another reed</button>;
+  const set = (patch) => onReed({ another: { ...an, ...patch } });
+  const own = rd.value ?? rd.qr.def;
+  const rest = rd.rowLooms - rd.anLooms;
+  const used = rd.anParts.filter((p) => p.other > 0);
+  return (
+    <div class="imp-another">
+      <span class="imp-another-k">Another reed · its looms</span>
+      <div class="imp-another-boxes">
+        <input class={`pbox imp-num ${rd.anCountBad ? 'need' : ''}`} type="text" inputmode="numeric" placeholder="Reed" aria-label={`Another reed count ${name}`} value={an.count} onInput={(e) => set({ count: e.currentTarget.value })} />
+        <input class={`pbox imp-num ${rd.anLoomsBad ? 'need' : ''}`} type="text" inputmode="numeric" placeholder="Looms" aria-label={`Looms on another reed ${name}`} value={an.looms} onInput={(e) => set({ looms: e.currentTarget.value })} />
+        <button type="button" class="x-btn" aria-label={`Remove another reed ${name}`} onClick={() => onReed({ another: null })}><Icon.close size={12} /></button>
+      </div>
+      {rd.anCountBad ? <div class="imp-warn">A reed count is a whole number from 20 to 200.</div> : null}
+      {rd.anLoomsBad ? <div class="imp-warn">Whole number of looms.</div> : null}
+      {rd.anOver ? <div class="imp-warn">This row has only {rd.rowLooms} looms: all go on reed {rd.anCount}.</div> : null}
+      {rd.anLooms > 0 ? (
+        <div class="pline-meta">
+          {rd.anLooms} on reed {rd.anCount}{rest > 0 ? ` · ${rest} on ${own !== null ? `reed ${own}` : 'no reed'}` : ''}
+          {used.length && rd.anParts.length > 1 ? ` · reed ${rd.anCount} from ${used.map((p) => `${groupLabel(groups.find((g) => g.id === p.groupId))} ${p.other}`).join(', ')}` : ''}
+        </div>
+      ) : <div class="pline-meta">Type the reed and its looms; the rest stay on {own !== null ? `reed ${own}` : 'no reed'}.</div>}
     </div>
   );
 }

@@ -183,7 +183,9 @@ export function checkRpm(raw, { width, master, image }) {
 // with a loom-weighted RPM.
 // Reeds (1.43.0, design section 8): every reed line of the plan is cleared, then the sheet's are written per quality and
 // loom group: nothing when every part is on the default reed, 'all' when every part is on one other reed, otherwise a
-// looms figure per reed. A part with no reed goes on the default; with no default its looms have no reed. idx is needed
+// split (1.43.1): the main reed (the default if among them, else the one with most looms, tie: lower count) 'all' and a
+// looms figure for each other reed. A part with no reed goes on the default; with no default its looms have no reed and
+// the row keeps a figure for every reed (no 'all'), so "without a reed" still shows. idx is needed
 // for the quality's default reed; without it no reed lines are written.
 export function applyImport(plan, entries, list, groups, idx = null) {
   const merged = new Map();
@@ -223,7 +225,15 @@ export function applyImport(plan, entries, list, groups, idx = null) {
       const placed = [...by.values()].reduce((a, b) => a + b, 0);
       const counts = [...by.keys()];
       if (!counts.length || (counts.length === 1 && counts[0] === def && placed === e.looms)) continue;
-      next.reeds[reedKey(e.fabricId, e.groupId)] = counts.length === 1 && placed === e.looms ? { [counts[0]]: 'all' } : Object.fromEntries(counts.map((c) => [c, String(by.get(c))]));
+      let lines;
+      if (placed < e.looms) lines = Object.fromEntries(counts.map((c) => [c, String(by.get(c))])); // some looms without a reed: a figure per reed, so they show
+      else if (counts.length === 1) lines = { [counts[0]]: 'all' };
+      else {
+        // a split (1.43.1): the main reed takes the rest. Main = the default if among them, else the most looms (tie: lower count)
+        const main = counts.includes(def) ? def : counts.slice().sort((a, b) => by.get(b) - by.get(a) || a - b)[0];
+        lines = Object.fromEntries(counts.map((c) => [c, c === main ? 'all' : String(by.get(c))]));
+      }
+      next.reeds[reedKey(e.fabricId, e.groupId)] = lines;
     }
   }
   return next;

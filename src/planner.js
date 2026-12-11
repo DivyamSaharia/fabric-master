@@ -9,7 +9,9 @@
 // settings keys: rpm:f:g, eff:f:g, tfoRpm:y:t, tfoEff:t, avail:t. Only values that differ from master are kept,
 // so a setting nobody edited follows later master changes.
 // reeds (1.43.0): { 'fabricId:groupId': { [reedCount]: 'all' | looms } }, only rows that differ from the quality's
-// default reed (design 7.3): nothing = all on the default; one 'all' = wholly on another reed; a split names every reed.
+// default reed (design 7.3): nothing = all on the default; one 'all' = wholly on another reed; a split (1.43.1) stores
+// its main reed as 'all' (takes the rest) and a figure for each other reed. Splits saved before 1.43.1 name a figure
+// for every reed and still read that way.
 import { baseOf, fabricCalc, fabricLabel, groupPanna, isTpm, num, stripRfd, stripRs, tfoOutput, truthy, weftShares, yarnDenier } from './calc.js';
 import { reedsOf, stockByWidth, unitWidths } from './reeds.js';
 
@@ -482,7 +484,7 @@ export function rowReeds(plan, fabricId, groupId, looms, qr) {
     parts.push({ count: c, looms: n });
     sum += n;
   }
-  // an 'all' line inside a split (not written by the app) takes what the figures leave
+  // an 'all' line inside a split (the main reed, 1.43.1) takes what the figures leave; over the row's looms it gets 0
   const allC = counts.filter((c) => lines[c] === 'all');
   allC.forEach((c, i) => {
     const rest = i === 0 ? Math.max(0, rowLooms - sum) : 0;
@@ -492,8 +494,10 @@ export function rowReeds(plan, fabricId, groupId, looms, qr) {
   return { mode: 'split', parts: parts.sort(order), missing: Math.max(0, rowLooms - sum), over: Math.max(0, sum - rowLooms) };
 }
 
-// What a reed choice stores (7.3): one reed = nothing when it is the default, else 'all'; two or more = a looms figure
-// for every reed. choice: [{ count, looms }] (looms as typed; ignored for one reed). Returns the next plan.
+// What a reed choice stores (7.3, 1.43.1): one reed = nothing when it is the default, else 'all'. Two or more = a split:
+// the MAIN reed is stored as 'all' (it takes whatever looms the other reeds leave) and every other reed stores its looms,
+// so changing the row's looms moves only the main reed. choice: [{ count, looms }]; the entry with looms 'all' is the
+// main, else mainReed() picks it. Other looms as typed ('' = '0'). Returns the next plan.
 export function withRowReeds(plan, fabricId, groupId, choice, qr) {
   const reeds = { ...(plan.reeds || {}) };
   const key = reedKey(fabricId, groupId);
@@ -502,8 +506,38 @@ export function withRowReeds(plan, fabricId, groupId, choice, qr) {
   else if (list.length === 1) {
     if (list[0].count === qr.def) delete reeds[key];
     else reeds[key] = { [list[0].count]: 'all' };
-  } else reeds[key] = Object.fromEntries(list.map((x) => [x.count, String(x.looms ?? '').trim() === '' ? '0' : String(x.looms)]));
+  } else {
+    const marked = list.find((x) => x.looms === 'all');
+    const main = marked ? marked.count : mainReed(list.map((x) => x.count), qr);
+    reeds[key] = Object.fromEntries(list.map((x) => [x.count, x.count === main ? 'all' : String(x.looms ?? '').trim() === '' || x.looms === 'all' ? '0' : String(x.looms)]));
+  }
   return { ...plan, reeds };
+}
+
+// The main reed of a split when one has to be picked (1.43.1): the quality's default if it is among the reeds, else the
+// first in the order the row shows them (reeds on the fabric first, then the lowest count). Stable: the same reeds always
+// give the same main.
+export function mainReed(counts, qr) {
+  const list = (counts || []).filter((c) => Number.isInteger(c));
+  if (!list.length) return null;
+  if (qr && qr.def !== null && list.includes(qr.def)) return qr.def;
+  const on = list.filter((c) => qr && qr.has && qr.has(c));
+  return (on.length ? on : list).slice().sort((a, b) => a - b)[0];
+}
+
+// A row's reeds as the reed pop-up edits them (1.43.1): { main, others: [{ count, looms }], old }. main = the reed stored
+// as 'all' in a split (the lowest count if more than one); old = a split saved before 1.43.1 with a figure for every reed
+// (main is then picked by mainReed and its figure is left out; the first edit rewrites the row with main = 'all', so the
+// main reed's looms change when the old figures did not add up to the row's looms). One reed: main = it, no others.
+export function reedChoice(plan, fabricId, groupId, qr) {
+  const lines = (plan.reeds || {})[reedKey(fabricId, groupId)] || {};
+  const counts = Object.keys(lines).filter((c) => /^\d+$/.test(c)).map(Number).sort((a, b) => a - b);
+  if (!counts.length) return { main: qr.def, others: [], old: false };
+  if (counts.length === 1) return { main: counts[0], others: [], old: false };
+  const allC = counts.filter((c) => lines[c] === 'all');
+  const main = allC.length ? allC[0] : mainReed(counts, qr);
+  const others = counts.filter((c) => c !== main).map((c) => ({ count: c, looms: lines[c] === 'all' ? '0' : String(lines[c]) }));
+  return { main, others, old: !allC.length };
 }
 
 // The reed counter (7.2) and each row's reeds (7.1). Separate from computePlan: no other figure changes.
@@ -586,7 +620,7 @@ export function reedUse(plan, idx) {
 
 // After a reed becomes the quality's default in master (7.4): no loom in the plan changes reed. A row of that quality
 // that stored nothing gets an 'all' line for the old default; a row with an 'all' line for the new default drops it.
-// Split rows already name every reed.
+// Split rows stay as they are: their main reed takes the rest whichever reed is the default.
 export function afterNewDefault(plan, qualityId, oldDef, newDef) {
   const reeds = { ...(plan.reeds || {}) };
   for (const r of plan.looms || []) {

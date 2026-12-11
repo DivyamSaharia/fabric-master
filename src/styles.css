@@ -549,6 +549,12 @@ input::placeholder, textarea::placeholder { color: var(--hint); opacity: 1; }
 .imp-warn { color: var(--amber); background: var(--amber-bg); border-radius: 6px; padding: 3px 8px; font-size: 13px; margin-top: 4px; display: inline-flex; align-items: center; gap: 6px; }
 .imp-info { font-size: 13px; line-height: 18px; background: var(--accent-tint); color: var(--accent-ink); border-radius: 10px; padding: 6px 10px; }
 .imp-check { display: flex; gap: 8px; align-items: flex-start; }
+/* 1.43.1: "+ Another reed" on an import row */
+.imp-add-reed { font-size: 13px; min-height: 28px; padding: 0; margin-top: 4px; display: block; }
+.imp-another { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.imp-another-boxes { display: flex; align-items: center; gap: 6px; }
+.imp-another-k { font-size: 13px; color: var(--text-2); }
+.imp-another .imp-num { width: 72px; }
 .imp-check input { margin-top: 2px; }
 .imp-crop { display: flex; align-items: center; gap: 10px; }
 .crop { display: block; max-width: 100%; margin-top: 4px; clip-path: inset(2px); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--sep); background: #fff; }
@@ -1030,6 +1036,8 @@ button.rchip { cursor: pointer; }
 .ptable td .pbox { width: 88px; }
 .ptable td.reed-cell .reedline { justify-content: flex-start; }
 .ptable td.reed-cell .reed-k { display: none; }
+/* 1.43.1: Change › and + Another reed side by side in the narrow table cell */
+.ptable td.reed-cell .reedline .link-btn { min-height: 22px; font-size: 12px; padding: 0 2px; margin-top: 0; }
 /* the reed pop-up */
 .reed-sheet-head { padding: 4px 16px 10px; }
 .reed-opt { display: grid; grid-template-columns: 28px 1fr 72px; gap: 10px; align-items: center; padding: 9px 16px; position: relative; }
@@ -1053,4 +1061,9 @@ button.rchip { cursor: pointer; }
 .reed-sum:not(.bad) .reed-sum-line { color: var(--amber); }
 .reed-looms { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .reed-looms-hint { font-size: 11px; color: var(--amber); text-align: right; }
+/* 1.43.1: the main reed of a split takes the rest (text, no box); the line that says how to add another reed */
+.reed-rest { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.reed-rest-k { font-size: 11px; color: var(--text-2); white-space: nowrap; }
+.reed-opt.main { grid-template-columns: 28px 1fr minmax(72px, auto); }
+.reed-hint { margin-top: 6px; font-size: 13px; color: var(--accent-ink); background: var(--accent-tint); border-radius: 8px; padding: 6px 10px; }
 .reed-sum.bad .reed-sum-line:not(.bad) { color: var(--amber); }
