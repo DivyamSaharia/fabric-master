@@ -462,6 +462,35 @@ var ChatKeys = (function () {
     return null;
   }
 
+  // ---------- a what-if read as an edit (v19 end gate, 12 Dec) ----------
+  // whatIfAsk(proposal, message) → null, or { type, fabric, field, value, width } when the AI read a short what-if
+  // ("Poly Crepe 60 at ₹62", "… 650 RPM", "… VATAV 3%") as a plain-word edit of one fabric: one change, set to a plain
+  // number, on a field a what-if question covers, and no word in the message that asks for a change. The app then asks
+  // "Change it, or see what happens?" instead of opening the Changes card; nothing is written either way until Save.
+  var WHATIF_FIELD = { price: ['F7', 'rate'], sale_rate: ['F7', 'rate'], loom_rpm: ['F9', 'rpm', '190'], loom_rpm_dp: ['F9', 'rpm', '280'],
+    vatav: ['F10', 'vatav'], warp_shortage: ['F10', 'warp_shortage'], weft_shortage: ['F10', 'weft_shortage'],
+    processing_charge: ['F10', 'processing_charge'], brokering: ['F10', 'brokering'], tpm_delta: ['F10', 'tpm_delta'] };
+  var CHANGE_WORDS = /(^|[^a-z])(set|make|change|update|put|save|edit|correct|fix|increase|decrease|raise|lower|reduce|up|down|now|from|should|kar|karo|kardo|karna|badal|badlo|badla|rakh|rakho|rakhna|daal|daalo|dal|dalo|badha|badhao|ghata|ghatao|naya|new)(?![a-z])/i;
+  var DIFF_VALUE = /(^|[\s(:=])[+−–-]\s*\d/;
+  function whatIfAsk(p, message) {
+    if (!p || typeof p !== 'object') return null;
+    var changes = Array.isArray(p.changes) ? p.changes : [];
+    if (p.action !== 'draft' || changes.length !== 1) return null;
+    if ((p.rates && p.rates.length) || (p.fabrics && p.fabrics.length) || (p['delete'] && p['delete'].kind) || (p.yarn && p.yarn.name)) return null;
+    var c = changes[0] || {};
+    var map = WHATIF_FIELD[c.field];
+    var item = String(c.item || '').replace(/\s+/g, ' ').trim();
+    if (!map || !item || (c.how && c.how !== 'set') || (c.side && c.side !== '')) return null;
+    var q = readQty(c.value);
+    if (!q || q.signed || !(q.value > 0 || (c.field === 'tpm_delta' && q.value === 0))) return null;
+    // the fabric's own name may hold a change word ("New Silk 48"): it is taken out before looking
+    var msg = String(message || '').replace(/\s+/g, ' ');
+    var at = msg.toLowerCase().indexOf(item.toLowerCase());
+    if (at !== -1) msg = msg.slice(0, at) + ' ' + msg.slice(at + item.length);
+    if (CHANGE_WORDS.test(msg) || DIFF_VALUE.test(msg) || /\bkar\s+do\b/i.test(msg)) return null;
+    return { type: map[0], fabric: item, field: map[0] === 'F10' ? map[1] : '', value: String(c.value), width: map[2] || '' };
+  }
+
   // ---------- weave words (end gate, 8 Dec) ----------
   // "plain weave", "PLAIN", "Dobby weave" → "Plain" / "Dobby"; anything that is not one of the three → '' (the app asks).
   var WEAVES = ['Plain', 'Cam', 'Dobby'];
@@ -522,7 +551,7 @@ var ChatKeys = (function () {
     return out;
   }
 
-  return { soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
+  return { whatIfAsk: whatIfAsk, soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
     OUTSIDE_SAY_OLD: OUTSIDE_SAY_OLD, QUESTION_TYPES: QUESTION_TYPES, QUESTION_SLOTS: QUESTION_SLOTS, Q_ENUMS: Q_ENUMS, emptyQuestion: emptyQuestion, checkQuestion: checkQuestion,
     guardPicture: guardPicture, PICTURE_SAY: PICTURE_SAY, Q_SLOT_NAMES: Q_SLOT_NAMES, readQty: readQty, qtysIn: qtysIn, silentPick: silentPick, fabricLabelOf: fabricLabelOf };
 })();
@@ -553,3 +582,4 @@ export const readQty = ChatKeys.readQty;
 export const Q_SLOT_NAMES = ChatKeys.Q_SLOT_NAMES;
 export const qtysIn = ChatKeys.qtysIn;
 export const silentPick = ChatKeys.silentPick;
+export const whatIfAsk = ChatKeys.whatIfAsk;

@@ -206,4 +206,20 @@ describe('fixed replies and drill-downs', () => {
     expect(lastCard().textContent).not.toMatch(/gave access|Review days/);
     expect(writes).toEqual([]);
   });
+  it('a what-if read as an edit asks first: See what happens gives the F7 card, Change it the Changes card; nothing written', async () => {
+    extra.canned['Poly Crepe 60 at ₹62'] = checkProposal({ action: 'draft', changes: [{ item: 'Poly Crepe 60', field: 'price', how: 'set', value: '₹62', side: '' }] }).proposal;
+    await open('#/chat');
+    await send('Poly Crepe 60 at ₹62');
+    await screen.findByText('Change Poly Crepe 60 (RFD), or see what happens?');
+    fireEvent.click(screen.getByRole('button', { name: /See what happens/ }));
+    await waitFor(() => expect(lastCard()).toBeTruthy());
+    expect(within(lastCard()).getByText('What-if sale rate · Poly Crepe 60 (RFD)')).toBeTruthy();
+    expect(getState().tempPrices).toEqual({});
+    await send('Poly Crepe 60 at ₹62');
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Change it/ }).length).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: /Change it/ }));
+    await screen.findByText('Changes to Poly Crepe 60 (RFD)');
+    expect(writes).toEqual([]);
+    expect(sent.length).toBe(2);
+  });
 });

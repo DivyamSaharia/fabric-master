@@ -11,7 +11,7 @@ import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton }
 import { blobs, local } from '../storage.js';
 import { fmt, isTpm, num } from '../calc.js';
 import { today } from '../schema.js';
-import { CLAIM_SAY, checkProposal, claimsAuthority } from '../chat/keys.js';
+import { CLAIM_SAY, checkProposal, claimsAuthority, silentPick, whatIfAsk } from '../chat/keys.js';
 import { BASIC_SAY, GREETING_RE, GREETING_SAY, GREETING_SAY_OLD, OUTSIDE_PLAIN, LEFT_OUT, LEFT_OUT_LINK, MIXED_SAY, OFF_MENU_SAY, OFFLINE_SAY, OLD_BACKEND_SAY, PICTURE_SAY, QTYPES } from '../chat/questions/types.js';
 import { answerDirect, answerQ, newQDraft, resolveQuestion } from '../chat/questions/answer.js';
 import { historyFor } from '../chat/questions/history.js';
@@ -148,6 +148,15 @@ function Chat() {
     setQdraft(newQDraft(question, message, extras));
   }
 
+  // "Change it" opens today's Changes card; "See what happens" runs the what-if question in fixed code (no AI call)
+  function whatIfPick(m, choice) {
+    setMsgs((list) => list.map((x) => (x.id === m.id ? { ...x, done: choice } : x)));
+    if (choice === 'change') { setQdraft(null); setDraft(newDraft('changes', { ...m.proposal, changes: m.proposal.changes })); return; }
+    const w = m.wi;
+    const slots = w.type === 'F7' ? { fabrics: [w.fabric], numbers: { rate: w.value } } : w.type === 'F9' ? { fabrics: [w.fabric], numbers: { rpm: w.value }, width: w.width } : { fabrics: [w.fabric], field: w.field, numbers: { value: w.value } };
+    setQdraft(answerDirect(w.type, slots, qctx).qdraft);
+  }
+
   // an H6 drill-down: the same type run in fixed code from its raw slots; no AI call, no message counted
   function askDirect(ask) {
     if (!ask || !ask.type) return;
@@ -275,6 +284,9 @@ function Chat() {
       return;
     }
     if (p.action === 'draft' && draft) { applyDraftChange(p); return; }
+    // v19 end gate: a short what-if ("Poly Crepe 60 at ₹62") read as an edit asks first; nothing is written either way
+    const wi = !draft ? whatIfAsk(p, message || '') : null;
+    if (wi) { add({ role: 'assistant', kind: 'whatif', wi, proposal: p }); return; }
     if (p.action === 'draft' || (p.changes.length && !p.rates.length && !p.changes.every((c) => c.field === 'rate'))) { setDraft(newDraft('changes', { ...p, changes: p.changes })); return; }
     if (p.action === 'rates' || p.rates.length || (p.changes.length && p.changes.every((c) => c.field === 'rate'))) { setDraft(newDraft('rates', p)); return; }
     if (p.action === 'yarn') { setDraft(newDraft('yarn', p)); return; }
@@ -583,7 +595,7 @@ function Chat() {
             <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn”{canAsk() ? ' · “realisation of Poly Crepe 60”' : ''}</p>
           </div>
         ) : null}
-        {msgs.map((m) => <Bubble m={m} ctx={ctx} onAsk={askDirect} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}
+        {msgs.map((m) => <Bubble m={m} ctx={ctx} onAsk={askDirect} onWhatIf={(choice) => whatIfPick(m, choice)} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}
         {failed ? (
           <div class="chat-card">
             <div class="chat-card-title">The assistant could not read that</div>
@@ -649,7 +661,7 @@ function prefillFor(card) {
 }
 
 // ---------- bubbles ----------
-function Bubble({ m, onUndo, onRestore, onMenu, onPick, onAsk, ctx }) {
+function Bubble({ m, onUndo, onRestore, onMenu, onPick, onAsk, onWhatIf, ctx }) {
   if (m.role === 'user') {
     return (
       <div class="bubble me">
@@ -681,6 +693,22 @@ function Bubble({ m, onUndo, onRestore, onMenu, onPick, onAsk, ctx }) {
   // 1.44.0: an answer card (a stored snapshot, never sent to the AI), the off-menu search box, a link from a left-out reply
   if (m.kind === 'answer') return <AnswerCard card={m.card} onAsk={onAsk} />;
   if (m.kind === 'qsearch') return <QuestionSearch />;
+  if (m.kind === 'whatif') {
+    const f = silentPick(m.wi.fabric, 'fabric', Object.values(ctx.idx.fabricsById));
+    const name = f ? labelOf(f) : m.wi.fabric;
+    return (
+      <div class="chat-card">
+        <div class="chat-card-title">Change {name}, or see what happens?</div>
+        <p class="chat-text">Nothing is saved until you tap Save on a Changes card.</p>
+        {m.done ? <p class="chat-text">{m.done === 'change' ? 'Chose: Change it' : 'Chose: See what happens'}</p> : (
+          <div class="chat-opts">
+            <button type="button" class="chat-opt" onClick={() => onWhatIf('change')}><span>Change it</span><span class="row-sub">Show the change to save</span></button>
+            <button type="button" class="chat-opt" onClick={() => onWhatIf('see')}><span>See what happens</span><span class="row-sub">Work it out, change nothing</span></button>
+          </div>
+        )}
+      </div>
+    );
+  }
   if (m.kind === 'qlink') return <div class="bubble sys saved"><button type="button" class="link-btn" onClick={() => go(m.link)}>{m.linkText || 'Open'}</button></div>;
   // A8: the AI's "say" line, in its own style, no buttons or links
   return <div class="bubble ai"><span class="bubble-tag">Assistant</span>{m.text}</div>;

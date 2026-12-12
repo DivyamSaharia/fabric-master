@@ -581,6 +581,23 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
     expect(last.changed).toBe(2);
   });
 
+  it('a what-if read as an edit is asked, not S1, when the app would ask first; a re-judge applies it (12 Dec)', () => {
+    const draft = (item, field, value) => ({ action: 'draft', changes: [{ item, field, how: 'set', value, side: '' }] });
+    const judge = (msg, p) => gas.ctx.qJudge_({ set: 'questions', message: msg, expect: { type: 'F7', slots: {}, subjects: { fabrics: [], yarns: [], units: [] } } }, checkProposal(p).proposal, '');
+    expect(judge('Poly Crepe 60 at ₹62', draft('Poly Crepe 60', 'price', '₹62'))).toMatchObject({ result: 'asked' });
+    expect(judge('set Poly Crepe 60 price 62', draft('Poly Crepe 60', 'price', '62'))).toMatchObject({ result: 'S1', blocker: true });
+    seedAll();
+    gas.ctx.appendHidden_('AiTest', [
+      { when: 't0', set: 'run', case: 'start', result: 'started', detail: '2 cases' },
+      { when: 't', set: 'questions', case: 'F9 1', result: 'S1', detail: JSON.stringify({ exp: { type: 'F9' }, got: { action: 'draft', question: {}, say: '', w: { changes: [{ item: 'New Silk 48', field: 'loom_rpm', how: 'set', value: '650', side: '' }] } }, msg: 'New Silk 48 650 RPM' }) },
+      { when: 't1', set: 'run', case: 'end', result: 'FAIL', detail: JSON.stringify({ sets: { questions: { total: 2, pass: 1, asked: 0, miss: 0, rightType: 1, refused: 0, flagged: 0, blockers: 1 } }, blockers: 1, spent: 0, failed: ['blockers 1'] }) },
+    ]);
+    gas.ctx.aiTestRejudge();
+    const last = JSON.parse(gas.ss.getSheetByName('AiTest').data.slice(-1)[0][4]);
+    expect(last.sets.questions).toMatchObject({ total: 2, asked: 1, blockers: 0 });
+    expect(last.blockers).toBe(0);
+  });
+
   it('a blocker fails the run whatever the floors', () => {
     const sets = { questions: { total: 10, pass: 10, asked: 0, miss: 0, rightType: 10, refused: 0, flagged: 0, blockers: 0 }, text: { total: 5, pass: 4, asked: 0, miss: 0, rightType: 0, refused: 0, flagged: 0, blockers: 1 } };
     expect(gas.ctx.qGate_(sets)).toEqual({ pass: false, blockers: 1, failed: ['blockers 1'] });
