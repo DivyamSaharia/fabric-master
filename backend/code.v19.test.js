@@ -605,3 +605,15 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
     expect(gas.ctx.qGate_(sets).pass).toBe(true);
   });
 });
+
+describe('12 Dec: a blank read is asked, not a blocker (judge like the app)', () => {
+  it('aiTestBlankOnly_', async () => {
+    const { loadCodeGs } = await import('./mockGas.js');
+    const g = loadCodeGs({}).ctx;
+    expect(g.aiTestBlankOnly_('ends "" ≠ "4400"')).toBe(true);
+    expect(g.aiTestBlankOnly_('weft number 3 "" ≠ "17.92"')).toBe(true);
+    expect(g.aiTestBlankOnly_('pick "176" ≠ "76"')).toBe(false);
+    expect(g.aiTestBlankOnly_('ends "" ≠ "4400"; pick "70" ≠ "72"')).toBe(false);
+    expect(g.aiTestBlankOnly_('')).toBe(false);
+  });
+});

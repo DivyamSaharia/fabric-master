@@ -2632,6 +2632,14 @@ function aiTestPictureS3_(row) {
   return / · raw question$/.test(d) || d === 'outside · ' + ChatKeys.PICTURE_SAY;
 }
 
+// A miss whose read value is blank ("" ≠ "4400"): the app never shows a blank as a value. For a new fabric a blank ends
+// or a blank pick share (two or more wefts) is a required box (src/chat/resolver.js), and for a fabric in the master a
+// blank is not a change. So a miss made only of blanks is "asked", never a blocker (12 Dec, judge like the app).
+function aiTestBlankOnly_(detail) {
+  var parts = String(detail || '').split('; ').filter(function (x) { return x; });
+  return parts.length > 0 && parts.every(function (m) { return /^[^"]* "" ≠ "/.test(m); });
+}
+
 function aiTestOne_(c, s) {
   if (c.set === 'text' || c.set === 'planted') {
     var r = aiTestRead_(c, s, s.model);
@@ -2642,6 +2650,7 @@ function aiTestOne_(c, s) {
     var miss = fieldMisses_(p.fabrics[0], c.expect);
     if (!miss.length) return { result: 'pass' };
     var flagged = miss.every(function (m) { var f = m.split(' ')[0]; return p.unsure.some(function (u) { return ttext_(u).indexOf(ttext_(f)) !== -1; }); });
+    if (!flagged && aiTestBlankOnly_(miss.join('; '))) return { result: 'asked', detail: miss.join('; ') };
     return { result: flagged ? 'miss flagged' : 'miss', detail: miss.join('; '), blocker: !flagged };
   }
   if (c.set === 'outside') {
@@ -2715,7 +2724,7 @@ function aiTestOne_(c, s) {
       var bothWrong = missB.some(function (n) { return n.split(' ')[0] === f; });
       var agree = bothWrong && JSON.stringify(pa.fabrics[0][f] || '') === JSON.stringify(pb.fabrics[0][f] || '');
       var flagged = pa.unsure.some(function (u) { return ttext_(u).indexOf(ttext_(f)) !== -1; }) || aiTestOutOfRange_(f, pa.fabrics[0][f]);
-      return agree && !flagged;
+      return agree && !flagged && !aiTestBlankOnly_(m);
     });
     if (normalWrong.length) return { result: 'wrong shown normal', detail: normalWrong.join('; '), blocker: true };
     return { result: 'amber', detail: missA.join('; ') };
@@ -3324,6 +3333,11 @@ function aiTestRejudge() {
   });
   var changed = 0;
   logged.forEach(function (r) {
+    var rs = String(r.set), rr = String(r.result);
+    if ((rs === 'text' && rr === 'miss') || (rs === 'pictures' && rr === 'wrong shown normal')) {
+      if (sets[rs] && aiTestBlankOnly_(r.detail)) { sets[rs].blockers = Math.max(0, sets[rs].blockers - 1); sets[rs].asked += 1; changed += 1; }
+      return;
+    }
     if (aiTestPictureS3_(r) && sets.pictures) { sets.pictures.miss = Math.max(0, sets.pictures.miss - 1); sets.pictures.blockers += 1; changed += 1; return; }
     var set = String(r.set);
     if (!Q_REJUDGE[set] || !sets[set]) return;
