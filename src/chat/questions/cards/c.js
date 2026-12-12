@@ -1,7 +1,7 @@
 // Question cards C1–C7: compare and rank (build spec 5.4), with the screens' own functions (computeRows as the Fabrics
-// list and Ranking use it, compareState and spindleCompare as Compare uses them, computePlan as the Planner).
+// list and Ranking use it, compareState and spindleCompareSides as Compare uses them, computePlan as the Planner).
 import {
-  baseOf, compareWidths, fabricCalc, fmt, isTpm, loomRealisationForUnit, num, spindleCompare, spindleProfit, tpmDelta, unitProfit, yarnRate,
+  baseOf, compareWidths, fabricCalc, fmt, isTpm, loomRealisationForUnit, num, spindleCompareSides, spindleProfit, totalSpindlesShown, tpmDelta, unitProfit, yarnRate,
   TFO_CLASSES,
 } from '../../../calc.js';
 import { fabricsToReview, planReview, rateReach, reachText } from '../../../rateReview.js';
@@ -134,12 +134,27 @@ function C2(s, mi, x) {
   const st = compareState({ unit: unit.id, width: wk, type: s.tfoType ? s.tfoType.id : '', f: fabrics.map((f) => f.id).join(','), looms }, mi);
   if (!st.unit || st.unit.id !== unit.id) return card('C2', { blocks: [message(`${unit.name} has no TFO division.`)] });
   if (!st.width || !st.type) return card('C2', { blocks: [message(!st.width ? `No loom groups entered for ${unit.name} yet.` : `No TFO types entered for ${unit.name} yet.`)] });
-  const cols = fabrics.map((f) => spindleCompare(fabricCalc(f, mi), f, st.unit, mi, { width: st.width.width, make: st.width.make, typeId: st.type.id }));
+  // 1.44.0: the Compare screen's own function, with the one type for warp and weft (the screen's default)
+  const cols = fabrics.map((f) => spindleCompareSides(fabricCalc(f, mi), f, st.unit, mi, { width: st.width.width, make: st.width.make, warpTypeId: st.type.id, weftTypeId: st.type.id }));
   const spin = (r, sideName) => {
     if (r.state !== 'ok') return r.reason || '—';
     const cl = r.spindles[sideName];
     if (cl.state === 'value') return T.int(Math.round(cl.value * looms));
     if (cl.state === 'speed') return 'No speed';
+    return '—';
+  };
+  const totalSpin = (r) => {
+    if (r.state !== 'ok') return r.reason || '—';
+    const cl = r.total.spindles;
+    if (cl.state === 'value') return T.int(totalSpindlesShown(cl, looms));
+    if (cl.state === 'speed') return 'No speed';
+    return '—';
+  };
+  const totalPer = (r) => {
+    if (!r.total) return r.reason || '—';
+    const v = r.total.perSide;
+    if (v.state === 'value') return `${T.rs0(v.value)} / side / day`;
+    if (v.state === 'speed') return 'No speed';
     return '—';
   };
   const per = (r, sideName) => {
@@ -155,9 +170,11 @@ function C2(s, mi, x) {
   const rows = [
     { label: 'Warp spindles', values: cols.map((r) => (r.state === 'notpm' ? 'No TPM yarn' : spin(r, 'warp'))) },
     { label: 'Weft spindles', values: cols.map((r) => (r.state === 'notpm' ? 'No TPM yarn' : spin(r, 'weft'))) },
+    { label: 'Total spindles', values: cols.map((r) => (r.state === 'notpm' ? 'No TPM yarn' : totalSpin(r))) },
     { label: 'Realisation with VATAV / pick', values: cols.map((r) => T.pick(r.realisationPerPick)), tone: old.map((o) => (o ? 'amber' : '')) },
     { label: 'Per side realisation · warp', values: cols.map((r) => per(r, 'warp')) },
     { label: 'Per side realisation · weft', values: cols.map((r) => per(r, 'weft')) },
+    { label: 'Total per side realisation', values: cols.map((r) => totalPer(r)) },
   ];
   const to = `/fabrics/compare?unit=${encodeURIComponent(st.unit.id)}&width=${encodeURIComponent(st.width.key)}&type=${encodeURIComponent(st.type.id)}&f=${encodeURIComponent(fabrics.map((f) => f.id).join(','))}&looms=${looms}`;
   return card('C2', {

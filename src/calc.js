@@ -778,9 +778,10 @@ export function spindleCompare(calc, fabric, unit, idx, { width, make = null, ty
     }
     if (fix) return { state: 'speed', value: null, speedYarn: fix };
     if (blank || !sides) return { state: 'blank', value: null };
-    if (base.perKg === null) return { state: 'norealisation', value: null };
+    // gpm and sides (Σ gpm ÷ kgPerSide: sides per 1,000 greige metres) let spindleCompareSides add warp and weft up
+    if (base.perKg === null) return { state: 'norealisation', value: null, gpm, sides };
     const kgPerSide = gpm / sides;
-    return { state: 'value', value: base.perKg * kgPerSide, kgPerSide };
+    return { state: 'value', value: base.perKg * kgPerSide, kgPerSide, gpm, sides };
   };
   const out = { ...base, unit, type: tile.type, perSide: tile.perSide, row, sideReal: { warp: sideReal('warp'), weft: sideReal('weft') } };
   if (!row) {
@@ -792,6 +793,58 @@ export function spindleCompare(calc, fabric, unit, idx, { width, make = null, ty
   const cell = row.cells.find((c) => c.type.id === typeId);
   return { ...out, state: 'ok', spindles: { warp: cell.warp, weft: cell.weft } };
 }
+
+// Compare (1.44.0): one fabric's column with its own TFO type for warp and for weft, plus the two totals.
+// Warp figures (spindles, per side realisation) come from spindleCompare on the warp type, weft figures on the weft type,
+// so each side still equals the fabric page. Every cell that can need a speed carries typeId (the type its "Set speed" opens).
+//   total.spindles: warp + weft spindles per loom per day, unrounded (value) with each side's own figure (parts), so a screen
+//     can show the sum of the rounded sides it shows. States: value · speed · blank, as a side cell.
+//   total.perSide: ₹ per TFO side per day for the whole loom = loom realisation ÷ total sides, where total sides = warp spindles
+//     ÷ warp type's spindles per side + weft spindles ÷ weft type's spindles per side (unrounded). The owner's own form:
+//     loom realisation ÷ total spindles × spindles per side. = realisation per kg TPM × TPM kg per loom ÷ total sides, and
+//     the loom's metres per day cancel, so like the per side rows it needs no loom RPM. It is the average of the warp and
+//     weft per side realisation weighted by their sides; with one TPM side it is that side's figure.
+//     States: value · speed (speedYarn, typeId) · blank · norealisation.
+// Check (live master, an identity only): warp 318 spindles at ₹5,798/side on a 252-spindle side, weft 131 at ₹7,445 on
+// another 252 type → 449 spindles; sides 318/252 + 131/252 = 1.782; (5,798 × 1.262 + 7,445 × 0.520) ÷ 1.782 ≈ ₹6,278.
+export function spindleCompareSides(calc, fabric, unit, idx, { width, make = null, warpTypeId, weftTypeId } = {}) {
+  const has = { warp: calc.tpmLines.some((x) => x.line.side === 'warp'), weft: calc.tpmLines.some((x) => x.line.side !== 'warp') };
+  // a side with no TPM yarn has no type of its own: it takes the other side's (its cells stay 'none')
+  if (!has.warp && has.weft) warpTypeId = weftTypeId;
+  if (!has.weft && has.warp) weftTypeId = warpTypeId;
+  const w = spindleCompare(calc, fabric, unit, idx, { width, make, typeId: warpTypeId });
+  const f = weftTypeId === warpTypeId ? w : spindleCompare(calc, fabric, unit, idx, { width, make, typeId: weftTypeId });
+  const out = { ...w, warpType: w.type || null, weftType: f.type || null, perSides: { warp: w.perSide ?? null, weft: f.perSide ?? null } };
+  delete out.type;
+  delete out.perSide;
+  if (w.state === 'notpm' || w.state === 'notfo') return out;
+  if (w.state === 'notype' || f.state === 'notype') return { ...out, state: 'notype', reason: 'TFO type not found' };
+  const tag = (cell, typeId) => (cell ? { ...cell, typeId } : cell);
+  out.sideReal = { warp: tag(w.sideReal.warp, warpTypeId), weft: tag(f.sideReal.weft, weftTypeId) };
+  const sides = ['warp', 'weft'].filter((k) => has[k]);
+  const sumOf = (cells, fn) => {
+    for (const k of sides) if (cells[k].state === 'speed') return { state: 'speed', value: null, speedYarn: cells[k].speedYarn, typeId: cells[k].typeId };
+    for (const k of sides) if (cells[k].state !== 'value' && cells[k].state !== 'norealisation') return { state: 'blank', value: null };
+    return fn();
+  };
+  const perSide = sumOf(out.sideReal, () => {
+    if (sides.some((k) => out.sideReal[k].state === 'norealisation') || out.perKg === null) return { state: 'norealisation', value: null };
+    const gpm = sides.reduce((s, k) => s + out.sideReal[k].gpm, 0);
+    const n = sides.reduce((s, k) => s + out.sideReal[k].sides, 0);
+    return n > 0 ? { state: 'value', value: (out.perKg * gpm) / n } : { state: 'blank', value: null };
+  });
+  out.total = { spindles: null, perSide };
+  if (w.state !== 'ok') return out;
+  out.spindles = { warp: tag(w.spindles.warp, warpTypeId), weft: tag(f.spindles.weft, weftTypeId) };
+  out.total.spindles = sumOf(out.spindles, () => {
+    const parts = sides.map((k) => out.spindles[k].value);
+    return { state: 'value', value: parts.reduce((s, v) => s + v, 0), parts };
+  });
+  return out;
+}
+
+// Total spindles as a screen shows it: each side rounded as its own row shows it (× looms), then added, so the column adds up.
+export const totalSpindlesShown = (cell, looms = 1) => (cell && cell.state === 'value' ? cell.parts.reduce((s, v) => s + Math.round(v * looms), 0) : null);
 
 // ---------- formatting ----------
 export const fmt = {

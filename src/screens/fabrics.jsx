@@ -559,13 +559,18 @@ function JumpBar({ hasUnits }) {
 export const rpmPath = (fabricId, field) => `/fabric/${fabricId}/edit?focus=${field === 'loom_rpm_dp' ? 'rpm_dp' : 'rpm'}`;
 export const speedPath = (unitId, yarnId, typeId) => `/unit/${unitId}?speedYarn=${encodeURIComponent(yarnId)}&speedType=${encodeURIComponent(typeId || '')}`;
 // Compare (1.41.0): f = fabric ids (comma list), unit, width (compareWidths key), type (TFO type id), looms (1 = left out).
-export const comparePath = ({ f = '', unit = '', width = '', type = '', looms = 1 } = {}) => {
+// 1.44.0: wt / ft = a fabric's own TFO type for warp / weft, "<fabric id>:<type id>,…" ({ id: typeId } or the text);
+// only a fabric's own choices are in it, so an address without them opens as before.
+const typeList = (m) => (typeof m === 'string' ? m : Object.entries(m || {}).filter(([k, v]) => k && v).map(([k, v]) => `${k}:${v}`).join(','));
+export const comparePath = ({ f = '', unit = '', width = '', type = '', looms = 1, wt = '', ft = '' } = {}) => {
   const q = new URLSearchParams();
   if (f) q.set('f', f);
   if (unit) q.set('unit', unit);
   if (width) q.set('width', width);
   if (type) q.set('type', type);
   if (num(looms) && num(looms) !== 1) q.set('looms', String(looms));
+  if (typeList(wt)) q.set('wt', typeList(wt));
+  if (typeList(ft)) q.set('ft', typeList(ft));
   const t = q.toString();
   return `/fabrics/compare${t ? `?${t}` : ''}`;
 };

@@ -1,9 +1,12 @@
 // Compare (1.41.0): several fabrics side by side for one unit × loom width × TFO type. Spindles per loom per day for warp
 // and weft (from spindleRequirement, as on the fabric page), realisation per pick with VATAV and per side realisation.
 // The address carries everything: #/fabrics/compare?f=<id>,<id>&unit=<id>&width=<cm or cm-make>&type=<id>[&looms=N].
+// 1.44.0: each fabric can use its own TFO type for warp and for weft (&wt=<fid>:<type>,…&ft=<fid>:<type>,…; only the
+// choices that were set apart from the screen's type, which stays the default for the rest), and two totals: Total spindles
+// and Total per side realisation (spindleCompareSides). Changing the screen's type keeps every fabric's own choice.
 // Master figures only: temporary rates are cleared when the fabric page is left (app.jsx), and none can be set here.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { compareWidths, fabricCalc, fabricLabel, fmt, num, spindleCompare, truthy } from '../calc.js';
+import { compareWidths, fabricCalc, fabricLabel, fmt, num, spindleCompareSides, totalSpindlesShown, truthy } from '../calc.js';
 import { getIndex, useStore } from '../store.js';
 import { back, go, replace } from '../router.js';
 import { Chip, Empty, Icon, NavBar, NumField, SearchPicker, Section, SelectField } from '../ui.jsx';
@@ -26,13 +29,26 @@ export function compareState(query, idx) {
   const ids = [];
   for (const id of String(query.f || '').split(',').map((s) => s.trim()).filter(Boolean)) if (idx.fabricsById[id] && !ids.includes(id)) ids.push(id);
   const n = Math.floor(num(query.looms) ?? 1);
-  return { units, unit, widths, width, types, type, ids, looms: n >= 1 ? n : 1 };
+  // a fabric's own warp / weft type: only for a fabric on screen and a type of this unit (a stale one is dropped)
+  const own = (text) => {
+    const out = {};
+    for (const part of String(text || '').split(',')) {
+      const k = part.indexOf(':');
+      const fid = part.slice(0, k).trim(), tid = part.slice(k + 1).trim();
+      if (k > 0 && ids.includes(fid) && types.some((t) => t.id === tid)) out[fid] = tid;
+    }
+    return out;
+  };
+  return { units, unit, widths, width, types, type, ids, looms: n >= 1 ? n : 1, warpTypes: own(query.wt), weftTypes: own(query.ft) };
 }
 
-const sideCell = (c, unit, typeId, looms) => {
+// The TFO type a fabric's warp or weft uses: its own choice, else the screen's type.
+export const sideTypeId = (s, fid, sideName) => (sideName === 'warp' ? s.warpTypes : s.weftTypes)[fid] || (s.type ? s.type.id : '');
+
+const sideCell = (c, unit, looms) => {
   if (!c) return <span class="sr-none">—</span>;
   if (c.state === 'value') return <span class="tnum strong">{fmt.int(Math.round(c.value * looms))}</span>;
-  if (c.state === 'speed') return <FixLink to={speedPath(unit.id, c.speedYarn, typeId)}>Set speed</FixLink>;
+  if (c.state === 'speed') return <FixLink to={speedPath(unit.id, c.speedYarn, c.typeId)}>Set speed</FixLink>;
   return <span class="sr-none">—</span>;
 };
 
@@ -43,7 +59,7 @@ export function Compare({ query }) {
   const [looms, setLooms] = useState(String(s.looms));
   useEffect(() => { setLooms(String(s.looms)); }, [s.looms]);
   const set = (patch) => {
-    const next = { f: s.ids.join(','), unit: s.unit ? s.unit.id : '', width: s.width ? s.width.key : '', type: s.type ? s.type.id : '', looms: s.looms, ...patch };
+    const next = { f: s.ids.join(','), unit: s.unit ? s.unit.id : '', width: s.width ? s.width.key : '', type: s.type ? s.type.id : '', looms: s.looms, wt: s.warpTypes, ft: s.weftTypes, ...patch };
     replace(comparePath(next));
   };
   const nLooms = s.looms;
@@ -52,7 +68,7 @@ export function Compare({ query }) {
     return s.ids.map((id) => {
       const fabric = idx.fabricsById[id];
       const calc = fabricCalc(fabric, idx);
-      const r = spindleCompare(calc, fabric, s.unit, idx, { width: s.width.width, make: s.width.make, typeId: s.type.id });
+      const r = spindleCompareSides(calc, fabric, s.unit, idx, { width: s.width.width, make: s.width.make, warpTypeId: sideTypeId(s, id, 'warp'), weftTypeId: sideTypeId(s, id, 'weft') });
       r.assigned = (idx.assignmentsByFabric[id] || []).some((a) => a.unit_id === s.unit.id);
       return r;
     });
@@ -93,9 +109,45 @@ export function Compare({ query }) {
     const x = c.sideReal && c.sideReal[side];
     if (!x) return <span class="sr-none">{c.reason || '—'}</span>;
     if (x.state === 'value') return <span class="tnum strong">{fmt.rs(x.value, 0)}</span>;
-    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, s.type.id)}>Set speed</FixLink>;
+    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, x.typeId)}>Set speed</FixLink>;
     if (x.state === 'norealisation') return realCell(c);
     return <span class="sr-none">—</span>;
+  };
+  const totalSideCell = (c) => {
+    const x = c.total && c.total.perSide;
+    if (!x) return <span class="sr-none">{c.reason || '—'}</span>;
+    if (x.state === 'value') return <><span class="tnum strong">{fmt.rs(x.value, 0)}</span><span class="cmp-unit">/ side / day</span></>;
+    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, x.typeId)}>Set speed</FixLink>;
+    if (x.state === 'norealisation') return realCell(c);
+    return <span class="sr-none">—</span>;
+  };
+  const totalSpinCell = (c) => {
+    const x = c.total && c.total.spindles;
+    if (!x) return <span class="sr-none">—</span>;
+    if (x.state === 'value') return <span class="tnum strong">{fmt.int(totalSpindlesShown(x, nLooms))}</span>;
+    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, x.typeId)}>Set speed</FixLink>;
+    return <span class="sr-none">—</span>;
+  };
+  // a fabric's own warp / weft type: a small picker under its column (— for a side with no TPM yarn)
+  const pickType = (fid, sideName, tid) => {
+    const key = sideName === 'warp' ? 'wt' : 'ft';
+    const m = { ...(sideName === 'warp' ? s.warpTypes : s.weftTypes) };
+    if (tid === s.type.id) delete m[fid];
+    else m[fid] = tid;
+    set({ [key]: m });
+  };
+  const typeCell = (c, sideName) => {
+    if (!(sideName === 'warp' ? c.warpYarns : c.weftYarns).length) return <span class="sr-none">—</span>;
+    const v = sideTypeId(s, c.fabric.id, sideName);
+    const word = sideName === 'warp' ? 'Warp' : 'Weft';
+    return (
+      <span class={`cmp-type${v !== s.type.id ? ' own' : ''}`}>
+        <select value={v} aria-label={`${word} TFO for ${fabricLabel(c.fabric)}`} onChange={(e) => pickType(c.fabric.id, sideName, e.currentTarget.value)}>
+          {s.types.map((t) => <option value={t.id}>{t.name}</option>)}
+        </select>
+        <Icon.chevron size={10} />
+      </span>
+    );
   };
   const loomSub = (c) => {
     if (c.state !== 'ok' && c.state !== 'norpm') return '';
@@ -103,23 +155,26 @@ export function Compare({ query }) {
     return [r.panna ? `${r.panna === 2 ? 'double' : 'single'} panna` : null, r.loom && r.loom.rpm ? `${fmt.int(r.loom.rpm)} RPM` : null].filter(Boolean).join(' · ');
   };
   const spindleCells = (c) => {
-    if (c.state === 'ok') return [sideCell(c.spindles.warp, s.unit, s.type.id, nLooms), sideCell(c.spindles.weft, s.unit, s.type.id, nLooms)];
+    if (c.state === 'ok') return [sideCell(c.spindles.warp, s.unit, nLooms), sideCell(c.spindles.weft, s.unit, nLooms), totalSpinCell(c)];
     if (c.state === 'norpm') return <FixLink to={rpmPath(c.fabric.id, c.rpmField)}>{`Set ${c.rpmField === 'loom_rpm_dp' ? 'double' : 'single'} panna RPM`}</FixLink>;
     return <span class="sr-none">{c.reason}</span>;
   };
-  const remove = (id) => set({ f: s.ids.filter((x) => x !== id).join(',') });
+  const drop = (m, id) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id));
+  const remove = (id) => set({ f: s.ids.filter((x) => x !== id).join(','), wt: drop(s.warpTypes, id), ft: drop(s.weftTypes, id) });
   const names = (a) => (a.length ? [...new Set(a)].join(', ') : '—');
-  const foot = 'A side is one side of a TFO machine. Spindles = kg of that side’s TPM yarn a loom uses per day (shortage included) ÷ kg one spindle twists per day on this type. '
-    + 'Per side realisation = realisation per kg of the fabric’s TPM yarn (warp and weft together, with VATAV) × kg one side twists per day on this type. '
-    + 'It is realisation before any cost, not profit. Warp and weft figures each stand alone; do not add them. Master rates and speeds only.';
+  const foot = 'A side is one side of a TFO machine. Spindles = kg of that side’s TPM yarn a loom uses per day (shortage included) ÷ kg one spindle twists per day on that side’s TFO type. '
+    + 'Per side realisation = realisation per kg of the fabric’s TPM yarn (warp and weft together, with VATAV) × kg one side twists per day on that type. '
+    + 'Total per side realisation = loom realisation per day ÷ the TFO sides the loom needs for warp and weft together. It does not change with Looms. '
+    + 'It is realisation before any cost, not profit. Master rates and speeds only.';
 
   return (
     <div>
       {nav}
       <Section header="Compare spindle requirement">
-        <SelectField label="Unit" value={s.unit.id} onChange={(v) => v && set({ unit: v, width: '', type: '' })} options={s.units.map((u) => ({ value: u.id, label: u.name }))} />
+        <SelectField label="Unit" value={s.unit.id} onChange={(v) => v && set({ unit: v, width: '', type: '', wt: '', ft: '' })} options={s.units.map((u) => ({ value: u.id, label: u.name }))} />
         <SelectField label="Loom width" value={s.width ? s.width.key : ''} onChange={(v) => v && set({ width: v })} options={s.widths.map((w) => ({ value: w.key, label: widthLabel(w) }))} placeholder="No loom groups" />
         <SelectField label="TFO type" value={s.type ? s.type.id : ''} onChange={(v) => v && set({ type: v })} options={s.types.map((t) => ({ value: t.id, label: t.name }))} />
+        {s.types.length > 1 ? <div class="row cmp-note">Each fabric can use its own type for warp and weft below.</div> : null}
         <NumField label="Looms" hint="multiplies the spindles" value={looms} placeholder="1" onInput={(v) => { setLooms(v); const n = Math.floor(num(v) ?? 0); if (n >= 1) set({ looms: n }); }} />
         {s.width && s.width.looms && s.width.looms !== nLooms ? (
           <div class="row cmp-chips"><Chip onClick={() => set({ looms: s.width.looms })}>{`All ${fmt.int(s.width.looms)} looms of this width`}</Chip>{nLooms !== 1 ? <Chip onClick={() => set({ looms: 1 })}>One loom</Chip> : null}</div>
@@ -151,13 +206,29 @@ export function Compare({ query }) {
                 </tr>
               </thead>
               <tbody>
+                {s.types.length > 1 ? (
+                  <>
+                    <tr class="cmp-types">
+                      {rowHead('Warp TFO')}
+                      {cols.map((c) => <td>{typeCell(c, 'warp')}</td>)}
+                    </tr>
+                    <tr class="cmp-types">
+                      {rowHead('Weft TFO')}
+                      {cols.map((c) => <td>{typeCell(c, 'weft')}</td>)}
+                    </tr>
+                  </>
+                ) : null}
                 <tr>
                   {rowHead('Warp spindles', perLoom)}
-                  {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[0]}</td> : <td class="sr-cell cmp-span" rowSpan={2}>{x}</td>; })}
+                  {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[0]}</td> : <td class="sr-cell cmp-span" rowSpan={3}>{x}</td>; })}
                 </tr>
                 <tr>
                   {rowHead('Weft spindles', perLoom)}
                   {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[1]}</td> : null; })}
+                </tr>
+                <tr class="cmp-total">
+                  {rowHead('Total spindles', perLoom)}
+                  {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[2]}</td> : null; })}
                 </tr>
                 <tr>
                   {rowHead('Realisation per pick', 'with VATAV')}
@@ -170,6 +241,10 @@ export function Compare({ query }) {
                 <tr>
                   {rowHead('Per side realisation · weft', '₹ per side per day, before costs')}
                   {cols.map((c) => <td class="sr-cell">{perSideCell(c, 'weft')}</td>)}
+                </tr>
+                <tr class="cmp-total">
+                  {rowHead('Total per side realisation', 'Loom realisation ÷ total sides')}
+                  {cols.map((c) => <td class="sr-cell">{totalSideCell(c)}</td>)}
                 </tr>
                 <tr>
                   {rowHead('Warp TPM yarn')}

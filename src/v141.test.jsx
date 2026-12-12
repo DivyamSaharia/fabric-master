@@ -139,6 +139,12 @@ async function open(hash, t) {
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
 const colTexts = (row) => [...row.querySelectorAll('td')].map((x) => x.textContent.trim());
+// 1.44.0 added the Warp TFO / Weft TFO picker rows and two total rows: the old rows are found by their label
+const OLD_ROWS = ['Warp spindles', 'Weft spindles', 'Realisation per pick', 'Per side realisation · warp', 'Per side realisation · weft', 'Warp TPM yarn', 'Weft TPM yarn'];
+const bodyRows = () => {
+  const all = [...document.querySelectorAll('.cmp-table tbody tr')];
+  return OLD_ROWS.map((l) => all.find((r) => r.querySelector('th .sr-name').textContent === l));
+};
 
 describe('the screen', () => {
   it('"Compare ›" on the fabric page unit card opens Compare with that fabric, unit, width and type', async () => {
@@ -159,8 +165,8 @@ describe('the screen', () => {
     const crepe = cmp(idx, 'f_crepe', 190, 'tt1');
     const heads = [...document.querySelectorAll('.cmp-table thead .cmp-name')].map((x) => x.textContent);
     expect(heads.length).toBe(2);
-    const rows = [...document.querySelectorAll('.cmp-table tbody tr')];
-    expect(rows.map((r) => r.querySelector('th .sr-name').textContent)).toEqual(['Warp spindles', 'Weft spindles', 'Realisation per pick', 'Per side realisation · warp', 'Per side realisation · weft', 'Warp TPM yarn', 'Weft TPM yarn']);
+    expect([...document.querySelectorAll('.cmp-table tbody tr')].map((r) => r.querySelector('th .sr-name').textContent)).toEqual(['Warp TFO', 'Weft TFO', 'Warp spindles', 'Weft spindles', 'Total spindles', 'Realisation per pick', 'Per side realisation · warp', 'Per side realisation · weft', 'Total per side realisation', 'Warp TPM yarn', 'Weft TPM yarn']);
+    const rows = bodyRows();
     const int = (v) => Math.round(v).toLocaleString('en-IN');
     expect(colTexts(rows[0])).toEqual([int(geo.spindles.warp.value), '—']);
     expect(colTexts(rows[1])).toEqual([int(geo.spindles.weft.value), int(crepe.spindles.weft.value)]);
@@ -175,7 +181,7 @@ describe('the screen', () => {
     await open('#/fabrics/compare?f=f_geo&unit=u_2&width=190&type=tt1&looms=40', t);
     await screen.findByText('Compare spindle requirement');
     const geo = cmp(buildIndex(t), 'f_geo', 190, 'tt1');
-    const rows = [...document.querySelectorAll('.cmp-table tbody tr')];
+    const rows = bodyRows();
     expect(colTexts(rows[0])).toEqual([Math.round(geo.spindles.warp.value * 40).toLocaleString('en-IN')]);
     expect(rows[0].querySelector('th').textContent).toContain('for 40 looms per day');
     expect(colTexts(rows[2])[0]).toBe(`₹${geo.realisationPerPick.toFixed(3)}`);
@@ -187,15 +193,15 @@ describe('the screen', () => {
     const t = tables((x) => { x.TfoSpeeds = x.TfoSpeeds.filter((s) => !(s.tfo_type_id === 'tt2' && s.yarn_id === 'y_tpm60')); });
     await open('#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=280&type=tt1', t);
     await screen.findByText('Compare spindle requirement');
-    let rows = [...document.querySelectorAll('.cmp-table tbody tr')];
-    const span = rows[0].querySelector('td[rowspan="2"]');
+    let rows = bodyRows();
+    const span = rows[0].querySelector('td[rowspan="3"]');
     expect(span.textContent).toContain('Set double panna RPM');
     fireEvent.click(screen.getByRole('button', { name: /Remove Poly Crepe/ }));
     await waitFor(() => expect(location.hash).toBe('#/fabrics/compare?f=f_geo&unit=u_2&width=280&type=tt1'));
     // switch to 190 and the type with no speed for the TPM yarn
     window.location.hash = '#/fabrics/compare?f=f_geo&unit=u_2&width=190&type=tt2';
-    await waitFor(() => expect(document.querySelector('.cmp-table tbody tr td:not([rowspan]) .fix-link')).not.toBeNull());
-    rows = [...document.querySelectorAll('.cmp-table tbody tr')];
+    await waitFor(() => expect(bodyRows()[0].querySelector('td:not([rowspan]) .fix-link')).not.toBeNull());
+    rows = bodyRows();
     expect(rows[0].querySelector('td[rowspan]')).toBeNull();
     fireEvent.click(rows[0].querySelector('.fix-link'));
     await waitFor(() => expect(location.hash).toBe('#/unit/u_2?speedYarn=y_tpm60&speedType=tt2'));
