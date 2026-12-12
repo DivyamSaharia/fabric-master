@@ -33,6 +33,8 @@ PLANNER = {
                 "receipts": [],
                 "settings": {},
                 "soldAs": {},
+                # 1.43.1: Moss Crepe split across two reeds, so the shot shows "+ Another reed" and "takes the rest"
+                "reeds": {"f_moss:lg2": {"96": "all", "88": "6"}},
             },
             "planId": None,
             "name": "",
@@ -42,19 +44,23 @@ PLANNER = {
     },
 }
 
-# topic file -> (hash route, scroll to this text first or None)
+# topic file -> (hash route, scroll to this first or None). A scroll target starting with "#" is a CSS selector, else exact text.
 SHOTS = {
     "start.png": ("#/settings", None),
     "fabrics.png": ("#/fabrics", None),
-    "fabric.png": ("#/fabric/f_crepe", None),
+    "fabric.png": ("#/fabric/f_geo", "#sec-spindles"),
     "fabric-edit.png": ("#/fabric/f_crepe/edit", None),
     "temp-rates.png": ("#/fabric/f_crepe", "Yarn rates"),
     "yarns.png": ("#/yarns", None),
     "review-rates.png": ("#/yarns/review", None),
-    "units.png": ("#/unit/u_2/edit", "Loom groups"),
+    "units.png": ("#/unit/u_2", "Loom groups"),
     "ranking.png": ("#/ranking", None),
-    "planner.png": ("#/planner", None),
+    "planner.png": ("#/planner", "+ Another reed"),
     "share.png": ("#/planner", None),
+    # 1.44.1: Compare with Georgette's warp on the other TFO type, so the Warp / Weft TFO pickers and totals show
+    "compare.png": ("#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=190&type=tt1&wt=f_geo:tt2", "Warp TFO"),
+    # 1.44.1: a question answer card (the demo's canned F1 question)
+    "chatbot.png": ("#/chat", None),
 }
 
 
@@ -90,9 +96,14 @@ def main():
             if name == "share.png":
                 page.get_by_role("button", name="Share plan").click()
                 page.wait_for_timeout(500)
+            if name == "chatbot.png":
+                page.get_by_label("Message").fill("realisation of Poly Crepe")
+                page.get_by_role("button", name="Send", exact=True).click()
+                page.wait_for_timeout(1500)
             if scroll_to:
-                page.get_by_text(scroll_to, exact=True).first.scroll_into_view_if_needed()
-                page.evaluate("window.scrollBy(0, -120)")
+                loc = page.locator(scroll_to) if scroll_to.startswith("#") else page.get_by_text(scroll_to, exact=True)
+                loc.first.scroll_into_view_if_needed()
+                page.evaluate("([el]) => { const r = el.getBoundingClientRect(); window.scrollBy(0, r.top - 120); }", [loc.first.element_handle()])
                 page.wait_for_timeout(400)
             path = OUT / name.replace(".png", ".webp")
             tmp = OUT / "_shot.png"

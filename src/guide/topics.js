@@ -357,7 +357,8 @@ export const TOPICS = [
     id: 'compare',
     title: 'Compare spindles',
     screen: 'compare',
-    purpose: 'TPM fabrics side by side: spindles per loom, realisation per pick and per side realisation, with totals.',
+    shot: 'compare.webp',
+    purpose: 'TPM fabrics side by side: spindles per loom, realisation per pick and total per side realisation.',
     steps: [
       'On a fabric page, tap **Compare** on a unit card in **Spindle requirement**.',
       'Or tap the spindle button at the top of **Fabrics**.',
@@ -369,12 +370,11 @@ export const TOPICS = [
     ],
     tips: [
       'Warp and weft spindles are the same figures as on the fabric page.',
-      'Per side realisation shows what one TFO side earns in a day on that fabric.',
-      'It does not take off any cost. It is not spindle profitability.',
       'Warp figures use the fabric\'s warp type. Weft figures use its weft type.',
       'Total spindles adds the warp and weft spindles. Looms multiplies it too.',
       'Total per side realisation is the loom realisation per day ÷ all TFO sides that loom needs.',
-      'It is the same with any number of looms.',
+      'It shows what one TFO side earns in a day on that fabric, before any cost.',
+      'It is not spindle profitability. It is the same with any number of looms.',
       'Changing the TFO type at the top keeps the types you picked under each fabric.',
       'A missing TFO speed, loom RPM or sale rate shows as a green link. Tap it to set it.',
       'The address keeps your fabrics and choices. Share or bookmark it to open the same view.',
@@ -382,13 +382,8 @@ export const TOPICS = [
     ],
     how: [
       'Spindles = kg of that side\'s TPM yarn one loom uses per day ÷ kg one spindle twists per day.',
-      'Realisation per kg of TPM yarn = realisation per pick with VATAV × PPI ÷ kg of TPM yarn per metre.',
-      'Warp and weft TPM yarn count together in that kg, shortage included.',
-      'Per side realisation = realisation per kg of TPM yarn × kg one side twists per day on that type.',
-      'It does not change with the loom width or RPM.',
       'Total sides = warp spindles ÷ spindles per side of the warp type, plus the same for weft.',
       'Total per side realisation = loom realisation per day ÷ total sides. Spindles are not rounded for it.',
-      'With TPM yarn on one side only, it equals that side\'s per side realisation.',
     ],
     related: ['fabric', 'units'],
   },
@@ -516,6 +511,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.44.1', 'Compare drops the warp and weft per side realisation rows. Total per side realisation stays. New Guide pictures for the fabric page, Compare, Planner, Units and the Chatbot.'],
   ['1.44.0', 'The Chatbot now answers questions about the master. Ask about a fabric\'s realisation, profit, construction or production. Compare fabrics, or list them by any property. Ask about yarn rates, units, reeds, saved plans and recent changes. The app works out every answer from the master. A Try link opens the fabric page with your rate in its Try box. Compare spindles can take a separate TFO type for each fabric\'s warp and weft. It also shows total spindles and total per side realisation.'],
   ['1.43.1', 'One quality can now run on two or more reeds in one loom group. Tap + Another reed on a Planner row, or pick the quality again from + Add a quality. The main reed takes the looms the other reeds leave. The sheet photo import has + Another reed on each row too.'],
   ['1.43.0', 'Reeds. A fabric can run on several reeds, one of them the default. Each unit keeps a reed stock per loom width. In the Planner each row shows its reed, looms can be split across reeds, and a Reeds card per width shows reeds left, red when short. Save a reed to master from the plan. The sheet photo import reads the REED column. Reeds are in the Planner PDF and Excel.'],

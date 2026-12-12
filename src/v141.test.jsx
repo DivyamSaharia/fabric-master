@@ -140,7 +140,8 @@ async function open(hash, t) {
 }
 const colTexts = (row) => [...row.querySelectorAll('td')].map((x) => x.textContent.trim());
 // 1.44.0 added the Warp TFO / Weft TFO picker rows and two total rows: the old rows are found by their label
-const OLD_ROWS = ['Warp spindles', 'Weft spindles', 'Realisation per pick', 'Per side realisation · warp', 'Per side realisation · weft', 'Warp TPM yarn', 'Weft TPM yarn'];
+// 1.44.1 removed the warp and weft per side realisation rows (his ask)
+const OLD_ROWS = ['Warp spindles', 'Weft spindles', 'Realisation per pick', 'Warp TPM yarn', 'Weft TPM yarn'];
 const bodyRows = () => {
   const all = [...document.querySelectorAll('.cmp-table tbody tr')];
   return OLD_ROWS.map((l) => all.find((r) => r.querySelector('th .sr-name').textContent === l));
@@ -156,7 +157,7 @@ describe('the screen', () => {
     await screen.findByText('Compare spindle requirement');
   });
 
-  it('shows one column per fabric with spindles, realisation per pick and per side realisation', async () => {
+  it('shows one column per fabric with spindles and realisation per pick; no warp or weft per side realisation rows (1.44.1)', async () => {
     const t = tables();
     await open('#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=190&type=tt1', t);
     await screen.findByText('Compare spindle requirement');
@@ -165,15 +166,15 @@ describe('the screen', () => {
     const crepe = cmp(idx, 'f_crepe', 190, 'tt1');
     const heads = [...document.querySelectorAll('.cmp-table thead .cmp-name')].map((x) => x.textContent);
     expect(heads.length).toBe(2);
-    expect([...document.querySelectorAll('.cmp-table tbody tr')].map((r) => r.querySelector('th .sr-name').textContent)).toEqual(['Warp TFO', 'Weft TFO', 'Warp spindles', 'Weft spindles', 'Total spindles', 'Realisation per pick', 'Per side realisation · warp', 'Per side realisation · weft', 'Total per side realisation', 'Warp TPM yarn', 'Weft TPM yarn']);
+    expect([...document.querySelectorAll('.cmp-table tbody tr')].map((r) => r.querySelector('th .sr-name').textContent)).toEqual(['Warp TFO', 'Weft TFO', 'Warp spindles', 'Weft spindles', 'Total spindles', 'Realisation per pick', 'Total per side realisation', 'Warp TPM yarn', 'Weft TPM yarn']);
     const rows = bodyRows();
     const int = (v) => Math.round(v).toLocaleString('en-IN');
     expect(colTexts(rows[0])).toEqual([int(geo.spindles.warp.value), '—']);
     expect(colTexts(rows[1])).toEqual([int(geo.spindles.weft.value), int(crepe.spindles.weft.value)]);
     expect(colTexts(rows[2])[0]).toBe(`₹${geo.realisationPerPick.toFixed(3)}`);
-    expect(colTexts(rows[3])[0]).toBe(`₹${Number(geo.sideReal.warp.value).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`);
-    expect(colTexts(rows[4])[1]).toBe(`₹${Number(crepe.sideReal.weft.value).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`);
-    expect(document.body.textContent).toContain('Per side realisation = realisation per kg of the fabric’s TPM yarn');
+    expect(document.body.textContent).not.toContain('Per side realisation ·');
+    expect(document.body.textContent).not.toContain('Per side realisation = realisation per kg');
+    expect(document.body.textContent).toContain('Total per side realisation = loom realisation per day');
   });
 
   it('Looms multiplies the spindles only and goes into the address', async () => {

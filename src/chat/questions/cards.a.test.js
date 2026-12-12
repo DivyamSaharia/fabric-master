@@ -47,10 +47,10 @@ describe('A2 what it means', () => {
 });
 
 describe("A3 what's new", () => {
-  it('the last 5 lines, 1.44.0 first', () => {
+  it('the last 5 lines, newest first', () => {
     const c = A.A3(S(), mi, x);
     expect(items(c).map((i) => i.label)).toEqual(WHATS_NEW.slice(0, 5).map((w) => w[0]));
-    expect(items(c)[0].label).toBe('1.44.0');
+    expect(items(c)[0].label).toBe(WHATS_NEW[0][0]);
     expect(c.links[0]).toEqual({ label: "Settings · What's new", to: '/guide/new' });
   });
 });

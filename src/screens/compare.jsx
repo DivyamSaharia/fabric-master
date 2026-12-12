@@ -1,5 +1,6 @@
 // Compare (1.41.0): several fabrics side by side for one unit × loom width × TFO type. Spindles per loom per day for warp
-// and weft (from spindleRequirement, as on the fabric page), realisation per pick with VATAV and per side realisation.
+// and weft (from spindleRequirement, as on the fabric page), realisation per pick with VATAV and Total per side realisation
+// (1.44.1: the warp and weft per side realisation rows were removed, his ask).
 // The address carries everything: #/fabrics/compare?f=<id>,<id>&unit=<id>&width=<cm or cm-make>&type=<id>[&looms=N].
 // 1.44.0: each fabric can use its own TFO type for warp and for weft (&wt=<fid>:<type>,…&ft=<fid>:<type>,…; only the
 // choices that were set apart from the screen's type, which stays the default for the rest), and two totals: Total spindles
@@ -105,14 +106,6 @@ export function Compare({ query }) {
     if (c.calc.price === null) return <FixLink to={`/fabric/${c.fabric.id}/edit`}>Set sale rate</FixLink>;
     return <span class="sr-none">{c.calc.missing.length ? `No ${c.calc.missing[0]}` : '—'}</span>;
   };
-  const perSideCell = (c, side) => {
-    const x = c.sideReal && c.sideReal[side];
-    if (!x) return <span class="sr-none">{c.reason || '—'}</span>;
-    if (x.state === 'value') return <span class="tnum strong">{fmt.rs(x.value, 0)}</span>;
-    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, x.typeId)}>Set speed</FixLink>;
-    if (x.state === 'norealisation') return realCell(c);
-    return <span class="sr-none">—</span>;
-  };
   const totalSideCell = (c) => {
     const x = c.total && c.total.perSide;
     if (!x) return <span class="sr-none">{c.reason || '—'}</span>;
@@ -163,7 +156,6 @@ export function Compare({ query }) {
   const remove = (id) => set({ f: s.ids.filter((x) => x !== id).join(','), wt: drop(s.warpTypes, id), ft: drop(s.weftTypes, id) });
   const names = (a) => (a.length ? [...new Set(a)].join(', ') : '—');
   const foot = 'A side is one side of a TFO machine. Spindles = kg of that side’s TPM yarn a loom uses per day (shortage included) ÷ kg one spindle twists per day on that side’s TFO type. '
-    + 'Per side realisation = realisation per kg of the fabric’s TPM yarn (warp and weft together, with VATAV) × kg one side twists per day on that type. '
     + 'Total per side realisation = loom realisation per day ÷ the TFO sides the loom needs for warp and weft together. It does not change with Looms. '
     + 'It is realisation before any cost, not profit. Master rates and speeds only.';
 
@@ -233,14 +225,6 @@ export function Compare({ query }) {
                 <tr>
                   {rowHead('Realisation per pick', 'with VATAV')}
                   {cols.map((c) => <td class="sr-cell">{realCell(c)}</td>)}
-                </tr>
-                <tr>
-                  {rowHead('Per side realisation · warp', '₹ per side per day, before costs')}
-                  {cols.map((c) => <td class="sr-cell">{perSideCell(c, 'warp')}</td>)}
-                </tr>
-                <tr>
-                  {rowHead('Per side realisation · weft', '₹ per side per day, before costs')}
-                  {cols.map((c) => <td class="sr-cell">{perSideCell(c, 'weft')}</td>)}
                 </tr>
                 <tr class="cmp-total">
                   {rowHead('Total per side realisation', 'Loom realisation ÷ total sides')}

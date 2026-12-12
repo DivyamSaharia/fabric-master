@@ -225,6 +225,7 @@ describe('Chatbot C2 card', () => {
     const r = spindleCompareSides(fabricCalc(f, i), f, i.unitsById.u_2, i, { width: 190, make: 'Toyota', warpTypeId: 'tt1', weftTypeId: 'tt1' });
     expect(sideRow(c, 'Total spindles').values[1]).toBe(int(totalSpindlesShown(r.total.spindles, 1)));
     expect(sideRow(c, 'Total per side realisation').values[1]).toBe(`${rs0(r.total.perSide.value)} / side / day`);
+    expect(c.blocks[0].rows.map((x) => x.label).filter((l) => l.startsWith('Per side realisation'))).toEqual([]); // 1.44.1
     const card = { spin: sideRow(c, 'Total spindles').values, per: sideRow(c, 'Total per side realisation').values };
     const to = c.links.find((l) => l.label === 'Open Compare').to;
     await open(`#${to}`, tb);

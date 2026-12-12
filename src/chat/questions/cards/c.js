@@ -157,14 +157,6 @@ function C2(s, mi, x) {
     if (v.state === 'speed') return 'No speed';
     return '—';
   };
-  const per = (r, sideName) => {
-    if (r.state === 'notpm' || r.state === 'notfo' || r.state === 'notype') return r.reason || '—';
-    const v = r.sideReal ? r.sideReal[sideName] : null;
-    if (!v) return '—';
-    if (v.state === 'value') return `${T.rs0(v.value)} / day`;
-    if (v.state === 'speed') return 'No speed';
-    return '—';
-  };
   const review = fabricsToReview(mi, x.now, x.reviewDays);
   const old = fabrics.map((f) => review.has(f.id));
   const rows = [
@@ -172,8 +164,6 @@ function C2(s, mi, x) {
     { label: 'Weft spindles', values: cols.map((r) => (r.state === 'notpm' ? 'No TPM yarn' : spin(r, 'weft'))) },
     { label: 'Total spindles', values: cols.map((r) => (r.state === 'notpm' ? 'No TPM yarn' : totalSpin(r))) },
     { label: 'Realisation with VATAV / pick', values: cols.map((r) => T.pick(r.realisationPerPick)), tone: old.map((o) => (o ? 'amber' : '')) },
-    { label: 'Per side realisation · warp', values: cols.map((r) => per(r, 'warp')) },
-    { label: 'Per side realisation · weft', values: cols.map((r) => per(r, 'weft')) },
     { label: 'Total per side realisation', values: cols.map((r) => totalPer(r)) },
   ];
   const to = `/fabrics/compare?unit=${encodeURIComponent(st.unit.id)}&width=${encodeURIComponent(st.width.key)}&type=${encodeURIComponent(st.type.id)}&f=${encodeURIComponent(fabrics.map((f) => f.id).join(','))}&looms=${looms}`;
