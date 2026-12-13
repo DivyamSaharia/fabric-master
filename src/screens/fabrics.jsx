@@ -36,14 +36,14 @@ export const sortOptions = (unit, idx) => (unit ? [...SORTS, SPINDLE_SORT, ...lo
 const loomSortWidth = (sort) => (String(sort).startsWith('loom:') ? Number(String(sort).slice(5)) : null);
 const loomOf = (row, width) => (row.loomReal || []).find((x) => x.width === width) || null;
 
-export const defaultFilters = () => ({ sort: 'realisation', weaves: [], classes: [], finish: '', loomType: '', yarnId: '', endUse: '', tpmMin: '', tpmMax: '', gsmMin: '', gsmMax: '', rMin: '', rMax: '', oldRates: false });
+export const defaultFilters = () => ({ sort: 'realisation', weaves: [], classes: [], finish: '', loomType: '', yarnId: '', endUse: '', tpmMin: '', tpmMax: '', gsmMin: '', gsmMax: '', rsMin: '', rsMax: '', rMin: '', rMax: '', oldRates: false });
 
 export function activeFilterCount(f) {
   let n = 0;
   if (f.weaves.length) n++;
   if (f.classes.length) n++;
   for (const k of ['finish', 'loomType', 'yarnId', 'endUse', 'oldRates']) if (f[k]) n++;
-  for (const [a, b] of [['tpmMin', 'tpmMax'], ['gsmMin', 'gsmMax'], ['rMin', 'rMax']]) if (f[a] !== '' || f[b] !== '') n++;
+  for (const [a, b] of [['tpmMin', 'tpmMax'], ['gsmMin', 'gsmMax'], ['rsMin', 'rsMax'], ['rMin', 'rMax']]) if (f[a] !== '' || f[b] !== '') n++;
   return n;
 }
 
@@ -77,6 +77,8 @@ export function computeRows(idx, { search = '', unitId = 'all', filters = defaul
     if (filters.endUse && !String(f.end_use || '').toLowerCase().includes(filters.endUse.toLowerCase())) continue;
     if ((filters.tpmMin !== '' || filters.tpmMax !== '') && !(inRange(calc.tpmMin, filters.tpmMin, filters.tpmMax) || inRange(calc.tpmMax, filters.tpmMin, filters.tpmMax))) continue;
     if (!inRange(calc.gsm, filters.gsmMin, filters.gsmMax)) continue;
+    // RS is matched as the list shows it, rounded (RS 52.5 counts as 53).
+    if (!inRange(num(f.reed_space_in) === null ? null : Math.round(num(f.reed_space_in)), filters.rsMin ?? '', filters.rsMax ?? '')) continue;
     if (!inRange(calc.realisationNetPerPick, filters.rMin, filters.rMax)) continue;
     // Spindle profitability needs a unit; sorting by it lists that unit's TPM fabrics only.
     const spin = unit ? spindleProfit(calc, f, unit, idx) : null;
@@ -462,6 +464,7 @@ function FilterSheet({ open, onClose, filters, setFilters, idx, count, unit }) {
       <Section header="Ranges">
         <RangeRow label="TPM" min={f.tpmMin} max={f.tpmMax} onChange={(a, b) => up({ tpmMin: a, tpmMax: b })} />
         <RangeRow label="GSM" min={f.gsmMin} max={f.gsmMax} onChange={(a, b) => up({ gsmMin: a, gsmMax: b })} />
+        <RangeRow label="RS" min={f.rsMin ?? ''} max={f.rsMax ?? ''} onChange={(a, b) => up({ rsMin: a, rsMax: b })} />
         <RangeRow label="₹ / pick" min={f.rMin} max={f.rMax} onChange={(a, b) => up({ rMin: a, rMax: b })} />
       </Section>
       <div class="actions">

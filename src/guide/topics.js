@@ -511,6 +511,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.44.2', 'Fabrics filter: a new RS range under Ranges. It matches the RS the list shows, rounded.'],
   ['1.44.1', 'Compare drops the warp and weft per side realisation rows. Total per side realisation stays. New Guide pictures for the fabric page, Compare, Planner, Units and the Chatbot.'],
   ['1.44.0', 'The Chatbot now answers questions about the master. Ask about a fabric\'s realisation, profit, construction or production. Compare fabrics, or list them by any property. Ask about yarn rates, units, reeds, saved plans and recent changes. The app works out every answer from the master. A Try link opens the fabric page with your rate in its Try box. Compare spindles can take a separate TFO type for each fabric\'s warp and weft. It also shows total spindles and total per side realisation.'],
   ['1.43.1', 'One quality can now run on two or more reeds in one loom group. Tap + Another reed on a Planner row, or pick the quality again from + Add a quality. The main reed takes the looms the other reeds leave. The sheet photo import has + Another reed on each row too.'],
