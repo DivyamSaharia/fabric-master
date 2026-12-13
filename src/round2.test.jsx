@@ -43,7 +43,7 @@ describe('Detailed share', () => {
     const last = sale.rows[sale.rows.length - 1];
     expect(cellValue(last.cells[1])).toBe(Math.round(c.realisationNetPerPick * 1e4) / 1e4);
     const rates = m.sections.find((s) => s.title === 'Yarn rates').rows;
-    expect(rates.map((r) => r[0])).toEqual(['75D Polyester FDY', '75D TPM 2000 S/Z']);
+    expect(rates.map((r) => r[0])).toEqual(['75D Polyester FDY', '75D Polyester FDY 2000 TPM S/Z']);
     expect(cellValue(rates[1][5])).toBe(168);
     expect(rates[1][6]).toMatch(/Base rate from 1 Oct 2026( · not checked for \d+ days)? \+ delta/);
     // assumptions per TFO type: RPM, efficiency, spindles per side

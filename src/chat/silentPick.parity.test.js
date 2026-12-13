@@ -40,7 +40,7 @@ const TEXTS = [
   ['fabric', 'Georgete 60 (RFD)'], ['fabric', 'PV Plain 61'], ['fabric', 'Moss'], ['fabric', 'Gajji Silk 64'],
   // yarns: exact, yarn key, TPM, sound-alikes, unknown
   ['yarn', '75D Polyester FDY'], ['yarn', '75 d poly fdy'], ['yarn', '30s Viscose'], ['yarn', '30s viscos'],
-  ['yarn', '75D TPM 2000 S/Z'], ['yarn', '75D TPMM 2000 S/Z'], ['yarn', '40D Nylon'], ['yarn', '40 nylon'],
+  ['yarn', '75D Polyester FDY 2000 TPM S/Z'], ['yarn', '75D TPMM 2000 S/Z'], ['yarn', '40D Nylon'], ['yarn', '40 nylon'],
   ['yarn', '60s vsf'], ['yarn', '100D Polyester FDY'],
   // units: all, names, squashed, words, digits whole, unknown
   ['unit', 'all units'], ['unit', 'sab unit'], ['unit', 'Unit 2'], ['unit', 'unit2'], ['unit', 'Unit 21'],

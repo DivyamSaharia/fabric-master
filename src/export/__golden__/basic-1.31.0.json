@@ -202,7 +202,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z (2S:2Z)",
+      "75D Polyester FDY 2000 TPM S/Z (2S:2Z)",
       "100%",
       "168.00",
       "40.80",
@@ -405,7 +405,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z"
+     "75D Polyester FDY 2000 TPM S/Z"
     ],
     [
      "Warp shortage %",
@@ -519,7 +519,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      75,
      "",
      100,
@@ -531,7 +531,7 @@
     ]
    ]
   },
-  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D TPM 2000 S/Z (2S:2Z)\nWidth 57″ · GSM 63.4\nWeave: Plain\nPrice ₹45.00 / m"
+  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)\nWidth 57″ · GSM 63.4\nWeave: Plain\nPrice ₹45.00 / m"
  },
  {
   "id": "f_pv",
@@ -1237,7 +1237,7 @@
     [
      [
       "Warp",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "7,200",
       "175.00",
       "49.44",
@@ -1246,7 +1246,7 @@
      ],
      [
       "Weft",
-      "60D TPM 2400 S/Z (2S:2Z)",
+      "60D Polyester FDY 2400 TPM S/Z (2S:2Z)",
       "100%",
       "175.00",
       "39.55",
@@ -1445,11 +1445,11 @@
     ],
     [
      "Warp",
-     "60D TPM 2400 S/Z"
+     "60D Polyester FDY 2400 TPM S/Z"
     ],
     [
      "Weft",
-     "60D TPM 2400 S/Z"
+     "60D Polyester FDY 2400 TPM S/Z"
     ],
     [
      "Warp shortage %",
@@ -1551,7 +1551,7 @@
     ],
     [
      "Warp",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      60,
      7200,
      "",
@@ -1563,7 +1563,7 @@
     ],
     [
      "Weft",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      60,
      "",
      100,
@@ -1575,7 +1575,7 @@
     ]
    ]
   },
-  "text": "*Georgette 60 (RFD)*\nReed × Pick: 120 × 96\nWarp: 60D TPM 2400 S/Z, 7,200 ends\nWeft: 60D TPM 2400 S/Z (2S:2Z)\nWidth 56″ · GSM 62.6\nWeave: Plain\nPrice ₹58.00 / m"
+  "text": "*Georgette 60 (RFD)*\nReed × Pick: 120 × 96\nWarp: 60D Polyester FDY 2400 TPM S/Z, 7,200 ends\nWeft: 60D Polyester FDY 2400 TPM S/Z (2S:2Z)\nWidth 56″ · GSM 62.6\nWeave: Plain\nPrice ₹58.00 / m"
  },
  {
   "id": "f_vn",
@@ -2290,7 +2290,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z (2S:2Z)",
+      "75D Polyester FDY 2000 TPM S/Z (2S:2Z)",
       "100%",
       "185.00 (temp)",
       "40.80",
@@ -2430,9 +2430,9 @@
      "Realisation per pick = (selling price − RM cost with shortage − finishing cost) /",
      "picks; with VATAV, the VATAV discount is also taken off. Figures use the latest",
      "yarn rates. Includes temporary yarn rates, not the yarn master: 75D Polyester",
-     "FDY 125.00/kg, 75D TPM 2000 S/Z delta 60.00/kg. Temporary loom RPM used, not",
-     "the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate",
-     "used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m."
+     "FDY 125.00/kg, 75D Polyester FDY 2000 TPM S/Z delta 60.00/kg. Temporary loom",
+     "RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900.",
+     "Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m."
     ]
    ],
    [
@@ -2496,7 +2496,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z"
+     "75D Polyester FDY 2000 TPM S/Z"
     ],
     [
      "Warp shortage %",
@@ -2588,7 +2588,7 @@
     ],
     [
      "Note",
-     "Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D TPM 2000 S/Z delta 60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m."
+     "Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D Polyester FDY 2000 TPM S/Z delta 60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m."
     ]
    ],
    "Warp and weft": [
@@ -2620,7 +2620,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      75,
      "",
      100,
@@ -2633,6 +2633,6 @@
     ]
    ]
   },
-  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D TPM 2000 S/Z (2S:2Z)\nWidth 57″ · GSM 63.4\nWeave: Plain\nPrice ₹47.00 / m"
+  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)\nWidth 57″ · GSM 63.4\nWeave: Plain\nPrice ₹47.00 / m"
  }
 ]

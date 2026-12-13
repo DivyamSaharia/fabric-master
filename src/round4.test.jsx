@@ -111,21 +111,21 @@ describe('screens: TPM rate typed as delta and base', () => {
   it('fabric page: two boxes, then Save to master from the strip', async () => {
     await open('#/fabric/f_crepe');
     await screen.findByText('Finishing · RFD');
-    const delta = screen.getByLabelText('Temporary delta for 75D TPM 2000 S/Z');
+    const delta = screen.getByLabelText('Temporary delta for 75D Polyester FDY 2000 TPM S/Z');
     expect(delta.getAttribute('placeholder')).toBe('50');
-    const base = screen.getByLabelText('Temporary base rate for 75D TPM 2000 S/Z (75D Polyester FDY)');
+    const base = screen.getByLabelText('Temporary base rate for 75D Polyester FDY 2000 TPM S/Z (75D Polyester FDY)');
     expect(base.getAttribute('placeholder')).toBe('118');
     fireEvent.input(delta, { target: { value: '62' } });
     fireEvent.blur(delta);
     await waitFor(() => expect(document.querySelector('.temp-strip').textContent).toMatch(/1 temporary yarn rate active/));
-    expect(document.querySelector('.temp-note').textContent).toMatch(/75D TPM 2000 S\/Z delta ₹62\/kg/);
+    expect(document.querySelector('.temp-note').textContent).toMatch(/75D Polyester FDY 2000 TPM S\/Z delta ₹62\/kg/);
     expect(document.body.textContent).toMatch(/₹118 \+ ₹62 = ₹180\/kg \(temp\)/);
     expect(getState().tempDeltas).toEqual({ y_tpm75: 62 });
     expect(local.get('fm.tempDeltas.v1')).toBeNull(); // memory only (1.39.0)
     fireEvent.click(document.querySelector('.temp-strip'));
     await screen.findByText('Temporary rates');
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Temporary rates' })).getByRole('button', { name: 'Save to master' }));
-    await waitFor(() => expect(document.body.textContent).toMatch(/For everyone: only 75D TPM 2000 S\/Z changes, in 1 fabric/));
+    await waitFor(() => expect(document.body.textContent).toMatch(/For everyone: only 75D Polyester FDY 2000 TPM S\/Z changes, in 1 fabric/));
     const btns = screen.getAllByRole('button', { name: 'Save to master' });
     fireEvent.click(btns[btns.length - 1]);
     await waitFor(() => expect(document.querySelector('.temp-strip')).toBeNull());
@@ -147,7 +147,7 @@ describe('screens: TPM rate typed as delta and base', () => {
     const m = detailedModel(f, fabricCalc(f, idx), idx);
     const rates = m.sections.find((s) => s.title === 'Yarn rates').rows;
     expect(rates[1][6]).toMatch(/temporary delta \(master ₹50\)/);
-    expect(m.notes[m.notes.length - 1]).toMatch(/75D TPM 2000 S\/Z delta 62\.00\/kg/);
+    expect(m.notes[m.notes.length - 1]).toMatch(/75D Polyester FDY 2000 TPM S\/Z delta 62\.00\/kg/);
   });
 });
 
@@ -237,7 +237,7 @@ describe('search', () => {
     const kinds = new Set(items.map((x) => x.kind));
     for (const k of ['Tab', 'Fabric', 'Yarn', 'Unit', 'Guide']) expect(kinds.has(k)).toBe(true);
     const r = searchPlaces(items, 'tpm 75');
-    expect(r[0].label).toMatch(/75D TPM/);
+    expect(r[0].label).toMatch(/75D Polyester FDY 2000 TPM/);
     expect(searchPlaces(items, 'zzzz').length).toBe(0);
     expect(searchPlaces(items, 'fabric crepe').every((x) => x.kind === 'Fabric')).toBe(true);
     expect(searchPlaces(items, 'yarn ').every((x) => x.kind === 'Yarn')).toBe(true);

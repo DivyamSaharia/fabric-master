@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { DEFAULT_TPM_DELTA, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, truthy, yarnDenier, yarnRate } from '../calc.js';
+import { DEFAULT_TPM_DELTA, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, tpmYarnName, truthy, yarnDenier, yarnRate } from '../calc.js';
 import { SIDES_PER_MACHINE, spindlesPerSide } from '../machines.js';
 import { rateLabel, yarnSub } from '../describe.js';
 import { canChat, canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage } from '../store.js';
@@ -159,6 +159,8 @@ function YarnEditForm({ id, query }) {
   const baseOptions = Object.values(idx.yarnsById).filter((x) => !isTpm(x)).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((x) => ({ value: x.id, label: x.name }));
   const rateChanged = !tpm && rate !== '' && (!current || num(rate) !== current.rate);
   const delta = num(y.tpm_delta) ?? DEFAULT_TPM_DELTA;
+  // 1.45.0: a TPM yarn's name is built from its base yarn, TPM and twist
+  const builtName = tpm ? tpmYarnName(base ? base.name : '', y.tpm, y.twist || 'S/Z') : '';
 
   async function removeRates(rows) {
     const list = rows.map((r) => `${fmt.rate(num(r.rate))} from ${String(r.effective_date || '').slice(0, 10)}`).join(', ');
@@ -182,12 +184,16 @@ function YarnEditForm({ id, query }) {
   }
 
   async function save() {
-    if (!String(y.name || '').trim()) {
+    if (!tpm && !String(y.name || '').trim()) {
       toast('Add a name first', 'error');
       return;
     }
     if (tpm && !y.base_yarn_id) {
       toast('Choose the base yarn', 'error');
+      return;
+    }
+    if (tpm && !(num(y.tpm) > 0)) {
+      toast('Type the TPM', 'error');
       return;
     }
     if (!tpm && rate !== '' && num(rate) === null) {
@@ -204,7 +210,7 @@ function YarnEditForm({ id, query }) {
     }
     setBusy(true);
     try {
-      const row = { ...y, name: y.name.trim() };
+      const row = { ...y, name: tpm ? builtName : y.name.trim() };
       if (!tpm) {
         row.base_yarn_id = '';
         row.tpm = '';
@@ -232,9 +238,13 @@ function YarnEditForm({ id, query }) {
       />
       {!existing ? <div class="pad mt8"><Segmented label="Yarn kind" options={[{ value: 'base', label: 'Base yarn' }, { value: 'tpm', label: 'TPM yarn' }]} value={y.kind} onChange={(k) => setY({ ...y, kind: k })} /></div> : null}
 
-      <Section header={tpm ? 'TPM yarn' : 'Base yarn'} footer="Only the name is required.">
-        <Field label="Name" required value={y.name} onInput={up('name')} placeholder={tpm ? 'e.g. 75D TPM 2000 S/Z' : 'e.g. 75D Polyester FDY'} />
+      <Section header={tpm ? 'TPM yarn' : 'Base yarn'} footer={tpm ? 'The name is built from the base yarn, TPM and twist.' : 'Only the name is required.'}>
         {tpm ? <SelectField label="Base yarn" required value={y.base_yarn_id} onChange={up('base_yarn_id')} options={baseOptions} /> : null}
+        {tpm ? (
+          <Row label="Name" value={<span class="strong tpm-name" data-testid="tpm-name">{builtName || '—'}</span>} valueSub={builtName ? null : 'choose the base yarn and type the TPM'} />
+        ) : (
+          <Field label="Name" required value={y.name} onInput={up('name')} placeholder="e.g. 75D Polyester FDY" />
+        )}
         {!tpm ? (
           <>
             <Field label="Material" value={y.material} onInput={up('material')} placeholder="Polyester" />
@@ -245,7 +255,7 @@ function YarnEditForm({ id, query }) {
 
       {tpm ? (
         <Section header="Twist">
-          <NumField label="TPM" value={y.tpm} onInput={up('tpm')} />
+          <NumField label="TPM" required value={y.tpm} onInput={up('tpm')} />
           <div class="row">
             <div class="row-main"><div class="row-label">Twist direction</div></div>
             <div class="seg-twist"><Segmented small label="Twist direction" options={['S', 'Z', 'S/Z']} value={y.twist || 'S/Z'} onChange={up('twist')} /></div>

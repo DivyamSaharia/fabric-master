@@ -22,7 +22,7 @@ describe('L1 fabrics using a yarn', () => {
     expect(it.map((i) => i.label)).toEqual([F.f_crepe.name, F.f_pv.name]);
     const share = weftShares((mi.linesByFabric.f_pv || []).filter((l) => l.side === 'weft'));
     expect(it[1].sub).toBe(`Weft · ${Math.round(share(mi.linesByFabric.f_pv[1]) * 100)}% of picks`);
-    expect(it[0].sub).toBe('Warp · 6,000 ends; Weft · 100% of picks · through 75D TPM 2000 S/Z');
+    expect(it[0].sub).toBe('Warp · 6,000 ends; Weft · 100% of picks · through 75D Polyester FDY 2000 TPM S/Z');
     expect(c.links[0]).toEqual({ label: 'Open 75D Polyester FDY', to: '/yarn/y_fdy75' });
   });
   it('filters by side, and says when none', () => {

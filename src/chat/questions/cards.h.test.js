@@ -29,7 +29,7 @@ describe('logPartField: H1 field filter on Change log details', () => {
     warp_shortage: 'Warp shortage % 2 → 3', weft_shortage: 'Weft shortage % 2 → 3', rfd_shortage: 'RFD shortage % 8 → 9', vatav: 'VATAV % 3 → 4',
     processing_charge: 'Processing charge 7.5 → 8', brokering: 'Brokering % 1 → 2', tpm_delta: 'TPM delta 50 → 55', unit: 'added to Unit 2',
     reed: 'reed 100: Ends per dent blank → 3', beam_length: 'beam length on Toyota 190 cm Dobby: Beam length (m) 4000 → 4500', yarn_rate: 'new rate ₹121 from 2026-12-05',
-    tfo_speed: '75D TPM 2000 S/Z on M/C 1–12: RPM 18000 → 19000', weave: 'Weave Plain → Dobby', finish: 'Finish Greige → RFD', name: 'Name Poly Crepe → Poly Crepe 2',
+    tfo_speed: '75D Polyester FDY 2000 TPM S/Z on M/C 1–12: RPM 18000 → 19000', weave: 'Weave Plain → Dobby', finish: 'Finish Greige → RFD', name: 'Name Poly Crepe → Poly Crepe 2',
     yarns: 'weft: Yarn 30s Viscose → 40D Nylon',
   };
   it('each line matches its own field and no other', () => {
@@ -43,7 +43,7 @@ describe('logPartField: H1 field filter on Change log details', () => {
     expect(logPartField('new sale rate ₹45 from 2026-10-02')).toBe('sale_rate');
     expect(logPartField('Reed count 100 → 96')).toBe('');
     expect(logPartField('reed 100 added as the default')).toBe('reed');
-    expect(logPartField('speed added for 75D TPM 2000 S/Z on M/C 1–12, RPM 18000')).toBe('tfo_speed');
+    expect(logPartField('speed added for 75D Polyester FDY 2000 TPM S/Z on M/C 1–12, RPM 18000')).toBe('tfo_speed');
     expect(logPartField('removed weft 30s Viscose')).toBe('yarns');
   });
 });

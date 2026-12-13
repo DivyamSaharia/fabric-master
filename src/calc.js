@@ -160,6 +160,15 @@ export function tpmDelta(yarn) {
   return d === null ? DEFAULT_TPM_DELTA : d;
 }
 
+// 1.45.0: a TPM yarn's name is built, never typed: "<base yarn name> <TPM> TPM <twist>", e.g. "80/48 BSY 1525 TPM S/Z".
+// A blank TPM or twist is left out. Returns '' when the base yarn has no name.
+export function tpmYarnName(baseName, tpm, twist) {
+  const b = String(baseName ?? '').trim();
+  if (!b) return '';
+  const t = num(tpm);
+  return [b, t !== null && t > 0 ? `${t} TPM` : '', String(twist ?? '').trim()].filter(Boolean).join(' ');
+}
+
 // Base yarn: latest rate on or before asOf (yyyy-mm-dd). TPM yarn: base yarn's rate + delta.
 // picks: { baseYarnId: 'yyyy-mm-dd' } overrides asOf for that base yarn (the fabric page's rate pickers).
 // TPM yarn (1.27.0): rate = base rate (its temporary rate, else master) + delta (its temporary delta, else master).

@@ -4,6 +4,7 @@ import { back, go } from '../router.js';
 import { local } from '../storage.js';
 import { Empty, Icon, IconButton, NavBar, SearchBox, Section, Sheet } from '../ui.jsx';
 import { SCREEN_TOPIC, TOPICS, WHATS_NEW, WORDS, searchTopics, topicById, wordFor } from '../guide/topics.js';
+import { VIDEO_MINUTES, chapterForTopic, clock } from '../guide/video.js';
 
 const HINT_KEY = 'fm.guideHint.v1';
 
@@ -85,6 +86,22 @@ export function Guide({ topic }) {
         <div class="guide-page">
           <h1 class="guide-h1">{t.title}</h1>
           <p class="guide-purpose"><Rich text={t.purpose} onWord={setWord} /></p>
+          {(() => {
+            const c = t.id === 'video' ? null : chapterForTopic(t.id);
+            return c ? (
+              <button type="button" class="guide-watch" onClick={() => go(`/video?t=${c.t}`)}>
+                <span class="guide-watch-play" aria-hidden="true">▶</span>
+                <span>Watch this part <span class="guide-watch-sub">{c.title} · {clock(c.t)}</span></span>
+                <span class="guide-watch-arrow" aria-hidden="true">›</span>
+              </button>
+            ) : null;
+          })()}
+          {t.id === 'video' ? (
+            <button type="button" class="guide-start guide-video-card" onClick={() => go('/video')}>
+              <span class="guide-start-title">▶ Play the video guide</span>
+              <span class="guide-start-sub">{VIDEO_MINUTES} minutes, with chapters</span>
+            </button>
+          ) : null}
           {t.intro ? t.intro.map((p) => <p class="guide-p"><Rich text={p} onWord={setWord} /></p>) : null}
           {t.shot ? (
             <figure class="guide-shot">
@@ -158,14 +175,20 @@ export function Guide({ topic }) {
         <SearchBox value={q} onInput={setQ} placeholder="Search the guide" />
       </div>
       {!q ? (
-        <button type="button" class="guide-start" onClick={() => go('/guide/start')}>
-          <span class="guide-start-title">Start here</span>
-          <span class="guide-start-sub">{topicById('start').purpose}</span>
-        </button>
+        <>
+          <button type="button" class="guide-start" onClick={() => go('/guide/start')}>
+            <span class="guide-start-title">Start here</span>
+            <span class="guide-start-sub">{topicById('start').purpose}</span>
+          </button>
+          <button type="button" class="guide-start guide-video-card" onClick={() => go('/video')}>
+            <span class="guide-start-title">▶ Video guide</span>
+            <span class="guide-start-sub">A {VIDEO_MINUTES}-minute tour of the app, with chapters</span>
+          </button>
+        </>
       ) : null}
       {list.length ? (
         <Section header={q ? `${list.length} ${list.length === 1 ? 'topic' : 'topics'}` : 'Topics'}>
-          {list.filter((x) => q || x.id !== 'start').map((x) => (
+          {list.filter((x) => q || (x.id !== 'start' && x.id !== 'video')).map((x) => (
             <button type="button" class="row" onClick={() => go(`/guide/${x.id}`)}>
               <div class="row-main">
                 <div class="row-label">{x.title}</div>

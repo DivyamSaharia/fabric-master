@@ -64,7 +64,7 @@ describe('yarn slot', () => {
   it('exact name, yarnKey, TPM yarn; count with type words asks', () => {
     expect(run('Y1', { yarn: '75D Polyester FDY' }).s.yarn.id).toBe('y_fdy75');
     expect(run('Y1', { yarn: 'FDY polyester 75d' }).s.yarn.id).toBe('y_fdy75');
-    expect(run('Y1', { yarn: '75D TPM 2000 S/Z' }).s.yarn.id).toBe('y_tpm75');
+    expect(run('Y1', { yarn: '75D Polyester FDY 2000 TPM S/Z' }).s.yarn.id).toBe('y_tpm75');
     const st = run('Y1', { yarn: '75D poly' });
     expect(st.type).toBe('question');
     expect(st.options.map((o) => o.value)).toContain('y_fdy75');

@@ -184,7 +184,7 @@ describe('the resolver on the demo master (sections 8–12)', () => {
   const t = sampleTables();
   const idx = buildIndex(t);
   const ctx = (over = {}) => ({ idx, aliases: [], owner: true, deletesOff: false, now: '2026-12-08', todayIst: () => '2026-12-08', lastUnits: [], ...over });
-  const fab = (over) => ({ name: 'Mos Crape', rs: '60', pick: '84', reed: '96', weave: 'Cam', finish: '', greige_width: '57', price: '', loom_rpm: '', weight: '', border: '', warp: [{ yarn: '50D polyester fdy', ends: '5760' }], weft: [{ yarn: '100D TPM 1800 S/Z', number: '' }], unplaced: [], ...over });
+  const fab = (over) => ({ name: 'Mos Crape', rs: '60', pick: '84', reed: '96', weave: 'Cam', finish: '', greige_width: '57', price: '', loom_rpm: '', weight: '', border: '', warp: [{ yarn: '50D polyester fdy', ends: '5760' }], weft: [{ yarn: '100D Polyester FDY 1800 TPM S/Z', number: '' }], unplaced: [], ...over });
 
   it('cleanName capitalises and reads RFD; a new fabric asks for the gaps (G1) then shows the card; the plan carries the ids (S3)', () => {
     expect(cleanName('gajji silk rfd')).toEqual({ name: 'Gajji Silk', finish: 'RFD' });
@@ -219,7 +219,7 @@ describe('the resolver on the demo master (sections 8–12)', () => {
   });
 
   it('sound-alike name asks (F7); yes learns the spelling and lands on the fabric; differences start unticked (E1); a swap keeps the line (E3)', () => {
-    let d = newDraft('fabric', fab({ pick: '86', weft: [{ yarn: '75D TPM 2000 S/Z', number: '' }] }));
+    let d = newDraft('fabric', fab({ pick: '86', weft: [{ yarn: '75D Polyester FDY 2000 TPM S/Z', number: '' }] }));
     let r = resolve(d, ctx());
     expect(r.type).toBe('question');
     expect(r.id).toBe('samelist:f_moss');
@@ -232,7 +232,7 @@ describe('the resolver on the demo master (sections 8–12)', () => {
     expect(r.card.learn).toContainEqual({ kind: 'fabric', text: 'MOS CRAPE', side: '', target_id: 'f_moss' });
     const ch = r.card.changes.map((c) => `${c.key}:${c.from}→${c.to}`);
     expect(ch).toContain('pick:84→86');
-    expect(ch).toContain('side:weft:100D TPM 1800 S/Z→75D TPM 2000 S/Z');
+    expect(ch).toContain('side:weft:100D Polyester FDY 1800 TPM S/Z→75D Polyester FDY 2000 TPM S/Z');
     expect(r.card.changes.every((c) => !c.ticked)).toBe(true);
     expect(r.card.canSave).toBe(false); // nothing ticked yet
     d = { ...d, ticks: { pick: true, 'side:weft': true } };
@@ -260,7 +260,7 @@ describe('the resolver on the demo master (sections 8–12)', () => {
     d = answerDraft(d, 'newyarn:warp:0', { ...r.prefill, material: 'Polyester', rate: '190', rate_date: '2026-12-05' });
     r = resolve(d, ctx());
     expect(r.type).toBe('question');
-    expect(r.id).toBe('yarn:weft:0'); // 75D poly: 75D Polyester FDY (adds FDY) and 75D TPM 2000 S/Z (same count, 2000 TPM)
+    expect(r.id).toBe('yarn:weft:0'); // 75D poly: 75D Polyester FDY (adds FDY) and 75D Polyester FDY 2000 TPM S/Z (same count, 2000 TPM)
     expect(r.close.map((o) => o.label)).toEqual(['75D Polyester FDY']);
     d = answerDraft(d, 'yarn:weft:0', 'y_fdy75');
     r = resolve(d, ctx());
@@ -414,7 +414,7 @@ describe('the resolver on the demo master (sections 8–12)', () => {
     expect(plus.card.rows[0]).toMatchObject({ from: 118, to: 123, date: '2026-12-08' });
     const pct = resolve(newDraft('rates', { rates: [], changes: [{ item: '30s PV', field: 'rate', how: 'percent', value: '3', side: '' }] }), ctx());
     expect(pct.card.rows[0]).toMatchObject({ from: 185, to: 190.55 });
-    const tpm = resolve(newDraft('rates', { rates: [{ yarn: '75D TPM 2000 S/Z', rate: '120', date: '' }], changes: [] }), ctx());
+    const tpm = resolve(newDraft('rates', { rates: [{ yarn: '75D Polyester FDY 2000 TPM S/Z', rate: '120', date: '' }], changes: [] }), ctx());
     expect(tpm.card.rows[0].note).toMatch(/follows 75D Polyester FDY/);
     expect(tpm.card.rows[1]).toMatchObject({ yarn: { id: 'y_fdy75' }, to: 120 });
     let big = newDraft('rates', { rates: [{ yarn: '75D Polyester FDY', rate: '200', date: '' }], changes: [] });
@@ -440,7 +440,7 @@ describe('the resolver on the demo master (sections 8–12)', () => {
     expect(r.card.deleteId).toMatch(/^d_/);
     const y = resolve(newDraft('delete', { delete: { kind: 'yarn', item: '75D Polyester FDY' } }), ctx());
     expect(y.card.blocked.fabrics).toEqual(['Poly Crepe 60 (RFD)', 'PV Plain 60']);
-    expect(y.card.blocked.tpm).toEqual(['75D TPM 2000 S/Z']);
+    expect(y.card.blocked.tpm).toEqual(['75D Polyester FDY 2000 TPM S/Z']);
     const maybe = resolve(newDraft('delete', { delete: { kind: 'fabric', item: 'Poly Crape 60' } }), ctx());
     expect(maybe.type).toBe('question');
     expect(maybe.title).toMatch(/Did you mean/);

@@ -201,7 +201,7 @@
       "Master, from 1 Oct 2026 · not checked for <n> days"
      ],
      [
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "TPM",
       "75D Polyester FDY",
       "₹118.00",
@@ -269,7 +269,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z (2S:2Z)",
+      "75D Polyester FDY 2000 TPM S/Z (2S:2Z)",
       "75.0",
       "",
       "100.0%",
@@ -432,7 +432,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "0.04080",
       "168.00",
       "₹6.85"
@@ -1340,7 +1340,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "12.7",
       "—"
      ]
@@ -1408,7 +1408,7 @@
     [
      [
       "M/C 1–12",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "Weft",
       "18,000",
       "2,000",
@@ -1420,7 +1420,7 @@
      ],
      [
       "M/C 13–16",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "Weft",
       "21,000",
       "2,000",
@@ -2287,7 +2287,7 @@
      ""
     ],
     [
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      "TPM",
      "75D Polyester FDY",
      118,
@@ -2348,7 +2348,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z (2S:2Z)",
+     "75D Polyester FDY 2000 TPM S/Z (2S:2Z)",
      75,
      "",
      100,
@@ -2420,7 +2420,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      0.0408,
      168,
      6.85,
@@ -2876,7 +2876,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      12.7,
      "—",
      "",
@@ -2924,7 +2924,7 @@
     ],
     [
      "M/C 1–12",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      "Weft",
      18000,
      2000,
@@ -2936,7 +2936,7 @@
     ],
     [
      "M/C 13–16",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      "Weft",
      21000,
      2000,
@@ -5221,7 +5221,7 @@
     ],
     [
      [
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "TPM",
       "60D Polyester FDY",
       "₹125.00",
@@ -5280,7 +5280,7 @@
     [
      [
       "Warp",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "60.0",
       "7,200",
       "",
@@ -5289,7 +5289,7 @@
      ],
      [
       "Weft",
-      "60D TPM 2400 S/Z (2S:2Z)",
+      "60D Polyester FDY 2400 TPM S/Z (2S:2Z)",
       "60.0",
       "",
       "100.0%",
@@ -5445,14 +5445,14 @@
     [
      [
       "Warp",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "0.04944",
       "175.00",
       "₹8.65"
      ],
      [
       "Weft",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "0.03955",
       "175.00",
       "₹6.92"
@@ -6354,13 +6354,13 @@
     [
      [
       "Warp",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "11.2",
       "—"
      ],
      [
       "Weft",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "9.0",
       "—"
      ]
@@ -6428,7 +6428,7 @@
     [
      [
       "M/C 1–12",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "Warp + Weft",
       "17,000",
       "2,400",
@@ -6440,7 +6440,7 @@
      ],
      [
       "M/C 13–16",
-      "60D TPM 2400 S/Z",
+      "60D Polyester FDY 2400 TPM S/Z",
       "Warp + Weft",
       "20,000",
       "2,400",
@@ -6975,7 +6975,7 @@
      ""
     ],
     [
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      "TPM",
      "60D Polyester FDY",
      125,
@@ -7024,7 +7024,7 @@
     ],
     [
      "Warp",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      60,
      7200,
      "",
@@ -7036,7 +7036,7 @@
     ],
     [
      "Weft",
-     "60D TPM 2400 S/Z (2S:2Z)",
+     "60D Polyester FDY 2400 TPM S/Z (2S:2Z)",
      60,
      "",
      100,
@@ -7096,7 +7096,7 @@
     ],
     [
      "Warp",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      0.04944,
      175,
      8.65,
@@ -7108,7 +7108,7 @@
     ],
     [
      "Weft",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      0.03955,
      175,
      6.92,
@@ -7552,7 +7552,7 @@
     ],
     [
      "Warp",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      11.2,
      "—",
      "",
@@ -7564,7 +7564,7 @@
     ],
     [
      "Weft",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      9,
      "—",
      "",
@@ -7612,7 +7612,7 @@
     ],
     [
      "M/C 1–12",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      "Warp + Weft",
      17000,
      2400,
@@ -7624,7 +7624,7 @@
     ],
     [
      "M/C 13–16",
-     "60D TPM 2400 S/Z",
+     "60D Polyester FDY 2400 TPM S/Z",
      "Warp + Weft",
      20000,
      2400,
@@ -10165,7 +10165,7 @@
       "Temporary (master ₹118)"
      ],
      [
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "TPM",
       "75D Polyester FDY",
       "₹125.00",
@@ -10233,7 +10233,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z (2S:2Z)",
+      "75D Polyester FDY 2000 TPM S/Z (2S:2Z)",
       "75.0",
       "",
       "100.0%",
@@ -10396,7 +10396,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "0.04080",
       "185.00 (temp)",
       "₹7.55"
@@ -11304,7 +11304,7 @@
      ],
      [
       "Weft",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "14.3",
       "—"
      ]
@@ -11372,7 +11372,7 @@
     [
      [
       "M/C 1–12",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "Weft",
       "18,000",
       "2,000",
@@ -11384,7 +11384,7 @@
      ],
      [
       "M/C 13–16",
-      "75D TPM 2000 S/Z",
+      "75D Polyester FDY 2000 TPM S/Z",
       "Weft",
       "21,000",
       "2,000",
@@ -11850,9 +11850,9 @@
    [
     "text",
     [
-     "• Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D TPM 2000 S/Z delta 60.00/kg. Temporary",
-     "loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly",
-     "Crepe 60 (RFD) ₹47.00/m."
+     "• Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D Polyester FDY 2000 TPM S/Z delta",
+     "60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not",
+     "the fabric master: Poly Crepe 60 (RFD) ₹47.00/m."
     ]
    ],
    [
@@ -12259,7 +12259,7 @@
      ""
     ],
     [
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      "TPM",
      "75D Polyester FDY",
      125,
@@ -12320,7 +12320,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z (2S:2Z)",
+     "75D Polyester FDY 2000 TPM S/Z (2S:2Z)",
      75,
      "",
      100,
@@ -12392,7 +12392,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      0.0408,
      185,
      7.55,
@@ -12848,7 +12848,7 @@
     ],
     [
      "Weft",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      14.3,
      "—",
      "",
@@ -12896,7 +12896,7 @@
     ],
     [
      "M/C 1–12",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      "Weft",
      18000,
      2000,
@@ -12908,7 +12908,7 @@
     ],
     [
      "M/C 13–16",
-     "75D TPM 2000 S/Z",
+     "75D Polyester FDY 2000 TPM S/Z",
      "Weft",
      21000,
      2000,
@@ -13303,7 +13303,7 @@
      ""
     ],
     [
-     "Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D TPM 2000 S/Z delta 60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m.",
+     "Includes temporary yarn rates, not the yarn master: 75D Polyester FDY 125.00/kg, 75D Polyester FDY 2000 TPM S/Z delta 60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m.",
      "",
      "",
      "",

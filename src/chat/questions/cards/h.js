@@ -59,7 +59,7 @@ const startField = (text) => {
 };
 
 // The field one part of a log line's details belongs to ('' for none). what: the "<what>" of the kid part the diff came
-// from ("weft", "warp 75D Polyester FDY", "75D TPM 2000 S/Z on M/C 1–12", "sale rate from 2026-10-02", …), or ''.
+// from ("weft", "warp 75D Polyester FDY", "75D Polyester FDY 2000 TPM S/Z on M/C 1–12", "sale rate from 2026-10-02", …), or ''.
 export function logPartField(part, what = '') {
   const p = String(part || '').trim();
   if (!p) return '';

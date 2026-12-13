@@ -121,7 +121,7 @@ describe('v17 duplicate guard and references (test 17)', () => {
     expect(ok.ok).toBe(true);
     // the base of a TPM yarn
     gas.post({ action: 'batch', key, ops: [{ op: 'delete', table: 'FabricYarns', ids: ['l3', 'l4'] }] });
-    expect(gas.post({ action: 'batch', key, ops: [{ op: 'delete', table: 'Yarns', ids: ['y_fdy60'] }] }).error).toBe('60D Polyester FDY is the base yarn of 60D TPM 2400 S/Z.');
+    expect(gas.post({ action: 'batch', key, ops: [{ op: 'delete', table: 'Yarns', ids: ['y_fdy60'] }] }).error).toBe('60D Polyester FDY is the base yarn of 60D Polyester FDY 2400 TPM S/Z.');
     expect(gas.post({ action: 'batch', key, ops: [{ op: 'delete', table: 'Yarns', ids: ['y_tpm60', 'y_fdy60'] }] }).ok).toBe(true);
   });
 
@@ -203,7 +203,7 @@ describe('v17 restorable deletes (tests 13–16)', () => {
     expect(del({ deleteId: 'd_abcdef3', kind: 'fabric', id: 'f_geo', name: 'Georgette 60 (RFD)', updatedAt: 'older' }).error).toBe('This changed since you looked. Look again.');
     expect(del({ deleteId: 'd_abcdef3', kind: 'fabric', id: 'f_geo', name: 'Georgette 60 (RFD)', updatedAt: geo.updated_at }).ok).toBe(true);
     expect(del({ deleteId: 'd_abcdef4', kind: 'yarn', id: 'y_fdy75', name: '75D Polyester FDY' }).error).toBe("75D Polyester FDY is used by Poly Crepe 60 (RFD). It can't be deleted.");
-    expect(del({ deleteId: 'd_abcdef5', kind: 'yarn', id: 'y_fdy60', name: '60D Polyester FDY' }).error).toBe("60D Polyester FDY is the base yarn of 60D TPM 2400 S/Z. It can't be deleted.");
+    expect(del({ deleteId: 'd_abcdef5', kind: 'yarn', id: 'y_fdy60', name: '60D Polyester FDY' }).error).toBe("60D Polyester FDY is the base yarn of 60D Polyester FDY 2400 TPM S/Z. It can't be deleted.");
     // from the fabric page: an editor may delete, no typed name
     expect(gas.post({ action: 'chatDelete', key: ishaan, deleteId: 'd_abcdef6', kind: 'fabric', id: 'f_moss', from: 'page' }).ok).toBe(true);
     expect(tables().Fabrics.map((f) => f.id).sort()).toEqual(['f_crepe', 'f_vn']);
@@ -279,7 +279,7 @@ describe('v17 restorable deletes (tests 13–16)', () => {
     expect(tables().FabricYarns.filter((l) => l.fabric_id === 'f_pv').length).toBe(2);
     // a TPM yarn whose base is gone
     gas.post({ action: 'batch', key, ops: [{ op: 'delete', table: 'FabricYarns', ids: ['l3', 'l4'] }] });
-    del({ deleteId: 'd_r3b', kind: 'yarn', id: 'y_tpm60', name: '60D TPM 2400 S/Z' });
+    del({ deleteId: 'd_r3b', kind: 'yarn', id: 'y_tpm60', name: '60D Polyester FDY 2400 TPM S/Z' });
     gas.post({ action: 'batch', key, ops: [{ op: 'delete', table: 'YarnRates', ids: ['r2'] }, { op: 'delete', table: 'Yarns', ids: ['y_fdy60'] }] });
     expect(gas.post({ action: 'chatRestore', key, deleteId: 'd_r3b' }).error).toBe('Nothing restored: its base yarn is gone.');
     // after 30 days the entry is cleared and photo files binned
@@ -327,7 +327,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     seedAll();
     gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
     gas.fetch.reply = apiReply(okProposal());
-    const draft = { name: 'Poly Crepe', rs: '60', pick: '80', reed: '100', weave: 'Plain', finish: 'RFD', greige_width: '57', price: 45, rate: 118, cost: 12.5, warp: [{ yarn: '75D Polyester FDY', ends: '6000', rate: 118 }], weft: [{ yarn: '75D TPM 2000 S/Z', share: '1', cost: 9 }] };
+    const draft = { name: 'Poly Crepe', rs: '60', pick: '80', reed: '100', weave: 'Plain', finish: 'RFD', greige_width: '57', price: 45, rate: 118, cost: 12.5, warp: [{ yarn: '75D Polyester FDY', ends: '6000', rate: 118 }], weft: [{ yarn: '75D Polyester FDY 2000 TPM S/Z', share: '1', cost: 9 }] };
     const r = ask({ draft, history: [{ role: 'user', text: 'earlier message' }, { role: 'assistant', text: 'One fabric read.' }] });
     expect(r.ok).toBe(true);
     expect(r.proposal.action).toBe('fabric');

@@ -1,0 +1,47 @@
+// The video guide (1.45.0): a short tour of the app, recorded from the demo build (sample data, no real prices).
+// The video, its subtitles and these chapter times are made together by scripts/tutorial (see its README);
+// re-record and update CHAPTERS when a screen in the video changes.
+// Each chapter names the Guide topics it shows, for the "Watch this part" links.
+
+export const VIDEO_SRC = './video/guide.mp4';
+export const VIDEO_VTT = './video/guide.vtt';
+// Bump when a new video should be offered again on every device (the welcome screen keys on it).
+export const VIDEO_ID = 'guide-2026-12';
+export const VIDEO_MINUTES = 7;
+
+export const CHAPTERS = [
+  { t: 0, title: "What the app does", topics: ["start"] },
+  { t: 30, title: "Find a fabric", topics: ["find", "search"] },
+  { t: 64, title: "Read a fabric page", topics: ["fabric"] },
+  { t: 102, title: "Add or change a fabric", topics: ["edit-fabric"] },
+  { t: 130, title: "Try a rate", topics: ["temp-rates", "temp-sale-rate"] },
+  { t: 165, title: "Spindles and Compare", topics: ["compare"] },
+  { t: 204, title: "Yarns and rate review", topics: ["yarns", "review-rates"] },
+  { t: 259, title: "Units and Ranking", topics: ["units", "ranking"] },
+  { t: 286, title: "Planner", topics: ["planner"] },
+  { t: 325, title: "Chatbot", topics: ["chatbot"] },
+  { t: 357, title: "Share, Settings and Guide", topics: ["share"] },
+];
+
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+
+// "m:ss", or "h:mm:ss" past an hour.
+export function clock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
+}
+
+// The chapter playing at time t (the last one that has started).
+export function chapterAt(t, chapters = CHAPTERS) {
+  let i = 0;
+  for (let k = 0; k < chapters.length; k++) if (chapters[k].t <= t + 0.05) i = k;
+  return i;
+}
+
+// The chapter that shows a Guide topic, or null.
+export function chapterForTopic(topicId, chapters = CHAPTERS) {
+  return chapters.find((c) => (c.topics || []).includes(topicId)) || null;
+}

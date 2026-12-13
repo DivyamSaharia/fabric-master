@@ -14,9 +14,9 @@ export function sampleTables() {
       { id: 'y_ny40', name: '40D Nylon', kind: 'base', material: 'Nylon', form: 'FDY', count: 40, count_unit: 'D', filaments: 34 },
       { id: 'y_vis30', name: '30s Viscose', kind: 'base', material: 'Viscose', form: 'Spun', count: 30, count_unit: 'Ne' },
       { id: 'y_pv30', name: '30s PV', kind: 'base', material: 'Poly-viscose', form: 'Spun', count: 30, count_unit: 'Ne' },
-      { id: 'y_tpm75', name: '75D TPM 2000 S/Z', kind: 'tpm', base_yarn_id: 'y_fdy75', tpm: 2000, twist: 'S/Z', tpm_delta: 50 },
-      { id: 'y_tpm60', name: '60D TPM 2400 S/Z', kind: 'tpm', base_yarn_id: 'y_fdy60', tpm: 2400, twist: 'S/Z', tpm_delta: 50 },
-      { id: 'y_tpm100', name: '100D TPM 1800 S/Z', kind: 'tpm', base_yarn_id: 'y_fdy100', tpm: 1800, twist: 'S/Z', tpm_delta: 50 },
+      { id: 'y_tpm75', name: '75D Polyester FDY 2000 TPM S/Z', kind: 'tpm', base_yarn_id: 'y_fdy75', tpm: 2000, twist: 'S/Z', tpm_delta: 50 },
+      { id: 'y_tpm60', name: '60D Polyester FDY 2400 TPM S/Z', kind: 'tpm', base_yarn_id: 'y_fdy60', tpm: 2400, twist: 'S/Z', tpm_delta: 50 },
+      { id: 'y_tpm100', name: '100D Polyester FDY 1800 TPM S/Z', kind: 'tpm', base_yarn_id: 'y_fdy100', tpm: 1800, twist: 'S/Z', tpm_delta: 50 },
     ],
     YarnRates: [
       { id: 'r1', yarn_id: 'y_fdy75', rate: 118, effective_date: d },

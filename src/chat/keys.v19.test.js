@@ -196,7 +196,7 @@ describe('silentPick: the item the app picks without asking', () => {
   it('yarns: tidy name or the same yarn key; a sound-alike asks', () => {
     expect(silentPick('75D Polyester FDY', 'yarn', t.Yarns).id).toBe('y_fdy75');
     expect(silentPick('75 d poly fdy', 'yarn', t.Yarns).id).toBe('y_fdy75');
-    expect(silentPick('75D TPM 2000 S/Z', 'yarn', t.Yarns).id).toBe('y_tpm75');
+    expect(silentPick('75D Polyester FDY 2000 TPM S/Z', 'yarn', t.Yarns).id).toBe('y_tpm75');
     expect(silentPick('75D TPMM 2000 S/Z', 'yarn', t.Yarns)).toBeNull();
     expect(silentPick('30s viscos', 'yarn', t.Yarns)).toBeNull();
   });

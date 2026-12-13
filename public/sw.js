@@ -1,6 +1,6 @@
 // Offline app shell: pages and assets come from cache when there is no signal.
 // Calls to the Google Sheet (script.google.com) always go to the network.
-const CACHE = 'fabric-master-v48';
+const CACHE = 'fabric-master-v49';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './logo.svg'];
 
 self.addEventListener('install', (e) => {
@@ -19,6 +19,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 1.45.0: the video guide streams from the site and is never cached (a cached video breaks seeking on iPhone)
+  if (url.pathname.includes('/video/')) return;
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)

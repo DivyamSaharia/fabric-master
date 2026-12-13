@@ -1,7 +1,7 @@
 // App state: tables, settings, connection status. Every change goes to the backend first;
 // the phone only updates once the Sheet (or demo store) has accepted it.
 import { useEffect, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricLabel, fmt, isTpm, masterRateRow, num, reviewDays, stripRs, tpmDelta, truthy } from './calc.js';
+import { baseFabric, buildIndex, fabricLabel, fmt, isTpm, masterRateRow, num, reviewDays, stripRs, tpmDelta, tpmYarnName, truthy } from './calc.js';
 import { applyOps, demoBackend, sheetBackend } from './api.js';
 import { keepStorage, local, savedCopy } from './storage.js';
 import { emptyTables, newId, today } from './schema.js';
@@ -848,9 +848,26 @@ export function newRateRow(yarnId, rate, rateDate, idx = getIndex(), now = today
 }
 
 // The yarn's rows: the yarn and, for a base yarn with a rate, its dated rate row (1.37.0: split from saveYarn, S2).
-export function yarnOps(yarn, rate, rateDate, idx = getIndex()) {
+// 1.45.0: every save of a TPM yarn builds its name from the base yarn, TPM and twist (tpmYarnName), whatever screen it comes
+// from. pendingNames: { yarnId: name } for a base yarn saved in the same write (the Chatbot's new base yarn).
+// Renaming a base yarn renames its TPM yarns in the same write.
+export function yarnOps(yarn, rate, rateDate, idx = getIndex(), pendingNames = {}) {
   const y = { ...yarn, id: yarn.id || newId('y') };
-  const ops = [{ op: 'upsert', table: 'Yarns', rows: [y] }];
+  const baseName = (id) => pendingNames[id] ?? ((idx.yarnsById || {})[id] || {}).name;
+  if (isTpm(y)) {
+    const built = tpmYarnName(baseName(y.base_yarn_id), y.tpm, y.twist);
+    if (built) y.name = built;
+  }
+  const rows = [y];
+  const was = (idx.yarnsById || {})[y.id];
+  if (!isTpm(y) && was && String(was.name) !== String(y.name)) {
+    for (const c of Object.values(idx.yarnsById || {})) {
+      if (!isTpm(c) || c.base_yarn_id !== y.id) continue;
+      const name = tpmYarnName(y.name, c.tpm, c.twist);
+      if (name && name !== c.name) rows.push({ ...c, name });
+    }
+  }
+  const ops = [{ op: 'upsert', table: 'Yarns', rows }];
   if (yarn.kind !== 'tpm' && rate !== null && rate !== undefined && rate !== '') {
     ops.push({ op: 'upsert', table: 'YarnRates', rows: [newRateRow(y.id, rate, rateDate, idx).row] });
   }

@@ -14,6 +14,7 @@ import { Settings } from './screens/settings.jsx';
 import { Changes } from './screens/changes.jsx';
 import { TempRatesPanel, TempRatesStrip } from './screens/tempRates.jsx';
 import { Guide } from './screens/guide.jsx';
+import { VideoGuide, WelcomeVideo } from './screens/video.jsx';
 import { SearchSheet, SidebarSearch } from './screens/search.jsx';
 import { notePlace, openSearch, TAB_PLACES } from './search.js';
 import { clearEveryTemp, getIndex } from './store.js';
@@ -23,7 +24,7 @@ import { clearEveryTemp, getIndex } from './store.js';
 // Closing or reloading the app clears them too (they are kept in memory only, store.js).
 export function tempHomeAfter(home, path) {
   const [a, b] = path;
-  if (a === 'guide') return { home, clear: false };
+  if (a === 'guide' || a === 'video') return { home, clear: false };
   if (a === 'fabric' && b && b !== 'new') return { home: b, clear: home !== b };
   return { home: null, clear: true };
 }
@@ -83,6 +84,8 @@ function resolve({ path, query }) {
       return { tab: 'planner', el: <Planner /> };
     case 'guide':
       return { tab: 'guide', modal: true, el: <Guide key={b || 'home'} topic={b} /> };
+    case 'video':
+      return { tab: 'guide', modal: true, el: <VideoGuide key="video" query={query} /> };
     case 'settings':
       return { tab: 'fabrics', modal: true, el: <Settings /> };
     case 'chat':
@@ -206,6 +209,7 @@ export function App() {
       {r.modal || wide ? null : <TabBar active={r.tab} />}
       <SearchSheet />
       <ConfirmHost />
+      <WelcomeVideo path={route.path} />
       {st.toast ? <div class={`toast ${st.toast.kind === 'error' ? 'error' : ''}`} role="status">{st.toast.message}</div> : null}
       {st.pendingShare ? (
         <div class="toast share" role="status">

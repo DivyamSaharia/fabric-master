@@ -43,7 +43,7 @@ describe('Y2 rate history and change', () => {
     const early = BUILDERS.Y2(S({ yarn: Yn.y_fdy75, date: '2026-01-01' }), mi, x);
     expect(early.notes).toContain('No rate before 1 Jan 2026; the first rate is used.');
     const tpm = BUILDERS.Y2(S({ yarn: Yn.y_tpm75 }), mi, x);
-    expect(tpm.notes).toContain('75D TPM 2000 S/Z follows 75D Polyester FDY.');
+    expect(tpm.notes).toContain('75D Polyester FDY 2000 TPM S/Z follows 75D Polyester FDY.');
     expect(blocks(BUILDERS.Y2(S({ yarn: Yn.y_ny20 }), mi, x), 'message')[0].text).toBe('20D Nylon has no rate yet.');
   });
 });
@@ -113,7 +113,7 @@ describe('Y7 yarn details', () => {
 describe('Y8 TPM yarns of a base yarn', () => {
   it('TPM, twist, delta and rate; old-rate line for the base', () => {
     const c = BUILDERS.Y8(S({ yarn: Yn.y_fdy60 }), mi, x);
-    expect(blocks(c, 'table')[0].rows).toEqual([['60D TPM 2400 S/Z', '2,400', 'S/Z', fmt.rate(tpmDelta(Yn.y_tpm60)), fmt.rate(yarnRate(Yn.y_tpm60, mi).rate)]]);
+    expect(blocks(c, 'table')[0].rows).toEqual([['60D Polyester FDY 2400 TPM S/Z', '2,400', 'S/Z', fmt.rate(tpmDelta(Yn.y_tpm60)), fmt.rate(yarnRate(Yn.y_tpm60, mi).rate)]]);
     expect(c.notes.join(' ')).toMatch(/Uses a yarn rate to review: 60D Polyester FDY/);
     expect(blocks(BUILDERS.Y8(S({ yarn: Yn.y_ny40 }), mi, x), 'message')[0].text).toBe('No TPM yarns are made from 40D Nylon.');
   });
@@ -130,7 +130,7 @@ describe('Y9 TFO output of a TPM yarn', () => {
     expect(c.notes).toContain('RPM as stored (already × 2).');
   });
   it('a base yarn names its TPM yarns; no speed', () => {
-    expect(blocks(BUILDERS.Y9(S({ yarn: Yn.y_fdy75 }), mi, x), 'message')[0].text).toBe('75D Polyester FDY is a base yarn. Its TPM yarns: 75D TPM 2000 S/Z.');
+    expect(blocks(BUILDERS.Y9(S({ yarn: Yn.y_fdy75 }), mi, x), 'message')[0].text).toBe('75D Polyester FDY is a base yarn. Its TPM yarns: 75D Polyester FDY 2000 TPM S/Z.');
     expect(blocks(BUILDERS.Y9(S({ yarn: Yn.y_tpm50 }), mi, x), 'table')[0].rows[0][1]).toBe('No speed');
   });
 });

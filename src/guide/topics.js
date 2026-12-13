@@ -29,7 +29,7 @@ export const TOPICS = [
       'The app keeps a copy of the data on your phone. It opens at once, and still shows your fabrics with no signal.',
       'Your name is kept with each change, under **Settings** → **Recent changes**.',
     ],
-    related: ['find', 'fabric', 'words'],
+    related: ['video', 'find', 'fabric', 'words'],
   },
   {
     id: 'find',
@@ -41,7 +41,7 @@ export const TOPICS = [
       'Tap **Fabrics** at the bottom.',
       'Type a quality or yarn in the search box, for example "crape" or "75D".',
       'Tap a unit name at the top to see only that unit\'s fabrics.',
-      'Tap **Plain**, **Dobby**, **RFD** or **TPM × TPM** to narrow the list.',
+      'Tap **Plain**, **Cam**, **Dobby**, **RFD** or **TPM × TPM** to narrow the list.',
       'Tap **Filters** for more choices, like price range or yarn used.',
       'Tap a fabric to open its page.',
     ],
@@ -224,11 +224,16 @@ export const TOPICS = [
       'Tap **Yarns** at the bottom.',
       'Tap **+** to add a yarn.',
       'Choose **Base yarn** or **TPM yarn**.',
-      'Type the name, count and rate. Only the name is required.',
+      'For a base yarn, type the name, count and rate. Only the name is required.',
+      'For a TPM yarn, pick its **Base yarn**. Type the **TPM** and pick the twist.',
+      'The TPM yarn\'s name is built for you, like "80/48 BSY 1525 TPM S/Z".',
+      'Check the **Delta**, the twisting charge added to the base rate.',
       'Tap **Save**.',
     ],
     tips: [
-      'A [[TPM yarn]] is made from a base yarn. Pick that base yarn when you add it.',
+      'A [[TPM yarn]] is made from a base yarn. Add the base yarn first, then the TPM yarn.',
+      'A TPM yarn\'s name is always base yarn, TPM and twist. It can\'t be typed.',
+      'Rename a base yarn and its TPM yarns are renamed too.',
       'A TPM yarn costs its base yarn\'s rate plus the twisting charge (delta).',
       'A new rate keeps the old one, with its date, for history.',
       'A TPM yarn\'s count starts as its base yarn\'s. Type the twisted denier if it differs.',
@@ -501,6 +506,28 @@ export const TOPICS = [
     related: ['start', 'planner'],
   },
   {
+    id: 'video',
+    title: 'Video guide',
+    screen: 'video',
+    purpose: 'A short video tour of the app, with chapters, subtitles and speed.',
+    shot: 'video.webp',
+    steps: [
+      'Open **Guide**, then **Video guide**. Or **Settings**, then **Video guide**.',
+      'Tap play on the video.',
+      'Tap a chapter to jump to that part. The chapter playing is lit.',
+      'Tap a speed, from **0.75×** to **2×**.',
+      'Turn **Subtitles** off or on.',
+    ],
+    tips: [
+      'Most Guide pages have a **Watch this part** link. It opens the video at that chapter.',
+      'The video plays full screen from the player\'s own button.',
+      'The video needs a connection. It is not kept on the phone.',
+      'It uses demo data, so the prices in it are samples.',
+      'The app offers the video once on every phone and laptop. **Skip tutorial** hides it.',
+    ],
+    related: ['start'],
+  },
+  {
     id: 'new',
     title: "What's new",
     purpose: 'What changed in each version, newest first.',
@@ -511,6 +538,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.45.0', 'A video guide with chapters, subtitles and speed. Find it in the Guide and in Settings; each Guide page links to its part. Every phone and laptop is offered it once. A TPM yarn\'s name is now built from its base yarn, TPM and twist, like "80/48 BSY 1525 TPM S/Z".'],
   ['1.44.2', 'Fabrics filter: a new RS range under Ranges. It matches the RS the list shows, rounded.'],
   ['1.44.1', 'Compare drops the warp and weft per side realisation rows. Total per side realisation stays. New Guide pictures for the fabric page, Compare, Planner, Units and the Chatbot.'],
   ['1.44.0', 'The Chatbot now answers questions about the master. Ask about a fabric\'s realisation, profit, construction or production. Compare fabrics, or list them by any property. Ask about yarn rates, units, reeds, saved plans and recent changes. The app works out every answer from the master. A Try link opens the fabric page with your rate in its Try box. Compare spindles can take a separate TFO type for each fabric\'s warp and weft. It also shows total spindles and total per side realisation.'],

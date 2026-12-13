@@ -33,7 +33,7 @@ describe('O1–O5', () => {
     const k = calcOf('f_pv');
     expect(c.blocks[0].rows[0].value).toBe(`${fmt.int((2000 * 1000) / k.warp[0].gpm)} m greige`);
     expect(msg(cardOf('O3', { fabrics: ['Poly Crepe'], yarn: '75D Polyester FDY', numbers: { kg: '100' } }))).toBe('');
-    expect(msg(cardOf('O3', { fabrics: ['Georgette'], yarn: '60D Polyester FDY', numbers: { kg: '100' } }))).toBe('Georgette 60 (RFD) uses 60D Polyester FDY through 60D TPM 2400 S/Z. Ask with the TPM yarn.');
+    expect(msg(cardOf('O3', { fabrics: ['Georgette'], yarn: '60D Polyester FDY', numbers: { kg: '100' } }))).toBe('Georgette 60 (RFD) uses 60D Polyester FDY through 60D Polyester FDY 2400 TPM S/Z. Ask with the TPM yarn.');
   });
   it('O4: sides and spindles for metres a day', () => {
     const c = cardOf('O4', { fabrics: ['Moss Crepe'], numbers: { metres_per_day: '5000' } });

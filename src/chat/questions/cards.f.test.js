@@ -90,7 +90,7 @@ describe('F7–F11 what-ifs', () => {
     expect(ask('F7', { fabrics: ['Poly Crepe'], numbers: { rate: '0' } })).toMatchObject({ kind: 'info' });
   });
   it('F8: a TPM yarn is tried through its base; a yarn not used says so; no base rate with a change says so', () => {
-    const c = cardOf('F8', { fabrics: ['Poly Crepe'], yarn: '75D TPM 2000 S/Z', numbers: { rate: '200' } });
+    const c = cardOf('F8', { fabrics: ['Poly Crepe'], yarn: '75D Polyester FDY 2000 TPM S/Z', numbers: { rate: '200' } });
     expect(c.blocks[0].head[2]).toBe('75D Polyester FDY at ₹150');
     expect(c.tries[0].to).toBe('/fabric/f_crepe?try=yarn&y=y_fdy75&v=150');
     const p = cardOf('F8', { fabrics: ['Poly Crepe'], yarn: '75D Polyester FDY', numbers: { change: '+10' } });
@@ -156,7 +156,7 @@ describe('F12–F27', () => {
   it('F14 rates used with review status and the TPM row', () => {
     const c = cardOf('F14', { fabrics: ['Poly Crepe'] });
     expect(c.blocks[0].rows[0]).toEqual(['75D Polyester FDY', '₹121', '5 Dec 2026', '5 Dec 2026', 'OK']);
-    expect(c.blocks[0].rows[1][0]).toBe('75D TPM 2000 S/Z = base + ₹50');
+    expect(c.blocks[0].rows[1][0]).toBe('75D Polyester FDY 2000 TPM S/Z = base + ₹50');
   });
   it('F15 construction, F16 weight', () => {
     const c = cardOf('F15', { fabrics: ['Moss Crepe'] });

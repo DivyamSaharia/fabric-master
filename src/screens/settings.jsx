@@ -8,7 +8,7 @@ import { HelpButton } from './guide.jsx';
 import { exportListXlsx, openWhatsAppText } from '../export/exports.js';
 import { computeRows } from './fabrics.jsx';
 
-export const APP_VERSION = '1.44.2';
+export const APP_VERSION = '1.45.0';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -337,6 +337,7 @@ export function Settings() {
     <div>
       <NavBar title="Settings" backLabel="Fabrics" backTo="/fabrics" right={<HelpButton screen="settings" />} />
       <Section header="Help">
+        <Row label="Video guide" sub="A short tour of the app, with chapters" onClick={() => go('/video')} chevron />
         <Row label="Guide" sub="How every screen works, in plain words" onClick={() => go('/guide')} chevron />
         <Row label="What's new" sub={`Version ${APP_VERSION}`} onClick={() => go('/guide/new')} chevron />
       </Section>

@@ -61,6 +61,8 @@ SHOTS = {
     "compare.png": ("#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=190&type=tt1&wt=f_geo:tt2", "Warp TFO"),
     # 1.44.1: a question answer card (the demo's canned F1 question)
     "chatbot.png": ("#/chat", None),
+    # 1.45.0: the video guide at the Yarns chapter, playing with subtitles (needs Chrome for H.264: see main())
+    "video.png": ("#/video?t=215", None),
 }
 
 
@@ -70,7 +72,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     url = DEMO.as_uri()
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        chrome = "/usr/bin/google-chrome"  # Playwright's own Chromium has no H.264, so the video shot needs Chrome
+        browser = p.chromium.launch(executable_path=chrome) if pathlib.Path(chrome).exists() else p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, color_scheme="light")
         page = ctx.new_page()
         page.goto(url + "#/fabrics")
@@ -79,6 +82,7 @@ def main():
         page.evaluate(
             """([plan]) => {
               localStorage.setItem('fm.guideHint.v1', 'true');
+              localStorage.setItem('fm.welcome.v1', JSON.stringify('guide-2026-12'));
               localStorage.setItem('fm.planner.v1', JSON.stringify(plan));
               const d = JSON.parse(localStorage.getItem('fm.demo.v1'));
               if (d && d.LoomGroups && !d.LoomGroups.some((g) => g.unit_id === 'u_caj')) {
@@ -96,6 +100,8 @@ def main():
             if name == "share.png":
                 page.get_by_role("button", name="Share plan").click()
                 page.wait_for_timeout(500)
+            if name == "video.png":
+                page.wait_for_timeout(2500)
             if name == "chatbot.png":
                 page.get_by_label("Message").fill("realisation of Poly Crepe")
                 page.get_by_role("button", name="Send", exact=True).click()

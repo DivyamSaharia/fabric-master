@@ -9,7 +9,7 @@ import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton } from '../ui.jsx';
 import { blobs, local } from '../storage.js';
-import { fmt, isTpm, num } from '../calc.js';
+import { fmt, isTpm, num, tpmYarnName } from '../calc.js';
 import { today } from '../schema.js';
 import { CLAIM_SAY, checkProposal, claimsAuthority, silentPick, whatIfAsk } from '../chat/keys.js';
 import { BASIC_SAY, GREETING_RE, GREETING_SAY, GREETING_SAY_OLD, OUTSIDE_PLAIN, LEFT_OUT, LEFT_OUT_LINK, MIXED_SAY, OFF_MENU_SAY, OFFLINE_SAY, OLD_BACKEND_SAY, PICTURE_SAY, QTYPES } from '../chat/questions/types.js';
@@ -380,8 +380,9 @@ function Chat() {
       const plan = savePlan(draft, again.card, fresh);
       if (JSON.stringify(plan) !== planBefore) { say('The master changed since you looked. Look at the card again.', 'info'); setDraft({ ...draft, _bump: Date.now() }); return; }
       const ops = [];
+      const pendingNames = Object.fromEntries(plan.newYarns.filter((ny) => !isTpm(ny.yarn)).map((ny) => [ny.yarn.id, ny.yarn.name]));
       for (const ny of plan.newYarns) {
-        const y = yarnOps(ny.yarn, ny.rate, ny.rateDate, fresh.idx);
+        const y = yarnOps(ny.yarn, ny.rate, ny.rateDate, fresh.idx, pendingNames);
         ops.push(...y.ops);
         if (ny.speeds) for (const [typeId, rpm] of Object.entries(ny.speeds)) {
           const type = (fresh.idx.tables.TfoTypes || []).find((t) => t.id === typeId);
@@ -448,7 +449,7 @@ function Chat() {
       let id;
       if (card.kind === 'yarn-new') {
         if (card.newBase) ops.push(...yarnOps({ ...rowFromForm(card.newBase, 'base'), id: card.newBase.id }, card.newBase.rate, card.newBase.rate_date, fresh).ops);
-        const y = yarnOps({ ...rowFromForm(card.yarn, card.yarn.kind), id: card.yarn.id }, card.yarn.kind === 'tpm' ? null : card.yarn.rate, card.yarn.rate_date, fresh);
+        const y = yarnOps({ ...rowFromForm(card.yarn, card.yarn.kind), id: card.yarn.id }, card.yarn.kind === 'tpm' ? null : card.yarn.rate, card.yarn.rate_date, fresh, card.newBase ? { [card.newBase.id]: card.newBase.name } : {});
         ops.push(...y.ops);
         id = y.id;
         if (card.yarn.speeds) for (const [typeId, rpm] of Object.entries(card.yarn.speeds)) {
@@ -905,7 +906,10 @@ function NewYarnForm({ q, ctx, onAnswer, onDiscard }) {
       <span class={`field-input${opts.num ? ' compact' : ''}`}>{opts.prefix ? <span class="affix">{opts.prefix}</span> : null}<input inputmode={opts.num ? 'decimal' : undefined} type={opts.date ? 'date' : 'text'} value={f[k] ?? ''} placeholder={opts.placeholder || ''} aria-label={label} onInput={(e) => set(k)(e.currentTarget.value)} />{opts.suffix ? <span class="affix">{opts.suffix}</span> : null}</span>
     </label>
   );
-  const ok = String(f.name || '').trim() && (tpm ? !!f.base_yarn_id : f.noCount || (num(f.count) !== null && f.count_unit));
+  // 1.45.0: a TPM yarn's name is built from its base yarn, TPM and twist
+  const baseName = tpm ? (q.newBase && f.base_yarn_id === q.newBase.id ? q.newBase.name : (ctx.idx.yarnsById[f.base_yarn_id] || {}).name) : '';
+  const builtName = tpm ? tpmYarnName(baseName, f.tpm, f.twist || 'S/Z') : '';
+  const ok = tpm ? !!(f.base_yarn_id && num(f.tpm) > 0 && builtName) : String(f.name || '').trim() && (f.noCount || (num(f.count) !== null && f.count_unit));
   const rateOk = tpm || f.rate === '' || f.rate === undefined || (num(f.rate) !== null && String(f.rate_date || today()) <= today());
   return (
     <div class="chat-card">
@@ -913,7 +917,10 @@ function NewYarnForm({ q, ctx, onAnswer, onDiscard }) {
       {q.text ? <p class="chat-text">{q.text}</p> : null}
       {q.exact ? <div class="chat-warn">This is {q.exact.name} in the master. <button type="button" class="link-btn" onClick={() => onAnswer(q.id, { useId: q.exact.id })}>Use {q.exact.name}</button></div> : null}
       <div class="group flush-card">
-        {field('Name', 'name', { required: true })}
+        {tpm ? null : field('Name', 'name', { required: true })}
+        {tpm ? (
+          <div class="row"><div class="row-main"><div class="row-label">Name</div><div class="row-sub">Built from the base yarn, TPM and twist</div></div><span class="strong" data-testid="tpm-name">{builtName || '—'}</span></div>
+        ) : null}
         {tpm ? (
           <>
             <div class="row"><div class="row-main"><div class="row-label">Base yarn<span class="req"> *</span></div></div><span class="field-input select"><select value={f.base_yarn_id || ''} aria-label="Base yarn" onChange={(e) => set('base_yarn_id')(e.currentTarget.value)}><option value="">Choose</option>{q.newBase ? <option value={q.newBase.id}>{q.newBase.name} (new)</option> : null}{bases.map((y) => <option value={y.id}>{y.name}</option>)}</select><Icon.chevron size={12} /></span></div>
@@ -945,7 +952,7 @@ function NewYarnForm({ q, ctx, onAnswer, onDiscard }) {
         </div>
       ) : null}
       <div class="chat-btns">
-        <Button onClick={() => onAnswer(q.id, { ...f, rate_date: f.rate_date || today() })} disabled={!ok || !rateOk}>{q.standalone ? 'Continue' : 'Add this yarn'}</Button>
+        <Button onClick={() => onAnswer(q.id, { ...f, ...(tpm ? { name: builtName } : {}), rate_date: f.rate_date || today() })} disabled={!ok || !rateOk}>{q.standalone ? 'Continue' : 'Add this yarn'}</Button>
         <Button kind="secondary" onClick={onDiscard}>Discard</Button>
       </div>
     </div>

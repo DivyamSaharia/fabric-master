@@ -1106,3 +1106,47 @@ button.rchip { cursor: pointer; }
 .q-btns .btn { flex: 1 1 160px; }
 .q-foot { margin: 10px 4px 0; font-size: 12px; color: var(--text-3); }
 .q-legend { margin-top: 2px; color: var(--amber); }
+
+/* ---------- video guide (1.45.0) ---------- */
+.video-wrap { padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+.video-wrap.wide { display: grid; grid-template-columns: minmax(0, auto) minmax(260px, 1fr); align-items: start; gap: 24px; padding: 16px 24px 32px; }
+.video-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.video-el { display: block; height: 62vh; max-height: 720px; width: auto; max-width: 100%; aspect-ratio: 9 / 16; margin: 0 auto; background: #000; border-radius: 12px; object-fit: contain; }
+.video-wrap.wide .video-el { height: calc(100vh - 150px); max-height: 960px; margin: 0; }
+.video-box { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+.video-wrap.wide .video-box { margin: 0; }
+.video-cue { position: absolute; left: 4%; right: 4%; bottom: 2.4%; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; text-align: center; }
+.video-cue.lift { bottom: 13%; }
+.video-wrap.wide .video-side .video-controls { margin-bottom: 8px; }
+.video-cue span { padding: 1px 7px; border-radius: 4px; background: rgba(0, 42, 0, 0.92); color: #fff; font-size: clamp(11px, 1.6vh, 17px); line-height: 1.3; }
+.video-el::cue { background: rgba(0, 42, 0, 0.9); color: #fff; font-family: inherit; font-size: 72%; line-height: 1.3; }
+.video-fail { display: flex; flex-direction: column; gap: 4px; padding: 28px 18px; border-radius: 12px; background: var(--accent-tint); color: var(--text); font-size: 15px; }
+.video-controls { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--card, var(--surface, #fff)); }
+.video-ctl { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.video-ctl-label { width: 66px; flex: none; font-size: 15px; font-weight: 600; }
+.video-ctl-state { font-size: 13px; color: var(--text-2, #666); }
+.video-speeds { flex: 1; min-width: 0; }
+.segmented.video-speeds button { flex: 1 1 0; min-width: 0; padding: 0 2px; font-size: 14px; white-space: nowrap; overflow: visible; text-overflow: clip; }
+.video-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.video-chapters-head { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text-2, #666); padding: 0 4px; }
+.video-chapters { list-style: none; margin: 0; padding: 0; border-radius: 12px; overflow: hidden; background: var(--card, var(--surface, #fff)); }
+.video-chapters li + li { border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08)); }
+.video-chapter { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 8px 14px; border: 0; background: none; color: var(--text); text-align: left; font-size: 15px; }
+.video-chapter.on { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.video-time { flex: none; min-width: 46px; padding: 2px 6px; border-radius: 6px; background: var(--accent-tint); color: var(--accent-ink); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; text-align: center; }
+.video-chapter.on .video-time { background: var(--accent); color: #fff; }
+.video-note { margin: 4px 4px 0; font-size: 12px; color: var(--text-2, #666); }
+.guide-video-card { margin-top: 10px; background: var(--accent-tint); color: var(--accent-ink); }
+.guide-watch { display: flex; align-items: center; gap: 10px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--accent-tint); color: var(--accent-ink); text-align: left; font-size: 15px; font-weight: 600; }
+.guide-watch-play { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; flex: none; }
+.guide-watch-sub { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; }
+.guide-watch-arrow { margin-left: auto; font-size: 20px; }
+.welcome-layer { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 20, 0, 0.55); }
+.welcome-card { width: 100%; max-width: 400px; padding: 26px 22px 20px; border-radius: 18px; background: var(--card, var(--surface, #fff)); color: var(--text); text-align: center; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3); }
+.welcome-logo { width: 72px; height: 72px; border-radius: 16px; }
+.welcome-title { margin: 14px 0 8px; font-size: 22px; line-height: 1.25; }
+.welcome-text { margin: 0 0 18px; font-size: 15px; line-height: 1.45; color: var(--text-2, #555); }
+.welcome-btns { display: flex; flex-direction: column; gap: 10px; }
+.welcome-foot { margin: 14px 0 0; font-size: 12px; color: var(--text-2, #666); }
+.video-wrap.wide .video-ctl:first-child { flex-direction: column; align-items: stretch; gap: 6px; }
+.video-wrap.wide .video-ctl:first-child .video-ctl-label { width: auto; }

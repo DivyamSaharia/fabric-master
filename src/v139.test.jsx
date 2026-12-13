@@ -156,11 +156,11 @@ describe('Planner 1.39.0', () => {
     expect(getIndex().fabricsById.f_crepe.loom_rpm).toBe(850);
     // TFO RPM Save to master keeps the speed's efficiency
     fireEvent.click(screen.getByRole('button', { name: 'Add a TPM yarn to M/C 1–12' }));
-    fireEvent.click(await screen.findByRole('button', { name: '75D TPM 2000 S/Z' }));
-    fireEvent.input(box('TFO RPM 75D TPM 2000 S/Z M/C 1–12'), { target: { value: '19000' } });
-    fireEvent.blur(box('TFO RPM 75D TPM 2000 S/Z M/C 1–12'));
+    fireEvent.click(await screen.findByRole('button', { name: '75D Polyester FDY 2000 TPM S/Z' }));
+    fireEvent.input(box('TFO RPM 75D Polyester FDY 2000 TPM S/Z M/C 1–12'), { target: { value: '19000' } });
+    fireEvent.blur(box('TFO RPM 75D Polyester FDY 2000 TPM S/Z M/C 1–12'));
     await screen.findByText('master 18,000');
-    fireEvent.click(screen.getByRole('button', { name: 'Save TFO RPM 75D TPM 2000 S/Z M/C 1–12 to master' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save TFO RPM 75D Polyester FDY 2000 TPM S/Z M/C 1–12 to master' }));
     await answer(true);
     await waitFor(() => expect(getIndex().speedsByUnit.u_2.find((s) => s.id === 'sp1').rpm).toBe(19000));
     expect(getIndex().speedsByUnit.u_2.find((s) => s.id === 'sp1').efficiency).toBe(90);

@@ -113,7 +113,7 @@ describe('every screen renders with demo data', () => {
     expect(loomTiles[1].textContent).toContain('Set double panna RPM on the fabric (used on 280 cm looms)');
     const tfo = tiles.filter((t) => t.classList.contains('tfo'));
     expect(tfo[0].textContent).toContain('TFO per side · M/C 1–12');
-    expect(tfo[0].textContent).toContain('Weft · 75D TPM 2000 S/Z');
+    expect(tfo[0].textContent).toContain('Weft · 75D Polyester FDY 2000 TPM S/Z');
     expect(tfo[0].textContent).toContain('24.5 kg');
     expect(tfo[0].textContent).toContain('90% eff. assumed');
     expect(tfo[1].textContent).toContain('M/C 13–16');
@@ -257,15 +257,15 @@ describe('every screen renders with demo data', () => {
     expect([...document.querySelectorAll('.pick-opt')].every((b) => /tpm/i.test(b.textContent) && /2000/.test(b.textContent))).toBe(true);
     fireEvent.input(search, { target: { value: 'zzzz' } });
     await screen.findByText(/No match for/);
-    fireEvent.input(search, { target: { value: '75D TPM 2000' } });
+    fireEvent.input(search, { target: { value: '75D Polyester FDY 2000' } });
     await waitFor(() => expect(document.querySelectorAll('.pick-opt').length).toBe(1));
     fireEvent.click(document.querySelector('.pick-opt'));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'warp yarn' })[0].textContent).toContain('75D TPM 2000'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'warp yarn' })[0].textContent).toContain('75D Polyester FDY 2000 TPM'));
   });
 
   it('yarn list and TPM yarn form', async () => {
     await open('#/yarns');
-    await screen.findByText('75D TPM 2000 S/Z');
+    await screen.findByText('75D Polyester FDY 2000 TPM S/Z');
     expect(screen.getByText('₹168')).toBeTruthy();
     // how the rate is made sits on the left, under the name; the right keeps the rate and "per kg" (B15)
     expect(screen.getAllByText('base ₹118 + ₹50').length).toBeGreaterThan(0);
@@ -357,7 +357,7 @@ describe('exports', () => {
     const t = whatsappText(f, fabricCalc(f, idx), idx);
     expect(t).toContain('*Poly Crepe 60 (RFD)*');
     expect(t).toContain('Reed × Pick: 100 × 80');
-    expect(t).toContain('Weft: 75D TPM 2000 S/Z (2S:2Z)');
+    expect(t).toContain('Weft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)');
     expect(t).toContain('Price ₹45.00 / m');
     expect(t).not.toMatch(/realisation|RM cost/i);
   });
@@ -406,7 +406,7 @@ describe('laptop layout', () => {
   it('yarns show as a table with rates', async () => {
     await open('#/yarns');
     await waitFor(() => expect(document.querySelectorAll('.ftable tbody tr').length).toBe(10));
-    const row = [...document.querySelectorAll('.ftable tbody tr')].find((r) => r.textContent.includes('75D TPM 2000 S/Z'));
+    const row = [...document.querySelectorAll('.ftable tbody tr')].find((r) => r.textContent.includes('75D Polyester FDY 2000 TPM S/Z'));
     expect(row.textContent).toContain('168.00');
     expect(row.textContent).toContain('base ₹118 + ₹50');
   });
@@ -571,13 +571,13 @@ describe('Planner', () => {
     expect(box('RPM Poly Crepe 60 (RFD) 190 cm Dobby').value).toBe('800');
     // TFO sides and a receipt
     fireEvent.click(screen.getByRole('button', { name: 'Add a TPM yarn to M/C 1–12' }));
-    fireEvent.click(await screen.findByRole('button', { name: '75D TPM 2000 S/Z' }));
-    fireEvent.input(box('Sides 75D TPM 2000 S/Z M/C 1–12'), { target: { value: '4' } });
+    fireEvent.click(await screen.findByRole('button', { name: '75D Polyester FDY 2000 TPM S/Z' }));
+    fireEvent.input(box('Sides 75D Polyester FDY 2000 TPM S/Z M/C 1–12'), { target: { value: '4' } });
     expect(screen.getByText('4 of 24 sides')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add yarn received from outside' }));
-    fireEvent.click(await screen.findByRole('button', { name: '75D TPM 2000 S/Z' }));
-    fireEvent.input(box('kg per day 75D TPM 2000 S/Z'), { target: { value: '25' } });
-    expect(screen.getAllByText('75D TPM 2000 S/Z').length).toBeGreaterThan(2);
+    fireEvent.click(await screen.findByRole('button', { name: '75D Polyester FDY 2000 TPM S/Z' }));
+    fireEvent.input(box('kg per day 75D Polyester FDY 2000 TPM S/Z'), { target: { value: '25' } });
+    expect(screen.getAllByText('75D Polyester FDY 2000 TPM S/Z').length).toBeGreaterThan(2);
     // save, then clear, then reopen
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     fireEvent.input(await screen.findByLabelText('Plan name'), { target: { value: 'Test plan' } });
@@ -593,7 +593,7 @@ describe('Planner', () => {
     await screen.findByText('Test plan');
     expect(box('Looms Poly Crepe 60 (RFD) 190 cm Dobby').value).toBe('10');
     expect(box('RPM Poly Crepe 60 (RFD) 280 cm Plain').value).toBe('650');
-    expect(box('Sides 75D TPM 2000 S/Z M/C 1–12').value).toBe('4');
+    expect(box('Sides 75D Polyester FDY 2000 TPM S/Z M/C 1–12').value).toBe('4');
   });
 
   it('hides every rupee figure when "Show revenue and ₹ figures" is off, and remembers the choice', async () => {
