@@ -7,7 +7,7 @@ export const VIDEO_SRC = './video/guide.mp4';
 export const VIDEO_VTT = './video/guide.vtt';
 // Bump when a new video should be offered again on every device (the welcome screen keys on it).
 export const VIDEO_ID = 'guide-2026-12';
-export const VIDEO_MINUTES = 7;
+export const VIDEO_MINUTES = '6½'; // length to the nearest half minute, written by gen_chapters.py
 
 export const CHAPTERS = [
   { t: 0, title: "What the app does", topics: ["start"] },
@@ -17,10 +17,10 @@ export const CHAPTERS = [
   { t: 130, title: "Try a rate", topics: ["temp-rates", "temp-sale-rate"] },
   { t: 165, title: "Spindles and Compare", topics: ["compare"] },
   { t: 204, title: "Yarns and rate review", topics: ["yarns", "review-rates"] },
-  { t: 259, title: "Units and Ranking", topics: ["units", "ranking"] },
-  { t: 286, title: "Planner", topics: ["planner"] },
-  { t: 325, title: "Chatbot", topics: ["chatbot"] },
-  { t: 357, title: "Share, Settings and Guide", topics: ["share"] },
+  { t: 261, title: "Units and Ranking", topics: ["units", "ranking"] },
+  { t: 288, title: "Planner", topics: ["planner"] },
+  { t: 327, title: "Chatbot", topics: ["chatbot"] },
+  { t: 358, title: "Share, Settings and Guide", topics: ["share"] },
 ];
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 2];

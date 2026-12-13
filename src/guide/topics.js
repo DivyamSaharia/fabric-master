@@ -519,7 +519,7 @@ export const TOPICS = [
       'Turn **Subtitles** off or on.',
     ],
     tips: [
-      'Most Guide pages have a **Watch this part** link. It opens the video at that chapter.',
+      'Guide pages shown in the video have a **Watch this part** link. It opens the video at that chapter.',
       'The video plays full screen from the player\'s own button.',
       'The video needs a connection. It is not kept on the phone.',
       'It uses demo data, so the prices in it are samples.',
@@ -538,7 +538,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
-  ['1.45.0', 'A video guide with chapters, subtitles and speed. Find it in the Guide and in Settings; each Guide page links to its part. Every phone and laptop is offered it once. A TPM yarn\'s name is now built from its base yarn, TPM and twist, like "80/48 BSY 1525 TPM S/Z".'],
+  ['1.45.0', 'A video guide with chapters, subtitles and speed, in the Guide and Settings. A TPM yarn\'s name is now built from its base yarn, TPM and twist.'],
   ['1.44.2', 'Fabrics filter: a new RS range under Ranges. It matches the RS the list shows, rounded.'],
   ['1.44.1', 'Compare drops the warp and weft per side realisation rows. Total per side realisation stays. New Guide pictures for the fabric page, Compare, Planner, Units and the Chatbot.'],
   ['1.44.0', 'The Chatbot now answers questions about the master. Ask about a fabric\'s realisation, profit, construction or production. Compare fabrics, or list them by any property. Ask about yarn rates, units, reeds, saved plans and recent changes. The app works out every answer from the master. A Try link opens the fabric page with your rate in its Try box. Compare spindles can take a separate TFO type for each fabric\'s warp and weft. It also shows total spindles and total per side realisation.'],

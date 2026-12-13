@@ -160,7 +160,7 @@ function YarnEditForm({ id, query }) {
   const rateChanged = !tpm && rate !== '' && (!current || num(rate) !== current.rate);
   const delta = num(y.tpm_delta) ?? DEFAULT_TPM_DELTA;
   // 1.45.0: a TPM yarn's name is built from its base yarn, TPM and twist
-  const builtName = tpm ? tpmYarnName(base ? base.name : '', y.tpm, y.twist || 'S/Z') : '';
+  const builtName = tpm && num(y.tpm) > 0 ? tpmYarnName(base ? base.name : '', y.tpm, y.twist || 'S/Z') : '';
 
   async function removeRates(rows) {
     const list = rows.map((r) => `${fmt.rate(num(r.rate))} from ${String(r.effective_date || '').slice(0, 10)}`).join(', ');

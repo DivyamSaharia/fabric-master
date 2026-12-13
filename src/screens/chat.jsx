@@ -908,7 +908,7 @@ function NewYarnForm({ q, ctx, onAnswer, onDiscard }) {
   );
   // 1.45.0: a TPM yarn's name is built from its base yarn, TPM and twist
   const baseName = tpm ? (q.newBase && f.base_yarn_id === q.newBase.id ? q.newBase.name : (ctx.idx.yarnsById[f.base_yarn_id] || {}).name) : '';
-  const builtName = tpm ? tpmYarnName(baseName, f.tpm, f.twist || 'S/Z') : '';
+  const builtName = tpm && num(f.tpm) > 0 ? tpmYarnName(baseName, f.tpm, f.twist || 'S/Z') : '';
   const ok = tpm ? !!(f.base_yarn_id && num(f.tpm) > 0 && builtName) : String(f.name || '').trim() && (f.noCount || (num(f.count) !== null && f.count_unit));
   const rateOk = tpm || f.rate === '' || f.rate === undefined || (num(f.rate) !== null && String(f.rate_date || today()) <= today());
   return (
