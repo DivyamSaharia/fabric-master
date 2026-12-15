@@ -16,6 +16,7 @@ import { TempRatesPanel, TempRatesStrip } from './screens/tempRates.jsx';
 import { Guide } from './screens/guide.jsx';
 import { VideoGuide, WelcomeVideo } from './screens/video.jsx';
 import { SearchSheet, SidebarSearch } from './screens/search.jsx';
+import { Calculator } from './screens/calculator.jsx';
 import { notePlace, openSearch, TAB_PLACES } from './search.js';
 import { clearEveryTemp, getIndex } from './store.js';
 
@@ -63,6 +64,8 @@ function ChatLazy() {
 function resolve({ path, query }) {
   const [a, b, c] = path;
   switch (a) {
+    case 'calc':
+      return { tab: 'fabrics', modal: true, el: <Calculator key="calc" /> };
     case 'fabric':
       if (b === 'new') return { tab: 'fabrics', modal: true, el: <FabricEdit key="new" /> };
       if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} focus={query.focus} /> };

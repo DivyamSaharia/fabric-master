@@ -490,6 +490,7 @@ const round2 = (v) => Math.round(v * 100) / 100;
 // master: fabricCalc without this fabric's temporary sale rate. unit: a unit with a cost per pick, or null.
 export function TempPriceSection({ fabric, calc, master, unit, loom }) {
   const [draft, setDraft] = useState(null);
+  const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const active = calc.priceTemp;
   const shown = draft !== null ? draft : active ? String(calc.price) : '';
@@ -501,6 +502,7 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
   const noLoss = priceForPick(master, fabric, 0);
 
   function commit() {
+    if (draft !== null) setTarget('');
     const v = (draft ?? '').trim();
     setDraft(null);
     if (v === '') {
@@ -509,14 +511,24 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
     }
     if (!setTempPrice(fabric.id, v)) toast('Temporary sale rate must be a number above zero', 'error');
   }
-  const nudge = (d) => { setDraft(null); if (base !== null) setTempPrice(fabric.id, Math.max(STEP, round2(base + d))); };
-  const setTo = (v) => { setDraft(null); if (v !== null) setTempPrice(fabric.id, Math.ceil(v / STEP) * STEP); };
+  // 1.46.0: a target realisation per pick (with VATAV) fills the try rate, worked out exactly to 2 decimals (not to 25 paise)
+  function commitTarget() {
+    const t = num(target);
+    if (t === null) return;
+    const p = priceForPick(master, fabric, t);
+    if (p === null || p <= 0) { toast('Can\'t work out a sale rate for that target', 'error'); return; }
+    setDraft(null);
+    setTempPrice(fabric.id, round2(p));
+  }
+  const nudge = (d) => { setDraft(null); setTarget(''); if (base !== null) setTempPrice(fabric.id, Math.max(STEP, round2(base + d))); };
+  const setTo = (v) => { setDraft(null); setTarget(''); if (v !== null) setTempPrice(fabric.id, Math.ceil(v / STEP) * STEP); };
 
   async function toMaster() {
     if (!(await confirmPriceToMaster(fabric, calc.price, calc.masterPrice))) return;
     setBusy(true);
     try {
       await saveTempPriceToMaster(fabric.id);
+      setTarget('');
     } catch (e) {
       toast(e.message || 'Could not save the sale rate', 'error');
     }
@@ -565,7 +577,7 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
             aria-label={`Temporary sale rate for ${fabric.name}`}
           />
           <span class="affix">/{per}</span>
-          {active ? <TextButton onClick={() => { setDraft(null); clearTempPrice(fabric.id); }}>Reset</TextButton> : null}
+          {active ? <TextButton onClick={() => { setDraft(null); setTarget(''); clearTempPrice(fabric.id); }}>Reset</TextButton> : null}
         </span>
       </label>
       <div class="row price-try">
@@ -578,12 +590,24 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
           {noLoss !== null ? <button type="button" class="chip" onClick={() => setTo(noLoss)} title="Realisation with VATAV is zero: the sale rate only covers yarn and finishing costs">Covers cost · {fmt.rs(Math.ceil(noLoss / STEP) * STEP)}</button> : null}
         </div>
       </div>
+      <label class="row field cmp price-field">
+        <span class="row-main">
+          <span class="row-label">Target ₹ / pick</span>
+          <span class="row-sub">with VATAV · fills the try rate</span>
+        </span>
+        <span class="field-input compact">
+          <span class="affix">₹</span>
+          <input class="num" style={{ width: `${Math.max(4, target.length) + 0.5}ch` }} inputmode="decimal" value={target} placeholder={master.realisationNetPerPick === null ? '0.000' : master.realisationNetPerPick.toFixed(3)}
+            onInput={(e) => setTarget(e.currentTarget.value)} onBlur={commitTarget} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} aria-label="Target realisation per pick" />
+          <span class="affix">/pick</span>
+        </span>
+      </label>
       {cmp.map(([label, value, a, b, f]) => (
         <Row label={label} value={<span class={`strong ${cls(a, b)}`}>{value}</span>} valueSub={diff(a, b, f)} />
       ))}
       {active ? (
         <div class="row temp-price-actions">
-          <Button kind="secondary" onClick={() => { setDraft(null); clearTempPrice(fabric.id); }}>Reset to master</Button>
+          <Button kind="secondary" onClick={() => { setDraft(null); setTarget(''); clearTempPrice(fabric.id); }}>Reset to master</Button>
           <Button onClick={toMaster} busy={busy} disabled={busy}>Save to master</Button>
         </div>
       ) : null}

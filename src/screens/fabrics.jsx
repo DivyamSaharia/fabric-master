@@ -319,6 +319,13 @@ export function FabricList({ query }) {
       <div class="stack flush top">
         <SearchBox value={search} onInput={setSearch} placeholder="Search quality or yarn" />
         <div class="pad">
+          <button type="button" class="calc-entry" onClick={() => go('/calc')}>
+            <Icon.calc size={22} />
+            <span class="calc-entry-text"><b>Quick calculator</b><small>₹ / pick without adding to the master</small></span>
+            <Icon.chevron size={14} />
+          </button>
+        </div>
+        <div class="pad">
           {unitOptions.length <= 4 ? (
             <Segmented small label="Unit" options={unitOptions} value={unitId} onChange={setUnitId} />
           ) : (

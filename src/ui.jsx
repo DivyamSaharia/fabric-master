@@ -55,6 +55,7 @@ export const Icon = {
   ranking: (p) => <S {...p} w={2.2}><path d="M5 20v-8M12 20V5M19 20v-5" /></S>,
   spindle: (p) => <S {...p}><path d="M12 2.5v19" /><path d="M8 6.5h8l-1.2 3H9.2zM7.5 9.5h9l-1 8h-7z" /><path d="M9 12.5h6M8.8 15h6.4" /></S>,
   help: (p) => <S {...p}><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6" /><path d="M12 16.8v.2" /></S>,
+  calc: (p) => <S {...p}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M8 7h8M8 11.5h1.5M11.25 11.5h1.5M14.5 11.5h1.5M8 15h1.5M11.25 15h1.5M14.5 15h1.5M8 18.5h1.5M11.25 18.5h4.75" /></S>,
   refresh: (p) => <S {...p}><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" /></S>,
 };
 
@@ -534,6 +535,7 @@ const TABS = [
   { id: 'ranking', label: 'Ranking', icon: Icon.ranking },
   { id: 'planner', label: 'Planner', icon: Icon.spindle },
 ];
+
 
 function syncText(st) {
   if (st.syncing) return 'Syncing…';

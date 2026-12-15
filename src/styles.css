@@ -1150,3 +1150,16 @@ button.rchip { cursor: pointer; }
 .welcome-foot { margin: 14px 0 0; font-size: 12px; color: var(--text-2, #666); }
 .video-wrap.wide .video-ctl:first-child { flex-direction: column; align-items: stretch; gap: 6px; }
 .video-wrap.wide .video-ctl:first-child .video-ctl-label { width: auto; }
+
+/* Quick calculator (1.46.0): entry on Fabrics, yarn blocks, push button */
+.calc-entry{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--sep, #ddd);background:var(--card, #fff);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.calc-entry svg:first-child{color:var(--accent, #0F6B2A)}
+.calc-entry-text{flex:1;display:flex;flex-direction:column}
+.calc-entry-text small{opacity:.65;font-size:13px}
+.calc-line{border-bottom:1px solid var(--sep, #e5e5e5)}
+.calc-line:last-of-type{border-bottom:0}
+.calc-line-head{display:flex;align-items:center;gap:8px}
+.calc-line-head .segmented{flex:1}
+.calc-push{margin:8px 0 32px}
+.calc-chiprow{display:block}
+.calc-chiprow .chips{margin-top:8px;flex-wrap:wrap;padding:0}

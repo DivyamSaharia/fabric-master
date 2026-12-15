@@ -874,6 +874,24 @@ export function yarnOps(yarn, rate, rateDate, idx = getIndex(), pendingNames = {
   return { ops, id: y.id };
 }
 
+// Quick calculator push (1.46.0): new yarns and the fabric in one write, so a failed save leaves nothing half done.
+// plan: calcTool.pushPlan's { yarns: [{ yarn, rate, rateDate }], fabric, lines, unitIds }. Returns the new fabric id.
+export function calcPushOps(plan, idx = getIndex()) {
+  const ops = [];
+  const pendingNames = Object.fromEntries(plan.yarns.map((ny) => [ny.yarn.id, ny.yarn.name]));
+  for (const ny of plan.yarns) ops.push(...yarnOps(ny.yarn, ny.rate, ny.rateDate, idx, pendingNames).ops);
+  const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, undefined, idx);
+  ops.push(...f.ops);
+  return { ops, id: f.id };
+}
+
+export async function saveCalcToMaster(plan) {
+  const { ops, id } = calcPushOps(plan);
+  await commit(ops);
+  toast(plan.yarns.length ? `Fabric and ${plan.yarns.length} yarn${plan.yarns.length === 1 ? '' : 's'} added` : 'Fabric added');
+  return id;
+}
+
 export async function saveYarn(yarn, rate, rateDate) {
   const { ops, id } = yarnOps(yarn, rate, rateDate);
   await commit(ops);

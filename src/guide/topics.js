@@ -155,6 +155,29 @@ export const TOPICS = [
     related: ['fabric', 'yarns'],
   },
   {
+    id: 'calculator',
+    title: 'Quick calculator',
+    screen: 'calc',
+    purpose: 'Work out ₹ per pick for a quality that is not in the master.',
+    steps: [
+      'On the Fabrics tab, tap **Quick calculator**.',
+      'Type the reed space, pick and ends.',
+      'Pick each yarn from the master, or tap **Type it** and give its count and rate.',
+      'Type the sale rate to see realisation per pick.',
+      'Or type a **Target ₹ / pick** and the sale rate fills in.',
+      'Shortage, VATAV, RFD finishing and the unit for profit are under **More details**.',
+      'To keep it, tap **Push to master**, name the fabric and pick its weave.',
+    ],
+    tips: [
+      'Shortage starts at 10% and VATAV at 3%. Change them under **More details**.',
+      'Nothing goes to the master until you tap **Add to master**.',
+      'A typed yarn is added to the yarn master with its rate dated today.',
+      'Before adding, the app shows master yarns and fabrics that look the same.',
+      'Your last calculation stays on this device until you tap **Clear**.',
+    ],
+    related: ['edit-fabric', 'temp-sale-rate'],
+  },
+  {
     id: 'temp-sale-rate',
     title: 'Try a different sale rate',
     purpose: 'See what a fabric earns at another selling price, and save it if you like it.',
@@ -162,6 +185,7 @@ export const TOPICS = [
       'Open a fabric and scroll to **Try a sale rate**.',
       'Type a price, or tap **+₹1**, **−₹1**, **+₹0.25** or **−₹0.25**.',
       'Tap **No profit** to jump to the rate where profit is zero at the unit.',
+      'Or type a **Target ₹ / pick**. The try rate fills in with the sale rate that gives it.',
       'Below, see realisation, profit and loom realisation, each against the master rate.',
       'Tap **Save to master** to make it the real selling price. The sale date is set to today.',
       'Or tap **Reset to master** to go back.',
@@ -538,6 +562,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.46.0', 'Quick calculator on the Fabrics tab: work out ₹ per pick without adding the fabric. Type a target ₹ per pick and the sale rate fills in. Push to master adds the fabric and any typed yarns in one go. Try a sale rate on a fabric also takes a target ₹ per pick.'],
   ['1.45.0', 'A video guide with chapters, subtitles and speed, in the Guide and Settings. A TPM yarn\'s name is now built from its base yarn, TPM and twist.'],
   ['1.44.2', 'Fabrics filter: a new RS range under Ranges. It matches the RS the list shows, rounded.'],
   ['1.44.1', 'Compare drops the warp and weft per side realisation rows. Total per side realisation stays. New Guide pictures for the fabric page, Compare, Planner, Units and the Chatbot.'],
