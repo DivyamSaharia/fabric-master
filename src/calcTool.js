@@ -1,7 +1,7 @@
 // Quick calculator (1.46.0): realisation per pick for a construction that is not in the master, worked out with the
 // fabric page's own fabricCalc on a throwaway fabric, and the rows that push it to the master in one write.
 // Pure functions over the index; the screen is screens/calculator.jsx.
-import { fabricCalc, isTpm, num, priceForPick, yarnDenier } from './calc.js';
+import { fabricCalc, isTpm, num, priceForPick, stripRs, yarnDenier } from './calc.js';
 import { constructionLike, constructionOf, matchYarn, nameHits } from './chat/match.js';
 
 export const CALC_KEY = 'fm.calc.v1';
@@ -19,7 +19,7 @@ export function defaultCalcState(idx) {
     price: '', rs: '', pick: '', width: '',
     sw: SHORTAGE_DEFAULT, sf: SHORTAGE_DEFAULT, vatav: VATAV_DEFAULT,
     finish: 'Greige', rfdShort: '', processing: '', transport: '', brokering: '',
-    unitId: defaultUnitId(idx),
+    unitId: 'auto', // the first unit with a cost per pick, worked out when shown (the master may still be loading)
     lines: [blankLine('warp'), blankLine('weft')],
   };
 }
@@ -68,11 +68,31 @@ export function priceForTarget(s, idx, target) {
   if (t === null) return null;
   const { fabric, x } = calcInputs({ ...s, price: '' }, idx);
   const p = priceForPick(fabricCalc(fabric, x), fabric, t);
-  return p === null || !(p > 0) ? null : Math.round(p * 100) / 100;
+  return p === null || !Number.isFinite(p) || !(p > 0) ? null : Math.round(p * 100) / 100;
 }
 
-// Names: first letter of every word capitalised (his master convention), spaces tidied.
+// Names: first letter of every word capitalised (his master convention), spaces tidied. The rest is left as typed (FDY).
 export const titleCase = (t) => String(t || '').trim().replace(/\s+/g, ' ').replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+// A fabric name as stored: no "(RFD)" and no RS at the end (the app adds both when it shows the name), capitalised.
+export const fabricBaseName = (name, rs) => titleCase(stripRs(String(name || '').replace(/\(\s*rfd\s*\)/ig, ' ').replace(/\s+/g, ' ').trim(), rs));
+export const unitIdOf = (s, idx) => (s.unitId === 'auto' || s.unitId === undefined ? defaultUnitId(idx) : s.unitId);
+// Lines that are started but not finished ("Weft 2: choose a yarn"), for Still needed and as push blockers.
+export function lineGaps(s) {
+  const out = [];
+  for (const side of ['warp', 'weft']) {
+    const ls = s.lines.filter((l) => l.side === side);
+    ls.forEach((l, k) => {
+      const nm = `${side === 'warp' ? 'Warp' : 'Weft'}${ls.length > 1 ? ` ${k + 1}` : ''}`;
+      if (l.mode === 'master' && !l.yarnId) out.push(`${nm}: choose a yarn or remove it`);
+      if (l.mode === 'typed') {
+        const miss = [!num(l.count) && 'count', num(l.rate) === null && 'rate'].filter(Boolean);
+        if (miss.length) out.push(`${nm}: ${miss.join(' and ')}`);
+      }
+      if (side === 'warp' && !num(l.ends)) out.push(`${nm}: ends`);
+    });
+  }
+  return out;
+}
 
 // ---------- push to master ----------
 // Checks before a push. Returns { blockers: [text], yarns: [{ i, line, hits }], names: [{ fabric, how }], cons: [{ fabric, how }] }.
@@ -82,26 +102,25 @@ export function pushChecks(s, idx, form) {
   const c = calcResult(s, idx);
   if (!num(s.rs)) blockers.push('Reed space');
   if (!num(s.pick)) blockers.push('Pick');
-  if (!s.lines.some((l) => l.side === 'warp' && (l.mode === 'typed' || l.yarnId))) blockers.push('Warp yarn');
-  if (!s.lines.some((l) => l.side === 'weft' && (l.mode === 'typed' || l.yarnId))) blockers.push('Weft yarn');
-  s.lines.forEach((l) => { if (l.side === 'warp' && (l.mode === 'typed' || l.yarnId) && !num(l.ends)) blockers.push('Ends on every warp yarn'); });
+  if (!s.lines.some((l) => l.side === 'warp')) blockers.push('Warp yarn');
+  if (!s.lines.some((l) => l.side === 'weft')) blockers.push('Weft yarn');
+  blockers.push(...lineGaps(s));
   if (!String(form.name || '').trim()) blockers.push('Fabric name');
   if (!form.weave) blockers.push('Weave');
   const allYarns = Object.values(idx.yarnsById);
   const yarns = [];
+  const exact = [];
   const typedNames = new Set();
   s.lines.forEach((l, i) => {
     if (l.mode !== 'typed') return;
-    const name = String(l.name || '').trim();
+    const name = titleCase(l.name);
     if (!name) blockers.push(`Name of the typed ${l.side} yarn`);
-    if (!num(l.count)) blockers.push(`Count of the typed ${l.side} yarn`);
-    if (num(l.rate) === null) blockers.push(`Rate of the typed ${l.side} yarn`);
     if (!name) return;
     const key = name.toLowerCase().replace(/\s+/g, ' ');
     if (typedNames.has(key)) blockers.push(`Two typed yarns are both called "${name}"`);
     typedNames.add(key);
     const same = allYarns.find((y) => String(y.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === key);
-    if (same) { blockers.push(`"${name}" is already in the yarn master: pick it from the master instead`); return; }
+    if (same) { blockers.push(`"${name}" is already in the yarn master: tap Use it, or give another name`); exact.push({ i, line: l, yarn: same }); return; }
     const m = matchYarn(name, allYarns, l.side);
     // also any master yarn of the same count (the typed name may say little)
     const den = yarnDenier({ count: l.count, count_unit: l.unit === 'Ne' ? 'Ne' : 'D' }, idx);
@@ -112,7 +131,7 @@ export function pushChecks(s, idx, form) {
     for (const y of byCount) if (!seen.has(y.id)) { seen.add(y.id); hits.push({ yarn: y, why: 'same count' }); }
     yarns.push({ i, line: l, hits: hits.slice(0, 6) });
   });
-  const name = titleCase(form.name);
+  const name = fabricBaseName(form.name, s.rs);
   const fabrics = Object.values(idx.fabricsById).map((f) => ({ ...f, name: f.base_name ?? f.name }));
   const names = name ? nameHits(name, s.rs, fabrics, true).map((h) => ({ fabric: idx.fabricsById[h.fabric.id], how: h.how })) : [];
   for (const h of names) {
@@ -123,7 +142,7 @@ export function pushChecks(s, idx, form) {
   const cons = s.lines.every((l) => l.mode === 'master')
     ? Object.values(idx.fabricsById).map((f) => ({ fabric: f, how: constructionLike(mine, constructionOf(f, idx.linesByFabric[f.id] || [])) })).filter((h) => h.how !== 'no')
     : [];
-  return { blockers: [...new Set(blockers)], yarns, names, cons, calc: c };
+  return { blockers: [...new Set(blockers)], yarns, exact, names, cons, calc: c };
 }
 
 // The rows of one push: new yarns (base yarns, rate dated today) and the fabric with its lines and units.
@@ -136,7 +155,7 @@ export function pushPlan(s, idx, opts, newId) {
     const id = newId('y');
     ids[i] = id;
     yarns.push({
-      yarn: { id, name: String(l.name).trim(), kind: 'base', base_yarn_id: '', material: '', form: '', count: num(l.count), count_unit: l.unit === 'Ne' ? 'Ne' : 'D', filaments: '', lustre: '', tpm: '', twist: '', tpm_delta: '', notes: 'Added from the Quick calculator' },
+      yarn: { id, name: titleCase(l.name), kind: 'base', base_yarn_id: '', material: '', form: '', count: num(l.count), count_unit: l.unit === 'Ne' ? 'Ne' : 'D', filaments: '', lustre: '', tpm: '', twist: '', tpm_delta: '', notes: 'Added from the Quick calculator' },
       rate: num(l.rate), rateDate: opts.today,
     });
   });
@@ -146,7 +165,7 @@ export function pushPlan(s, idx, opts, newId) {
   const rfd = s.finish === 'RFD';
   const price = opts.savePrice ? num(s.price) : null;
   const fabric = {
-    name: titleCase(opts.name), weave: opts.weave, design_note: String(opts.designNote || '').trim(), end_use: '', reed: '',
+    name: fabricBaseName(opts.name, s.rs), weave: opts.weave, design_note: String(opts.designNote || '').trim(), end_use: '', reed: '',
     ppi: num(s.pick), reed_space_in: num(s.rs), greige_width_in: num(s.width) ?? '',
     warp_shortage_pct: num(s.sw) ?? '', weft_shortage_pct: num(s.sf) ?? '',
     price: price ?? '', sale_date: price !== null ? opts.today : '', vatav_pct: num(s.vatav) ?? '',

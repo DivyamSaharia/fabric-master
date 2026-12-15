@@ -516,7 +516,7 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
     const t = num(target);
     if (t === null) return;
     const p = priceForPick(master, fabric, t);
-    if (p === null || p <= 0) { toast('Can\'t work out a sale rate for that target', 'error'); return; }
+    if (p === null || !Number.isFinite(p) || p <= 0) { toast('Can\'t work out a sale rate for that target', 'error'); return; }
     setDraft(null);
     setTempPrice(fabric.id, round2(p));
   }
@@ -580,6 +580,18 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
           {active ? <TextButton onClick={() => { setDraft(null); setTarget(''); clearTempPrice(fabric.id); }}>Reset</TextButton> : null}
         </span>
       </label>
+      <label class="row field cmp price-field">
+        <span class="row-main">
+          <span class="row-label">Target ₹ / pick</span>
+          <span class="row-sub">{master.vatavPct ? `with VATAV ${fmt.n(master.vatavPct, master.vatavPct % 1 ? 1 : 0)}%` : 'no VATAV on this fabric'} · fills the try rate</span>
+        </span>
+        <span class="field-input compact">
+          <span class="affix">₹</span>
+          <input class="num" style={{ width: `${Math.max(4, target.length) + 0.5}ch` }} inputmode="decimal" value={target} placeholder={master.realisationNetPerPick === null ? '0.000' : master.realisationNetPerPick.toFixed(3)}
+            onInput={(e) => setTarget(e.currentTarget.value)} onBlur={commitTarget} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} aria-label="Target realisation per pick" />
+          <span class="affix">/pick</span>
+        </span>
+      </label>
       <div class="row price-try">
         <div class="chips price-chips">
           <button type="button" class="chip" disabled={base === null} onClick={() => nudge(-1)} aria-label="Lower by 1 rupee">−₹1</button>
@@ -590,18 +602,6 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
           {noLoss !== null ? <button type="button" class="chip" onClick={() => setTo(noLoss)} title="Realisation with VATAV is zero: the sale rate only covers yarn and finishing costs">Covers cost · {fmt.rs(Math.ceil(noLoss / STEP) * STEP)}</button> : null}
         </div>
       </div>
-      <label class="row field cmp price-field">
-        <span class="row-main">
-          <span class="row-label">Target ₹ / pick</span>
-          <span class="row-sub">with VATAV · fills the try rate</span>
-        </span>
-        <span class="field-input compact">
-          <span class="affix">₹</span>
-          <input class="num" style={{ width: `${Math.max(4, target.length) + 0.5}ch` }} inputmode="decimal" value={target} placeholder={master.realisationNetPerPick === null ? '0.000' : master.realisationNetPerPick.toFixed(3)}
-            onInput={(e) => setTarget(e.currentTarget.value)} onBlur={commitTarget} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} aria-label="Target realisation per pick" />
-          <span class="affix">/pick</span>
-        </span>
-      </label>
       {cmp.map(([label, value, a, b, f]) => (
         <Row label={label} value={<span class={`strong ${cls(a, b)}`}>{value}</span>} valueSub={diff(a, b, f)} />
       ))}

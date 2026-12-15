@@ -95,12 +95,25 @@ describe('calcTool: push to master', () => {
     lines: [{ ...blankLine('warp'), mode: 'typed', name: 'Calc Test Warp 83D', count: '83', rate: '131', ends: '7111' }, { ...blankLine('weft', 'y_fdy75') }], ...over });
   it('blocks without name and weave, and lists what is missing', () => {
     const ch = pushChecks(defaultCalcState(idx), idx, { name: '', weave: '' });
-    expect(ch.blockers).toEqual(expect.arrayContaining(['Reed space', 'Pick', 'Warp yarn', 'Weft yarn', 'Fabric name', 'Weave']));
+    expect(ch.blockers).toEqual(expect.arrayContaining(['Reed space', 'Pick', 'Warp: choose a yarn or remove it', 'Weft: choose a yarn or remove it', 'Warp: ends', 'Fabric name', 'Weave']));
+  });
+  it('an unfinished second weft blocks the push and is named', () => {
+    const s = typed();
+    s.lines.push(blankLine('weft'));
+    expect(pushChecks(s, idx, { name: 'X', weave: 'Plain' }).blockers).toContain('Weft 2: choose a yarn or remove it');
+    s.lines[2] = { ...blankLine('weft'), mode: 'typed', name: 'q', count: '', rate: '' };
+    expect(pushChecks(s, idx, { name: 'X', weave: 'Plain' }).blockers).toContain('Weft 2: count and rate');
+  });
+  it('names: RS and (RFD) typed into the fabric name are left out; yarn names get capitals', () => {
+    const plan = pushPlan(typed({ finish: 'RFD', lines: [{ ...blankLine('warp'), mode: 'typed', name: 'xyz warp 83d', count: '83', rate: '131', ends: '7111' }, blankLine('weft', 'y_fdy75')] }), idx, { name: 'natural crape 61 (RFD)', weave: 'Plain', today: '2026-12-15' }, ids);
+    expect(plan.fabric.name).toBe('Natural Crape');
+    expect(plan.yarns[0].yarn.name).toBe('Xyz Warp 83d');
   });
   it('a typed yarn with a master yarn\'s exact name is blocked; a same-count yarn is offered', () => {
     const name = idx.yarnsById.y_fdy75.name;
     const ch = pushChecks(typed({ lines: [{ ...blankLine('warp'), mode: 'typed', name: name.toUpperCase(), count: '75', rate: '1', ends: '100' }, blankLine('weft', 'y_fdy75')] }), idx, { name: 'X', weave: 'Plain' });
     expect(ch.blockers.some((b) => b.includes('already in the yarn master'))).toBe(true);
+    expect(ch.exact[0].yarn.id).toBe('y_fdy75');
     const ch2 = pushChecks(typed({ lines: [{ ...blankLine('warp'), mode: 'typed', name: 'Shiny thing', count: '75', rate: '1', ends: '100' }, blankLine('weft', 'y_fdy75')] }), idx, { name: 'X', weave: 'Plain' });
     expect(ch2.yarns[0].hits.some((h) => h.yarn.id === 'y_fdy75')).toBe(true);
   });
@@ -161,6 +174,23 @@ describe('screens', () => {
     expect(JSON.parse(localStorage.getItem(CALC_KEY)).price).toBe(want);
     fireEvent.input(screen.getByLabelText('Sale rate'), { target: { value: '40' } });
     await waitFor(() => expect(screen.getByLabelText('Target ₹ / pick').value).toBe(''));
+    // any other input clears a target too
+    fireEvent.input(screen.getByLabelText('Target ₹ / pick'), { target: { value: '0.3' } });
+    fireEvent.input(screen.getByLabelText('Reed space'), { target: { value: '61' } });
+    await waitFor(() => expect(screen.getByLabelText('Target ₹ / pick').value).toBe(''));
+  });
+  it('Push: a tick for similar names has to be given again when the list changes', async () => {
+    const idx = buildIndex(sampleTables());
+    localStorage.setItem(CALC_KEY, JSON.stringify({ ...stateOf(idx.fabricsById.f_pv, idx), rs: '71' }));
+    await open('#/calc');
+    fireEvent.click(await screen.findByText('Push to master…'));
+    fireEvent.input(await screen.findByLabelText('Fabric name'), { target: { value: 'pv plane' } });
+    fireEvent.click(screen.getByText('Plain', { selector: 'button' }));
+    const tg = await screen.findByLabelText('Mine is a different fabric');
+    fireEvent.click(tg);
+    await waitFor(() => expect(screen.getByText('Add to master').closest('button').disabled).toBe(false));
+    fireEvent.input(screen.getByLabelText('Fabric name'), { target: { value: 'moss crepe' } });
+    await waitFor(() => expect(screen.getByText('Add to master').closest('button').disabled).toBe(true));
   });
   it('Push to master: Add stays off until name and weave are given', async () => {
     const idx = buildIndex(sampleTables());
