@@ -163,13 +163,16 @@ export const TOPICS = [
       'On the Fabrics tab, tap **Quick calculator**.',
       'Type the reed space, pick and ends.',
       'Pick each yarn from the master, or tap **Type it** and give its count and rate.',
-      'Type the sale rate to see realisation per pick.',
-      'Or type a **Target ₹ / pick** and the sale rate fills in.',
-      'Shortage, VATAV, RFD finishing and the unit for profit are under **More details**.',
+      'Type the sale rate and VATAV, or a **Target ₹ / pick** to fill the sale rate.',
+      'Warp and weft shortage sit under their yarns.',
+      'Add a loom RPM and pick single or double panna for loom realisation per day.',
+      'The bar at the bottom shows ₹ per pick, RM cost and loom realisation.',
+      'RFD finishing is under **More details**.',
       'To keep it, tap **Push to master**, name the fabric and pick its weave.',
     ],
     tips: [
-      'Shortage starts at 10% and VATAV at 3%. Change them under **More details**.',
+      'Shortage starts at 10% and VATAV at 3%.',
+      'Loom realisation uses the loom efficiency of Weavelon 2. With no RPM it shows a dash.',
       'Nothing goes to the master until you tap **Add to master**.',
       'A typed yarn is added to the yarn master with its rate dated today.',
       'Before adding, the app shows master yarns and fabrics that look the same.',
@@ -562,6 +565,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.46.1', 'Quick calculator: a bar at the bottom with ₹ per pick, RM cost and loom realisation per day. Add a loom RPM and single or double panna. VATAV sits with the sale rate, and shortage with each yarn. Profit is gone.'],
   ['1.46.0', 'Quick calculator on the Fabrics tab: work out ₹ per pick without adding the fabric. Type a target ₹ per pick and the sale rate fills in. Push to master adds the fabric and any typed yarns in one go. Try a sale rate on a fabric also takes a target ₹ per pick. Greige width is gone: GSM is now worked out on reed space everywhere.'],
   ['1.45.0', 'A video guide with chapters, subtitles and speed, in the Guide and Settings. A TPM yarn\'s name is now built from its base yarn, TPM and twist.'],
   ['1.44.2', 'Fabrics filter: a new RS range under Ranges. It matches the RS the list shows, rounded.'],

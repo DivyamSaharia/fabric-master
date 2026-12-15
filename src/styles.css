@@ -1165,3 +1165,4 @@ button.rchip { cursor: pointer; }
 .calc-chiprow .chips{margin-top:8px;flex-wrap:wrap;padding:0}
 .warn-text{color:var(--amber, #A15C00);font-weight:600}
 .muted{opacity:.55}
+.calc-push{margin-bottom:96px}

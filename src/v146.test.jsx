@@ -88,6 +88,21 @@ describe('calcTool: figures', () => {
   });
 });
 
+describe('1.46.1: loom realisation', () => {
+  const idx = buildIndex(sampleTables());
+  it('realisation × RPM × 1440 × efficiency ÷ 39.37, doubled for double panna; dash with no RPM', async () => {
+    const { calcLoom } = await import('./calcTool.js');
+    const s = { ...stateOf(idx.fabricsById.f_pv, idx), loomRpm: '700', panna: 1 };
+    const c = calcResult(s, idx);
+    const u = idx.unitsById[defaultCalcState(idx).unitId === 'auto' ? Object.values(idx.unitsById).find((x) => x.cost_per_pick !== '' && x.cost_per_pick !== undefined && x.cost_per_pick !== null).id : ''];
+    const eff = Number(u.loom_eff_pct);
+    const one = calcLoom(s, idx, c);
+    expect(one.perDay).toBeCloseTo(c.realisationNetPerPick * 700 * 1440 * (eff / 100) / 39.37, 6);
+    expect(calcLoom({ ...s, panna: 2 }, idx, c).perDay).toBeCloseTo(one.perDay * 2, 6);
+    expect(calcLoom({ ...s, loomRpm: '' }, idx, c).perDay).toBeNull();
+  });
+});
+
 describe('calcTool: push to master', () => {
   const tables = sampleTables();
   const idx = buildIndex(tables);

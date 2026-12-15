@@ -19,6 +19,7 @@ export function defaultCalcState(idx) {
     price: '', rs: '', pick: '',
     sw: SHORTAGE_DEFAULT, sf: SHORTAGE_DEFAULT, vatav: VATAV_DEFAULT,
     finish: 'Greige', rfdShort: '', processing: '', transport: '', brokering: '',
+    loomRpm: '', panna: 1,
     unitId: 'auto', // the first unit with a cost per pick, worked out when shown (the master may still be loading)
     lines: [blankLine('warp'), blankLine('weft')],
   };
@@ -63,6 +64,19 @@ export function calcResult(s, idx) {
 }
 
 // Sale rate (2 decimals) that gives target ₹/pick realisation with VATAV; null when it can't be worked out.
+// Loom realisation per day (1.46.1): realisation per pick with VATAV × metres per loom per day × pick, where
+// metres per day = RPM × 1440 × loom efficiency ÷ (pick × 39.37) × panna. Efficiency is the default unit's (Weavelon 2).
+// null (shown "—") with no RPM, no efficiency or no realisation.
+export function calcLoom(s, idx, c) {
+  const rpm = num(s.loomRpm);
+  const unit = (idx.unitsById || {})[unitIdOf(s, idx)] || null;
+  const eff = num(unit && unit.loom_eff_pct);
+  const panna = Number(s.panna) === 2 ? 2 : 1;
+  const mPerDay = rpm && eff && c.ppi ? ((rpm * 1440 * (eff / 100)) / (c.ppi * 39.37)) * panna : null;
+  const perDay = mPerDay !== null && c.realisationNetPerPick !== null ? c.realisationNetPerPick * mPerDay * c.ppi : null;
+  return { rpm, eff, panna, mPerDay, perDay, unit };
+}
+
 export function priceForTarget(s, idx, target) {
   const t = num(target);
   if (t === null) return null;

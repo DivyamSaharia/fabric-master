@@ -1,8 +1,8 @@
 // Quick calculator (1.46.0): ₹ / pick for a construction without adding it to the master, then Push to master
 // (new yarns + the fabric in one write). Opened from the Fabrics list. Logic in ../calcTool.js.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { fmt, num, unitProfit, yarnRate } from '../calc.js';
-import { CALC_KEY, blankLine, calcResult, defaultCalcState, fabricBaseName, lineGaps, priceForTarget, pushChecks, pushPlan, titleCase, unitIdOf } from '../calcTool.js';
+import { fmt, num, yarnRate } from '../calc.js';
+import { CALC_KEY, blankLine, calcLoom, calcResult, defaultCalcState, fabricBaseName, lineGaps, priceForTarget, pushChecks, pushPlan, titleCase } from '../calcTool.js';
 import { askConfirm } from '../confirm.js';
 import { yarnOptions } from '../describe.js';
 import { go, replace } from '../router.js';
@@ -64,10 +64,7 @@ export function Calculator() {
   useEffect(() => { local.set(CALC_KEY, s); }, [s]);
   const opts = useMemo(() => yarnOptions(idx), [idx]);
   const c = useMemo(() => calcResult(s, idx), [s, idx]);
-  const units = Object.values(idx.unitsById).filter((u) => num(u.cost_per_pick) !== null);
-  const unitId = unitIdOf(s, idx);
-  const unit = idx.unitsById[unitId] || null;
-  const pr = unit ? unitProfit(c, unit) : null;
+  const loom = calcLoom(s, idx, c);
   const rfd = s.finish === 'RFD';
   const per = rfd ? 'RFD m' : 'm';
   // any change other than the target box clears the target, so the two never disagree on screen
@@ -97,7 +94,7 @@ export function Calculator() {
   const missing = [...lineGaps(s), ...c.missing.filter((m) => !['warp yarn', 'weft yarn'].includes(m) || !lineGaps(s).length)];
   const partial = missing.length > 0;
   const shown = (v, f) => (v === null ? '—' : f(v));
-  const summary = [`Warp shortage ${s.sw || 0}%`, `weft ${s.sf || 0}%`, `VATAV ${s.vatav || 0}%`, s.finish, unit ? `profit at ${unit.name}` : 'no profit unit'].join(' · ');
+  const summary = rfd ? `RFD · shortage ${s.rfdShort || '—'}%` : 'Greige · tap for RFD finishing';
 
   return (
     <div>
@@ -105,6 +102,7 @@ export function Calculator() {
       <div class="stack top">
         <Section header="Sale rate">
           <NumField label="Sale rate" value={s.price} onInput={onPrice} prefix="₹" suffix={`/${per}`} hint={rfd ? 'Per RFD metre' : undefined} />
+          <NumField label="VATAV" value={s.vatav} onInput={set('vatav')} suffix="%" />
           <NumField label="Target ₹ / pick" hint="With VATAV" value={target} onInput={onTarget} prefix="₹" placeholder="0.000" />
           {target && num(target) !== null && priceForTarget(s, idx, target) === null ? <Row label="Can't work out a sale rate yet" sub={`Missing: ${c.missing.filter((m) => m !== 'selling price').join(', ') || 'a cost'}`} /> : null}
         </Section>
@@ -117,27 +115,28 @@ export function Calculator() {
           <Row label="RM cost per greige m" value={fmt.rs(c.rmCost)} valueSub={c.totalGpm !== null ? `${fmt.n(c.totalGpm)} g per m, shortage in` : undefined} />
           {rfd ? <Row label="RFD cost" value={fmt.rs(c.rfdCost)} valueSub="per RFD m" /> : null}
           {c.gsm !== null ? <Row label="GSM (on reed space)" value={fmt.n(c.gsm)} /> : null}
-          {pr ? <Row label={`Profit at ${unit.name}`} value={<span class={pr.profitPerPick === null ? '' : pr.profitPerPick >= 0 ? 'good' : 'bad'}>{fmt.signedPick(pr.profitPerPick)}</span>} valueSub={`per pick · cost ${fmt.pick(pr.costPerPick)}`} /> : null}
+          <Row label="Loom realisation" value={loom.perDay === null ? '—' : fmt.rs(loom.perDay, 0)} valueSub={loom.perDay === null ? (loom.rpm ? 'needs realisation' : 'add a loom RPM') : `per loom per day · ${fmt.n(loom.mPerDay, 1)} m`} />
         </Section>
 
         <Section header="Construction">
           <NumField label="Reed space" value={s.rs} onInput={set('rs')} suffix="in" />
           <NumField label="Pick" value={s.pick} onInput={set('pick')} suffix="/in" />
+          <NumField label="Loom RPM" value={s.loomRpm} onInput={set('loomRpm')} hint={loom.eff ? `Optional · ${fmt.n(loom.eff, loom.eff % 1 ? 1 : 0)}% loom efficiency` : 'Optional'} />
+          <ChipRow label="Panna" options={[{ value: 1, label: 'Single panna' }, { value: 2, label: 'Double panna' }]} value={Number(s.panna) === 2 ? 2 : 1} onPick={set('panna')} />
         </Section>
 
         <Section header="Warp">
           {warps.map(({ l, i }) => <YarnLine l={l} i={i} n={warps.length} idx={idx} opts={opts} update={(p) => setLine(i, p)} remove={() => removeLine(i)} />)}
           <Row label="+ Another warp yarn" accent onClick={() => addLine('warp')} />
+          <NumField label="Warp shortage" value={s.sw} onInput={set('sw')} suffix="%" />
         </Section>
         <Section header="Weft">
           {wefts.map(({ l, i }) => <YarnLine l={l} i={i} n={wefts.length} idx={idx} opts={opts} update={(p) => setLine(i, p)} remove={() => removeLine(i)} />)}
           <Row label="+ Another weft yarn" accent onClick={() => addLine('weft')} />
+          <NumField label="Weft shortage" value={s.sf} onInput={set('sf')} suffix="%" />
         </Section>
 
         <FoldSection fold="calcMore" header="More details" summary={summary}>
-          <NumField label="Warp shortage" value={s.sw} onInput={set('sw')} suffix="%" />
-          <NumField label="Weft shortage" value={s.sf} onInput={set('sf')} suffix="%" />
-          <NumField label="VATAV" value={s.vatav} onInput={set('vatav')} suffix="%" />
           <ChipRow label="Finish" options={[{ value: 'Greige', label: 'Greige' }, { value: 'RFD', label: 'RFD' }]} value={s.finish} onPick={set('finish')} />
           {rfd ? (
             <>
@@ -147,13 +146,18 @@ export function Calculator() {
               <NumField label="Brokering" value={s.brokering} onInput={set('brokering')} suffix="%" />
             </>
           ) : null}
-          {units.length ? (
-            <ChipRow label="Profit at" options={[...units.map((u) => ({ value: u.id, label: u.name })), { value: '', label: 'None' }]} value={unitId || ''} onPick={set('unitId')} />
-          ) : null}
         </FoldSection>
 
         <div class="pad calc-push">
           <Button onClick={() => setPush(true)}>Push to master…</Button>
+        </div>
+      </div>
+      <div class="result-bar" aria-live="polite">
+        <div class="result-inner">
+          <div><div class="r-label">₹/pick w/o</div><div class="r-value">{fmt.pick(c.realisationPerPick)}</div></div>
+          <div><div class="r-label">With VATAV</div><div class="r-value accent">{fmt.pick(c.realisationNetPerPick)}</div></div>
+          <div><div class="r-label">{rfd ? 'RFD cost' : 'RM cost'}</div><div class="r-value">{fmt.rs(rfd ? c.rfdCost : c.rmCost)}</div></div>
+          <div><div class="r-label">Loom / day</div><div class="r-value">{loom.perDay === null ? '—' : fmt.rs(loom.perDay, 0)}</div></div>
         </div>
       </div>
       {push ? <PushSheet s={s} setS={(f) => edit(f)} onClose={() => setPush(false)} onDone={() => { setTarget(''); }} /> : null}
