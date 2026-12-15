@@ -100,6 +100,9 @@ describe('1.46.1: loom realisation', () => {
     expect(one.perDay).toBeCloseTo(c.realisationNetPerPick * 700 * 1440 * (eff / 100) / 39.37, 6);
     expect(calcLoom({ ...s, panna: 2 }, idx, c).perDay).toBeCloseTo(one.perDay * 2, 6);
     expect(calcLoom({ ...s, loomRpm: '' }, idx, c).perDay).toBeNull();
+    // an old saved unit choice ('' = None, or another unit) is ignored
+    expect(calcLoom({ ...s, unitId: '' }, idx, c).perDay).toBeCloseTo(one.perDay, 6);
+    expect(calcLoom({ ...s, unitId: 'u_wj' }, idx, c).perDay).toBeCloseTo(one.perDay, 6);
   });
 });
 
