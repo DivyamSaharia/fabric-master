@@ -307,7 +307,8 @@ export function fabricCalc(fabric, idx, asOf, picks) {
   const missing = [];
   const ppi = num(fabric.ppi);
   const rs = num(fabric.reed_space_in);
-  const width = num(fabric.greige_width_in);
+  // 1.46.0: greige width is no longer used (his call: only the on-loom reed space matters). The Sheet column stays as it is.
+  const width = null;
   const sw = pct(fabric.warp_shortage_pct);
   const sf = pct(fabric.weft_shortage_pct);
   if (!ppi) missing.push('pick');
@@ -348,10 +349,9 @@ export function fabricCalc(fabric, idx, asOf, picks) {
   const warpGpm = sum(warp, 'gpm');
   const weftGpm = sum(weft, 'gpm');
   const totalGpm = warpGpm !== null && weftGpm !== null ? warpGpm + weftGpm : null;
-  const gsm = totalGpm !== null && width ? totalGpm / (width * 0.0254) : null;
-  // shared files only (1.31.0): with no greige width, GSM is worked out on reed space and labelled so; reads low,
-  // as greige width is narrower than reed space. calc.gsm itself (list, filters, sort) stays greige width only.
-  const gsmReed = totalGpm !== null && !width && rs ? totalGpm / (rs * 0.0254) : null;
+  // GSM on reed space everywhere (1.46.0), shown as "GSM (on reed space)". gsmReed stays null (it was the old fallback).
+  const gsm = totalGpm !== null && rs ? totalGpm / (rs * 0.0254) : null;
+  const gsmReed = null;
   const rmCost = totalGpm !== null ? sum([...warp, ...weft], 'costPerM') : null;
   if (totalGpm !== null && rmCost === null) missing.push('yarn rate');
 

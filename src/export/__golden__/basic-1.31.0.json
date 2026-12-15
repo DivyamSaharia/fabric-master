@@ -68,15 +68,15 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "63.4"
+    "60.2"
    ],
    [
     "text",
-    "on greige width"
+    "g per m² of reed space"
    ],
    [
     "text",
@@ -135,16 +135,16 @@
       "60″"
      ],
      [
-      "Greige width",
-      "57″",
       "Weave",
-      "Plain"
+      "Plain",
+      "Warp shortage",
+      "2%"
      ],
      [
-      "Warp shortage",
-      "2%",
       "Weft shortage",
-      "2%"
+      "2%",
+      "",
+      ""
      ]
     ]
    ],
@@ -341,7 +341,7 @@
     [
      "Realisation per pick = (selling price − RM cost with shortage − finishing cost) /",
      "picks; with VATAV, the VATAV discount is also taken off. Figures use the latest",
-     "yarn rates."
+     "yarn rates. GSM is worked out on reed space."
     ]
    ],
    [
@@ -396,10 +396,6 @@
      60
     ],
     [
-     "Greige width (in)",
-     57
-    ],
-    [
      "Warp",
      "75D Polyester FDY"
     ],
@@ -432,8 +428,8 @@
      9.18
     ],
     [
-     "GSM",
-     63.4
+     "GSM (on reed space)",
+     60.2
     ],
     [
      "RM cost ₹/m",
@@ -531,7 +527,7 @@
     ]
    ]
   },
-  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)\nWidth 57″ · GSM 63.4\nWeave: Plain\nPrice ₹45.00 / m"
+  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)\nGSM 60.2 (on reed space)\nWeave: Plain\nPrice ₹45.00 / m"
  },
  {
   "id": "f_pv",
@@ -602,15 +598,15 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "86.0"
+    "83.1"
    ],
    [
     "text",
-    "on greige width"
+    "g per m² of reed space"
    ],
    [
     "text",
@@ -669,16 +665,16 @@
       "60″"
      ],
      [
-      "Greige width",
-      "58″",
       "Weave",
-      "Plain"
+      "Plain",
+      "Warp shortage",
+      "2.5%"
      ],
      [
-      "Warp shortage",
-      "2.5%",
       "Weft shortage",
-      "2%"
+      "2%",
+      "",
+      ""
      ]
     ]
    ],
@@ -851,7 +847,7 @@
     [
      "Realisation per pick = (selling price − RM cost with shortage − finishing cost) /",
      "picks; with VATAV, the VATAV discount is also taken off. Figures use the latest",
-     "yarn rates."
+     "yarn rates. GSM is worked out on reed space."
     ]
    ],
    [
@@ -906,10 +902,6 @@
      60
     ],
     [
-     "Greige width (in)",
-     58
-    ],
-    [
      "Warp",
      "30s PV"
     ],
@@ -942,8 +934,8 @@
      12.669
     ],
     [
-     "GSM",
-     86
+     "GSM (on reed space)",
+     83.1
     ],
     [
      "RM cost ₹/m",
@@ -1041,7 +1033,7 @@
     ]
    ]
   },
-  "text": "*PV Plain 60* (Greige)\nReed × Pick: 76 × 68\nWarp: 30s PV, 4,560 ends\nWeft: 75D Polyester FDY\nWidth 58″ · GSM 86.0\nWeave: Plain\nPrice ₹39.00 / m"
+  "text": "*PV Plain 60* (Greige)\nReed × Pick: 76 × 68\nWarp: 30s PV, 4,560 ends\nWeft: 75D Polyester FDY\nGSM 83.1 (on reed space)\nWeave: Plain\nPrice ₹39.00 / m"
  },
  {
   "id": "f_geo",
@@ -1112,15 +1104,15 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "62.6"
+    "58.4"
    ],
    [
     "text",
-    "on greige width"
+    "g per m² of reed space"
    ],
    [
     "text",
@@ -1179,16 +1171,16 @@
       "60″"
      ],
      [
-      "Greige width",
-      "56″",
       "Weave",
-      "Plain"
+      "Plain",
+      "Warp shortage",
+      "3%"
      ],
      [
-      "Warp shortage",
-      "3%",
       "Weft shortage",
-      "3%"
+      "3%",
+      "",
+      ""
      ]
     ]
    ],
@@ -1385,7 +1377,7 @@
     [
      "Realisation per pick = (selling price − RM cost with shortage − finishing cost) /",
      "picks; with VATAV, the VATAV discount is also taken off. Figures use the latest",
-     "yarn rates."
+     "yarn rates. GSM is worked out on reed space."
     ]
    ],
    [
@@ -1440,10 +1432,6 @@
      60
     ],
     [
-     "Greige width (in)",
-     56
-    ],
-    [
      "Warp",
      "60D Polyester FDY 2400 TPM S/Z"
     ],
@@ -1476,8 +1464,8 @@
      8.899
     ],
     [
-     "GSM",
-     62.6
+     "GSM (on reed space)",
+     58.4
     ],
     [
      "RM cost ₹/m",
@@ -1575,7 +1563,7 @@
     ]
    ]
   },
-  "text": "*Georgette 60 (RFD)*\nReed × Pick: 120 × 96\nWarp: 60D Polyester FDY 2400 TPM S/Z, 7,200 ends\nWeft: 60D Polyester FDY 2400 TPM S/Z (2S:2Z)\nWidth 56″ · GSM 62.6\nWeave: Plain\nPrice ₹58.00 / m"
+  "text": "*Georgette 60 (RFD)*\nReed × Pick: 120 × 96\nWarp: 60D Polyester FDY 2400 TPM S/Z, 7,200 ends\nWeft: 60D Polyester FDY 2400 TPM S/Z (2S:2Z)\nGSM 58.4 (on reed space)\nWeave: Plain\nPrice ₹58.00 / m"
  },
  {
   "id": "f_vn",
@@ -1646,15 +1634,15 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "76.6"
+    "72.8"
    ],
    [
     "text",
-    "on greige width"
+    "g per m² of reed space"
    ],
    [
     "text",
@@ -1713,16 +1701,16 @@
       "60″"
      ],
      [
-      "Greige width",
-      "57″",
       "Weave",
-      "Dobby · Small diamond, 16-shaft repeat"
+      "Dobby · Small diamond, 16-shaft repeat",
+      "Warp shortage",
+      "3%"
      ],
      [
-      "Warp shortage",
-      "3%",
       "Weft shortage",
-      "2%"
+      "2%",
+      "",
+      ""
      ]
     ]
    ],
@@ -1895,7 +1883,7 @@
     [
      "Realisation per pick = (selling price − RM cost with shortage − finishing cost) /",
      "picks; with VATAV, the VATAV discount is also taken off. Figures use the latest",
-     "yarn rates."
+     "yarn rates. GSM is worked out on reed space."
     ]
    ],
    [
@@ -1950,10 +1938,6 @@
      60
     ],
     [
-     "Greige width (in)",
-     57
-    ],
-    [
      "Warp",
      "40D Nylon"
     ],
@@ -1986,8 +1970,8 @@
      11.091
     ],
     [
-     "GSM",
-     76.6
+     "GSM (on reed space)",
+     72.8
     ],
     [
      "RM cost ₹/m",
@@ -2085,7 +2069,7 @@
     ]
    ]
   },
-  "text": "*Viscose Nylon Dobby 60* (Greige)\nReed × Pick: 88 × 72\nWarp: 40D Nylon, 5,280 ends\nWeft: 30s Viscose\nWidth 57″ · GSM 76.6\nWeave: Dobby, Small diamond, 16-shaft repeat\nPrice ₹46.00 / m"
+  "text": "*Viscose Nylon Dobby 60* (Greige)\nReed × Pick: 88 × 72\nWarp: 40D Nylon, 5,280 ends\nWeft: 30s Viscose\nGSM 72.8 (on reed space)\nWeave: Dobby, Small diamond, 16-shaft repeat\nPrice ₹46.00 / m"
  },
  {
   "id": "f_crepe",
@@ -2156,15 +2140,15 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "63.4"
+    "60.2"
    ],
    [
     "text",
-    "on greige width"
+    "g per m² of reed space"
    ],
    [
     "text",
@@ -2223,16 +2207,16 @@
       "60″"
      ],
      [
-      "Greige width",
-      "57″",
       "Weave",
-      "Plain"
+      "Plain",
+      "Warp shortage",
+      "2%"
      ],
      [
-      "Warp shortage",
-      "2%",
       "Weft shortage",
-      "2%"
+      "2%",
+      "",
+      ""
      ]
     ]
    ],
@@ -2429,10 +2413,11 @@
     [
      "Realisation per pick = (selling price − RM cost with shortage − finishing cost) /",
      "picks; with VATAV, the VATAV discount is also taken off. Figures use the latest",
-     "yarn rates. Includes temporary yarn rates, not the yarn master: 75D Polyester",
-     "FDY 125.00/kg, 75D Polyester FDY 2000 TPM S/Z delta 60.00/kg. Temporary loom",
-     "RPM used, not the fabric master: Poly Crepe 60 (RFD) single panna 900.",
-     "Temporary sale rate used, not the fabric master: Poly Crepe 60 (RFD) ₹47.00/m."
+     "yarn rates. GSM is worked out on reed space. Includes temporary yarn rates, not",
+     "the yarn master: 75D Polyester FDY 125.00/kg, 75D Polyester FDY 2000 TPM S/Z",
+     "delta 60.00/kg. Temporary loom RPM used, not the fabric master: Poly Crepe 60",
+     "(RFD) single panna 900. Temporary sale rate used, not the fabric master: Poly",
+     "Crepe 60 (RFD) ₹47.00/m."
     ]
    ],
    [
@@ -2487,10 +2472,6 @@
      60
     ],
     [
-     "Greige width (in)",
-     57
-    ],
-    [
      "Warp",
      "75D Polyester FDY"
     ],
@@ -2523,8 +2504,8 @@
      9.18
     ],
     [
-     "GSM",
-     63.4
+     "GSM (on reed space)",
+     60.2
     ],
     [
      "RM cost ₹/m",
@@ -2633,6 +2614,6 @@
     ]
    ]
   },
-  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)\nWidth 57″ · GSM 63.4\nWeave: Plain\nPrice ₹47.00 / m"
+  "text": "*Poly Crepe 60 (RFD)*\nReed × Pick: 100 × 80\nWarp: 75D Polyester FDY, 6,000 ends\nWeft: 75D Polyester FDY 2000 TPM S/Z (2S:2Z)\nGSM 60.2 (on reed space)\nWeave: Plain\nPrice ₹47.00 / m"
  }
 ]

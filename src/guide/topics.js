@@ -491,7 +491,7 @@ export const TOPICS = [
     ],
     tips: [
       '**Basic** has no ₹ figures at all. It is safe to send to anyone. It holds the key figures, construction and warp and weft only.',
-      'With no greige width, GSM is worked out on reed space. It says so and reads low. Add the greige width for the real GSM.',
+      'GSM is worked out on reed space, the width on the loom.',
       '**Detailed** has every figure: yarn rates, the full cost breakdown, realisation, loom realisation and spindle figures.',
       'Its PDF and Excel also show the RPM and efficiency each figure assumes.',
       'Under **Detailed**, tap **Advanced** to switch off realisation, sale rate, yarn rates, costs or loom realisation. Each works on its own.',
@@ -562,7 +562,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
-  ['1.46.0', 'Quick calculator on the Fabrics tab: work out ₹ per pick without adding the fabric. Type a target ₹ per pick and the sale rate fills in. Push to master adds the fabric and any typed yarns in one go. Try a sale rate on a fabric also takes a target ₹ per pick.'],
+  ['1.46.0', 'Quick calculator on the Fabrics tab: work out ₹ per pick without adding the fabric. Type a target ₹ per pick and the sale rate fills in. Push to master adds the fabric and any typed yarns in one go. Try a sale rate on a fabric also takes a target ₹ per pick. Greige width is gone: GSM is now worked out on reed space everywhere.'],
   ['1.45.0', 'A video guide with chapters, subtitles and speed, in the Guide and Settings. A TPM yarn\'s name is now built from its base yarn, TPM and twist.'],
   ['1.44.2', 'Fabrics filter: a new RS range under Ranges. It matches the RS the list shows, rounded.'],
   ['1.44.1', 'Compare drops the warp and weft per side realisation rows. Total per side realisation stays. New Guide pictures for the fabric page, Compare, Planner, Units and the Chatbot.'],

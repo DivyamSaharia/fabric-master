@@ -334,7 +334,7 @@ function resolveFabric(draft, ctx) {
     weave: g.weave || weaveOf(raw.weave) || (target ? target.weave : ''),
     finish: mode === 'edit' ? finishOf(target) : finish,
     reed: g.reed !== undefined ? String(g.reed) : String(raw.reed || '').trim(),
-    greige_width: g.greige_width !== undefined ? num(g.greige_width) : parseNumber(raw.greige_width).value,
+    greige_width: null, // 1.46.0: greige width is no longer used; a width the AI reads is ignored and never saved
     price: g.price !== undefined ? num(g.price) : parseNumber(raw.price).value,
     loom_rpm: g.loom_rpm !== undefined ? num(g.loom_rpm) : parseNumber(raw.loom_rpm).value,
     loom_rpm_dp: g.loom_rpm_dp !== undefined ? num(g.loom_rpm_dp) : null,
@@ -375,7 +375,6 @@ function moreFields(f) {
   return [
     { key: 'finish', label: 'Finish', type: 'finish', value: f.finish },
     { key: 'reed', label: 'Reed', type: 'text', value: f.reed },
-    { key: 'greige_width', label: 'Greige width', type: 'number', suffix: 'in', value: f.greige_width },
     { key: 'warp_shortage', label: 'Warp shortage', type: 'number', suffix: '%', value: 10 },
     { key: 'weft_shortage', label: 'Weft shortage', type: 'number', suffix: '%', value: 10 },
     { key: 'loom_rpm', label: 'Loom RPM (single panna)', type: 'number', value: f.loom_rpm },
@@ -508,7 +507,6 @@ function editChanges(card, ctx, draft) {
   if (card.fields.rs !== null && (draft.raw.rs || ticked.rs) && !rsSame(t.reed_space_in, card.fields.rs)) add('rs', 'RS', num(t.reed_space_in), card.fields.rs);
   if (card.fields.reed && String(card.fields.reed) !== String(t.reed ?? '')) add('reed', 'Reed', t.reed ?? '', card.fields.reed);
   if (draft.raw.weave && card.fields.weave && card.fields.weave !== t.weave) add('weave', 'Weave', t.weave, card.fields.weave);
-  if (card.fields.greige_width !== null && num(t.greige_width_in) !== card.fields.greige_width) add('greige_width', 'Greige width', num(t.greige_width_in), card.fields.greige_width);
   if (card.fields.price !== null && num(t.price) !== card.fields.price) add('price', 'Selling price', num(t.price), card.fields.price);
   if (card.fields.loom_rpm !== null && num(t.loom_rpm) !== card.fields.loom_rpm) add('loom_rpm', 'Loom RPM', num(t.loom_rpm), card.fields.loom_rpm);
   if (card.fields.loom_rpm_dp !== null && num(t.loom_rpm_dp) !== card.fields.loom_rpm_dp) add('loom_rpm_dp', 'Loom RPM (double panna)', num(t.loom_rpm_dp), card.fields.loom_rpm_dp);
@@ -553,7 +551,6 @@ export function savePlan(draft, card, ctx) {
     if (on.rs) fabric.reed_space_in = on.rs.to;
     if (on.reed) fabric.reed = on.reed.to;
     if (on.weave) fabric.weave = on.weave.to;
-    if (on.greige_width) fabric.greige_width_in = on.greige_width.to;
     if (on.price) { fabric.price = on.price.to; fabric.sale_date = ctx.todayIst ? ctx.todayIst() : today(); }
     if (on.loom_rpm) fabric.loom_rpm = on.loom_rpm.to;
     if (on.loom_rpm_dp) fabric.loom_rpm_dp = on.loom_rpm_dp.to;
@@ -585,7 +582,7 @@ export function savePlan(draft, card, ctx) {
     // the greige/RFD or new-RS copy keeps the finishing and loom fields of the original it comes from
     const c = stripShown(card.copyOf);
     for (const k of ['rfd_shortage_pct', 'processing_charge', 'brokering_pct', 'transport_charge', 'loom_eff_pct', 'end_use']) fabric[k] = c[k] ?? '';
-    if (card.mode === 'copy-finish') for (const k of ['loom_rpm', 'loom_rpm_dp', 'vatav_pct', 'greige_width_in']) if (fabric[k] === '' || fabric[k] === null) fabric[k] = c[k] ?? '';
+    if (card.mode === 'copy-finish') for (const k of ['loom_rpm', 'loom_rpm_dp', 'vatav_pct']) if (fabric[k] === '' || fabric[k] === null) fabric[k] = c[k] ?? '';
   }
   const lines = [
     ...card.warp.map((l, i) => ({ id: ids.lines[`warp:${i}`] || (ids.lines[`warp:${i}`] = newId('l')), fabric_id: ids.fabric, side: 'warp', yarn_id: l.yarnId, ends: l.ends ?? '', parts: '', pattern: '' })),
@@ -784,7 +781,8 @@ function resolveChanges(draft, ctx) {
   raw.changes.forEach((c, i) => { (groups[tidy(c.item)] ||= []).push({ ...c, i }); });
   const keys = Object.keys(groups);
   if (keys.length > 1) return question({ id: 'info', kind: 'info', title: 'One thing at a time.', text: `This message changes ${keys.length} items. Send one at a time.` });
-  const changes = groups[keys[0]];
+  const changes = groups[keys[0]].filter((c) => c.field !== 'greige_width');
+  if (!changes.length) return question({ id: 'info', kind: 'info', title: 'Greige width is no longer used.', text: 'The app works only on reed space now, so there is nothing to change.' });
   const first = changes[0];
   const yarnOnly = changes.every((c) => ['count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'notes'].includes(c.field));
   const fabricOnly = changes.every((c) => ['rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'loom_rpm_dp', 'vatav', 'design_note', 'ends', 'warp_yarn', 'weft_yarn', 'pick_share', 'units'].includes(c.field));

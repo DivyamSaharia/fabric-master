@@ -481,7 +481,6 @@ function F15(s, mi) {
       ...c.weft.map((l, i) => ({ label: i ? '' : 'Weft', value: `${l.yarn ? l.yarn.name : 'Yarn not found'}${weftN > 1 ? ` · ${Math.round(l.share * 100)}% of picks` : ''}${l.line.pattern ? ` · ${l.line.pattern}` : ''}` })),
       { label: 'Weave', value: f.weave || '—' },
       { label: 'Finish', value: c.finish },
-      { label: 'Greige width', value: c.width === null ? '—' : `${fmt.n(c.width, c.width % 1 ? 1 : 0)}″` },
       { label: 'Design note or code', value: f.design_note || '—' },
       { label: 'End use', value: f.end_use || '—' },
     ])],
@@ -492,7 +491,7 @@ function F15(s, mi) {
 function F16(s, mi) {
   const f = s.fabric;
   const c = fabricCalc(f, mi);
-  const gsmRow = c.gsm === null && c.gsmReed !== null ? { label: 'GSM (on reed space)', value: T.n1(c.gsmReed), sub: 'estimate: no greige width set' } : { label: 'GSM', value: T.n1(c.gsm) };
+  const gsmRow = { label: 'GSM (on reed space)', value: T.n1(c.gsm) };
   return card('F16', {
     title: `Weight and GSM · ${labelOf(f)}`,
     blocks: [kv([
@@ -728,7 +727,6 @@ export function fabricGaps(f, mi) {
   }
   if (num(f.loom_rpm) === null) out.push({ key: 'rpm_190', label: 'No 190 cm RPM', sub: 'Single panna loom RPM', to: rpmPath(f.id, 'loom_rpm'), set: 'Set RPM' });
   if (num(f.loom_rpm_dp) === null) out.push({ key: 'rpm_280', label: 'No 280 cm RPM', sub: 'Double panna loom RPM', to: rpmPath(f.id, 'loom_rpm_dp'), set: 'Set RPM' });
-  if (num(f.greige_width_in) === null) out.push({ key: 'greige_width', label: 'No greige width', sub: 'GSM needs it', to: edit, set: 'Set greige width' });
   if (!String(f.sale_date || '').trim() && num(f.price) !== null) out.push({ key: 'sale_date', label: 'No sale date', sub: 'The sale rate has no date', to: edit, set: 'Set sale date' });
   const units = unitsOf(f.id, mi);
   if (!units.length) out.push({ key: 'unit', label: 'No unit', sub: 'Not assigned to any unit', to: `/fabric/${f.id}`, set: 'Set unit' });

@@ -11,7 +11,7 @@ describe('worked example from the scope (Poly Crepe 75x75)', () => {
     expect(c.warpGpm).toBeCloseTo(51.0, 2);
     expect(c.weftGpm).toBeCloseTo(40.8, 2);
     expect(c.totalGpm).toBeCloseTo(91.8, 2);
-    expect(c.gsm).toBeCloseTo(63.4, 1);
+    expect(c.gsm).toBeCloseTo(91.8 / (60 * 0.0254), 1); // 1.46.0: on reed space (60″), greige width no longer used
     expect(c.totalEnds).toBe(6000);
   });
   it('RM cost', () => {

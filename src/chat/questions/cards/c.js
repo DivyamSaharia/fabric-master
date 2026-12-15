@@ -97,7 +97,6 @@ function C1(s, mi, x) {
       return null;
     });
     const shown = vals.map((v, i) => {
-      if (k === 'gsm' && v === null && calcs[i].gsmReed !== null) return `${T.n1(calcs[i].gsmReed)} (on RS)`;
       return v === null ? '—' : F.f(v);
     });
     const tone = k === 'realisation' ? old.map((o) => (o ? 'amber' : '')) : k === 'profit' || k === 'spindle_profit' ? vals.map(toneOf) : undefined;

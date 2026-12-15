@@ -96,11 +96,11 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "63.4"
+    "60.2"
    ],
    [
     "text",
@@ -127,34 +127,28 @@
       "60″"
      ],
      [
-      "Greige width",
-      "57″",
       "Weave",
-      "Plain"
-     ],
-     [
+      "Plain",
       "Warp shortage",
-      "2%",
-      "Weft shortage",
       "2%"
      ],
      [
+      "Weft shortage",
+      "2%",
       "Loom RPM · single panna",
-      "800",
+      "800"
+     ],
+     [
       "Loom RPM · double panna",
-      "—"
-     ],
-     [
+      "—",
       "Finish",
-      "RFD",
-      "TFO class",
-      "Weft TPM"
+      "RFD"
      ],
      [
+      "TFO class",
+      "Weft TPM",
       "End use",
-      "Kurtis, sarees",
-      "",
-      ""
+      "Kurtis, sarees"
      ]
     ]
    ],
@@ -1837,6 +1831,12 @@
    [
     "text",
     [
+     "• GSM is worked out on reed space: g/m / reed space in metres."
+    ]
+   ],
+   [
+    "text",
+    [
      "• A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place."
     ]
    ],
@@ -2047,8 +2047,8 @@
      ""
     ],
     [
-     "GSM (estimate)",
-     63.4,
+     "GSM (on reed space)",
+     60.2,
      "g/m²",
      "91.8 g/m · 9.18 kg/100 m",
      "",
@@ -2121,18 +2121,6 @@
     [
      "Reed space",
      60,
-     "″",
-     "",
-     "",
-     "",
-     "",
-     "",
-     "",
-     ""
-    ],
-    [
-     "Greige width",
-     57,
      "″",
      "",
      "",
@@ -3247,6 +3235,18 @@
      ""
     ],
     [
+     "GSM is worked out on reed space: g/m ÷ reed space in metres.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
      "A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.",
      "",
      "",
@@ -3418,11 +3418,11 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "86.0"
+    "83.1"
    ],
    [
     "text",
@@ -3449,34 +3449,28 @@
       "60″"
      ],
      [
-      "Greige width",
-      "58″",
       "Weave",
-      "Plain"
-     ],
-     [
+      "Plain",
       "Warp shortage",
-      "2.5%",
-      "Weft shortage",
-      "2%"
+      "2.5%"
      ],
      [
+      "Weft shortage",
+      "2%",
       "Loom RPM · single panna",
-      "—",
-      "Loom RPM · double panna",
       "—"
      ],
      [
+      "Loom RPM · double panna",
+      "—",
       "Finish",
-      "Greige",
-      "TFO class",
-      "Non-TPM"
+      "Greige"
      ],
      [
+      "TFO class",
+      "Non-TPM",
       "End use",
-      "Kurtis",
-      "",
-      ""
+      "Kurtis"
      ]
     ]
    ],
@@ -4321,6 +4315,12 @@
    [
     "text",
     [
+     "• GSM is worked out on reed space: g/m / reed space in metres."
+    ]
+   ],
+   [
+    "text",
+    [
      "• A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place."
     ]
    ],
@@ -4477,8 +4477,8 @@
      ""
     ],
     [
-     "GSM (estimate)",
-     86,
+     "GSM (on reed space)",
+     83.1,
      "g/m²",
      "126.7 g/m · 12.67 kg/100 m",
      "",
@@ -4533,15 +4533,6 @@
     [
      "Reed space",
      60,
-     "″",
-     "",
-     "",
-     "",
-     ""
-    ],
-    [
-     "Greige width",
-     58,
      "″",
      "",
      "",
@@ -4972,6 +4963,15 @@
      ""
     ],
     [
+     "GSM is worked out on reed space: g/m ÷ reed space in metres.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
      "A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.",
      "",
      "",
@@ -5125,11 +5125,11 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "62.6"
+    "58.4"
    ],
    [
     "text",
@@ -5156,34 +5156,28 @@
       "60″"
      ],
      [
-      "Greige width",
-      "56″",
       "Weave",
-      "Plain"
-     ],
-     [
+      "Plain",
       "Warp shortage",
-      "3%",
-      "Weft shortage",
       "3%"
      ],
      [
+      "Weft shortage",
+      "3%",
       "Loom RPM · single panna",
-      "700",
+      "700"
+     ],
+     [
       "Loom RPM · double panna",
-      "—"
-     ],
-     [
+      "—",
       "Finish",
-      "RFD",
-      "TFO class",
-      "TPM × TPM"
+      "RFD"
      ],
      [
+      "TFO class",
+      "TPM × TPM",
       "End use",
-      "Sarees, dupattas",
-      "",
-      ""
+      "Sarees, dupattas"
      ]
     ]
    ],
@@ -6537,6 +6531,12 @@
    [
     "text",
     [
+     "• GSM is worked out on reed space: g/m / reed space in metres."
+    ]
+   ],
+   [
+    "text",
+    [
      "• A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place."
     ]
    ],
@@ -6747,8 +6747,8 @@
      ""
     ],
     [
-     "GSM (estimate)",
-     62.6,
+     "GSM (on reed space)",
+     58.4,
      "g/m²",
      "89.0 g/m · 8.90 kg/100 m",
      "",
@@ -6821,18 +6821,6 @@
     [
      "Reed space",
      60,
-     "″",
-     "",
-     "",
-     "",
-     "",
-     "",
-     "",
-     ""
-    ],
-    [
-     "Greige width",
-     56,
      "″",
      "",
      "",
@@ -7767,6 +7755,18 @@
      ""
     ],
     [
+     "GSM is worked out on reed space: g/m ÷ reed space in metres.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
      "A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.",
      "",
      "",
@@ -7938,11 +7938,11 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "76.6"
+    "72.8"
    ],
    [
     "text",
@@ -7969,34 +7969,28 @@
       "60″"
      ],
      [
-      "Greige width",
-      "57″",
       "Weave",
-      "Dobby · Small diamond, 16-shaft repeat"
-     ],
-     [
+      "Dobby · Small diamond, 16-shaft repeat",
       "Warp shortage",
-      "3%",
-      "Weft shortage",
-      "2%"
+      "3%"
      ],
      [
+      "Weft shortage",
+      "2%",
       "Loom RPM · single panna",
-      "—",
-      "Loom RPM · double panna",
       "—"
      ],
      [
+      "Loom RPM · double panna",
+      "—",
       "Finish",
-      "Greige",
-      "TFO class",
-      "Non-TPM"
+      "Greige"
      ],
      [
+      "TFO class",
+      "Non-TPM",
       "End use",
-      "Dress, ethnic wear",
-      "",
-      ""
+      "Dress, ethnic wear"
      ]
     ]
    ],
@@ -8969,6 +8963,12 @@
    [
     "text",
     [
+     "• GSM is worked out on reed space: g/m / reed space in metres."
+    ]
+   ],
+   [
+    "text",
+    [
      "• A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place."
     ]
    ],
@@ -9147,8 +9147,8 @@
      ""
     ],
     [
-     "GSM (estimate)",
-     76.6,
+     "GSM (on reed space)",
+     72.8,
      "g/m²",
      "110.9 g/m · 11.09 kg/100 m",
      "",
@@ -9215,17 +9215,6 @@
     [
      "Reed space",
      60,
-     "″",
-     "",
-     "",
-     "",
-     "",
-     "",
-     ""
-    ],
-    [
-     "Greige width",
-     57,
      "″",
      "",
      "",
@@ -9895,6 +9884,17 @@
      ""
     ],
     [
+     "GSM is worked out on reed space: g/m ÷ reed space in metres.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
      "A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.",
      "",
      "",
@@ -10060,11 +10060,11 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "63.4"
+    "60.2"
    ],
    [
     "text",
@@ -10091,34 +10091,28 @@
       "60″"
      ],
      [
-      "Greige width",
-      "57″",
       "Weave",
-      "Plain"
-     ],
-     [
+      "Plain",
       "Warp shortage",
-      "2%",
-      "Weft shortage",
       "2%"
      ],
      [
+      "Weft shortage",
+      "2%",
       "Loom RPM · single panna",
-      "900 (temporary, master 800)",
+      "900 (temporary, master 800)"
+     ],
+     [
       "Loom RPM · double panna",
-      "—"
-     ],
-     [
+      "—",
       "Finish",
-      "RFD",
-      "TFO class",
-      "Weft TPM"
+      "RFD"
      ],
      [
+      "TFO class",
+      "Weft TPM",
       "End use",
-      "Kurtis, sarees",
-      "",
-      ""
+      "Kurtis, sarees"
      ]
     ]
    ],
@@ -11801,6 +11795,12 @@
    [
     "text",
     [
+     "• GSM is worked out on reed space: g/m / reed space in metres."
+    ]
+   ],
+   [
+    "text",
+    [
      "• A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place."
     ]
    ],
@@ -12019,8 +12019,8 @@
      ""
     ],
     [
-     "GSM (estimate)",
-     63.4,
+     "GSM (on reed space)",
+     60.2,
      "g/m²",
      "91.8 g/m · 9.18 kg/100 m",
      "",
@@ -12093,18 +12093,6 @@
     [
      "Reed space",
      60,
-     "″",
-     "",
-     "",
-     "",
-     "",
-     "",
-     "",
-     ""
-    ],
-    [
-     "Greige width",
-     57,
      "″",
      "",
      "",
@@ -13219,6 +13207,18 @@
      ""
     ],
     [
+     "GSM is worked out on reed space: g/m ÷ reed space in metres.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
      "A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.",
      "",
      "",
@@ -13402,11 +13402,11 @@
    ],
    [
     "text",
-    "GSM (ESTIMATE)"
+    "GSM (ON REED SPACE)"
    ],
    [
     "text",
-    "86.0"
+    "83.1"
    ],
    [
     "text",
@@ -13433,34 +13433,28 @@
       "60″"
      ],
      [
-      "Greige width",
-      "58″",
       "Weave",
-      "Plain"
-     ],
-     [
+      "Plain",
       "Warp shortage",
-      "2.5%",
-      "Weft shortage",
-      "2%"
+      "2.5%"
      ],
      [
+      "Weft shortage",
+      "2%",
       "Loom RPM · single panna",
-      "—",
-      "Loom RPM · double panna",
       "—"
      ],
      [
+      "Loom RPM · double panna",
+      "—",
       "Finish",
-      "Greige",
-      "TFO class",
-      "Non-TPM"
+      "Greige"
      ],
      [
+      "TFO class",
+      "Non-TPM",
       "End use",
-      "Kurtis",
-      "",
-      ""
+      "Kurtis"
      ]
     ]
    ],
@@ -14305,6 +14299,12 @@
    [
     "text",
     [
+     "• GSM is worked out on reed space: g/m / reed space in metres."
+    ]
+   ],
+   [
+    "text",
+    [
      "• A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place."
     ]
    ],
@@ -14468,8 +14468,8 @@
      ""
     ],
     [
-     "GSM (estimate)",
-     86,
+     "GSM (on reed space)",
+     83.1,
      "g/m²",
      "126.7 g/m · 12.67 kg/100 m",
      "",
@@ -14524,15 +14524,6 @@
     [
      "Reed space",
      60,
-     "″",
-     "",
-     "",
-     "",
-     ""
-    ],
-    [
-     "Greige width",
-     58,
      "″",
      "",
      "",
@@ -14955,6 +14946,15 @@
     ],
     [
      "Consumption: warp g/m = ends × denier ÷ 9000 × (1 + warp shortage); weft g/m = PPI × reed space × pick share × denier ÷ 9000 × (1 + weft shortage). Shortage here: warp 2.5%, weft 2%.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "GSM is worked out on reed space: g/m ÷ reed space in metres.",
      "",
      "",
      "",

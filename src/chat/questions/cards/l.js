@@ -126,16 +126,17 @@ function L2(s, mi, x) {
 }
 
 // ---------- L3 Fabrics by a construction range ----------
-const L3_FIELDS = { pick: 'Pick', rs: 'RS', ends: 'Ends', epi: 'Ends per inch', greige_width: 'Greige width' };
+const L3_FIELDS = { pick: 'Pick', rs: 'RS', ends: 'Ends', epi: 'Ends per inch' };
 function L3(s, mi) {
+  if ((s.ranges || []).some((r) => r.field === 'greige_width')) return ask(info('Greige width is no longer used.', 'Ask by RS, pick, ends or ends per inch, like "RS 60 to 64".'));
   const ranges = (s.ranges || []).filter((r) => L3_FIELDS[r.field] && ((r.min !== null && r.min !== undefined) || (r.max !== null && r.max !== undefined)));
-  if (!ranges.length) return ask(info('Give a pick, RS, ends, ends per inch or greige width, like "pick 60 to 70".'));
+  if (!ranges.length) return ask(info('Give a pick, RS, ends or ends per inch, like "pick 60 to 70".'));
   const items = [];
   for (const f of allFabrics(mi)) {
     if (!onUnit(f, s.unit, mi)) continue;
     const c = fabricCalc(f, mi);
     const epi = c.totalEnds && c.rs ? c.totalEnds / c.rs : null;
-    const val = { pick: c.ppi, rs: c.rs, ends: c.totalEnds, epi, greige_width: c.width };
+    const val = { pick: c.ppi, rs: c.rs, ends: c.totalEnds, epi };
     const ok = ranges.every((r) => {
       const v = val[r.field];
       if (v === null || v === undefined) return false;
@@ -144,7 +145,7 @@ function L3(s, mi) {
       return (r.min === null || r.min === undefined || v >= r.min) && (r.max === null || r.max === undefined || v <= r.max);
     });
     if (!ok) continue;
-    const sub = [`Pick ${c.ppi ?? '—'}`, `RS ${rsShown(c.rs)}`, `${T.int(c.totalEnds)} ends`, `${epi === null ? '—' : T.int(epi)} EPI`, `GW ${c.width === null ? '—' : `${rsShown(c.width)}″`}`].join(' · ');
+    const sub = [`Pick ${c.ppi ?? '—'}`, `RS ${rsShown(c.rs)}`, `${T.int(c.totalEnds)} ends`, `${epi === null ? '—' : T.int(epi)} EPI`].join(' · ');
     items.push({ label: f.name, sub, to: fabricTo(f) });
   }
   items.sort(byLabel);
@@ -202,7 +203,6 @@ export const L6_FIELDS = {
   sale_date: { label: 'Fabrics with no sale date', set: 'Set sale date' },
   rpm_190: { label: 'Fabrics with no 190 cm RPM', set: 'Set 190 cm RPM' },
   rpm_280: { label: 'Fabrics with no 280 cm RPM', set: 'Set 280 cm RPM' },
-  greige_width: { label: 'Fabrics with no greige width', set: 'Set greige width' },
   warp_shortage: { label: 'Fabrics with no warp shortage', set: 'Set warp shortage' },
   weft_shortage: { label: 'Fabrics with no weft shortage', set: 'Set weft shortage' },
   rfd_shortage: { label: 'RFD fabrics with no RFD shortage', set: 'Set RFD shortage' },
@@ -238,7 +238,6 @@ export function fabricGap(field, f, c, mi) {
     case 'sale_date': return String(f.sale_date || '').trim() ? null : { sub: num(f.price) === null ? 'No sale rate either' : `Sale rate ${T.rs(num(f.price))}`, to: edit };
     case 'rpm_190': return num(f.loom_rpm) === null ? { sub: 'No 190 cm (single panna) loom RPM', to: rpmPath(f.id, 'loom_rpm') } : null;
     case 'rpm_280': return num(f.loom_rpm_dp) === null ? { sub: 'No 280 cm (double panna) loom RPM', to: rpmPath(f.id, 'loom_rpm_dp') } : null;
-    case 'greige_width': return num(f.greige_width_in) === null ? { sub: 'No greige width', to: edit } : null;
     case 'warp_shortage': return num(f.warp_shortage_pct) === null ? { sub: 'No warp shortage %', to: edit } : null;
     case 'weft_shortage': return num(f.weft_shortage_pct) === null ? { sub: 'No weft shortage %', to: edit } : null;
     case 'rfd_shortage': return f.finish === 'RFD' && num(f.rfd_shortage_pct) === null ? { sub: 'No RFD shortage %', to: edit } : null;
@@ -273,6 +272,7 @@ export function missingRows(field, unit, mi) {
 }
 
 function L6(s, mi) {
+  if (s.field === 'greige_width') return ask(info('Greige width is no longer used.', 'The app works only on reed space now.'));
   const field = L6_FIELDS[s.field] ? s.field : '';
   if (!field) return ask(info('Which field? Ask again like "fabrics with no 280 cm RPM" or "fabrics with no sale date".'));
   const items = missingRows(field, s.unit, mi);

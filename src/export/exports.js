@@ -22,11 +22,10 @@ export const ALL_MONEY = Object.freeze({ realisation: true, sale: true, yarn: tr
 export const NO_MONEY = Object.freeze({ realisation: false, sale: false, yarn: false, costs: false });
 const moneyOf = (m) => ({ ...ALL_MONEY, ...(m || {}) });
 
-// GSM in shared files (1.31.0): on greige width when it is set, else on reed space, labelled so.
+// GSM in shared files: on reed space (1.46.0: greige width is no longer used), labelled so.
 export function shareGsm(calc) {
-  if (calc.gsm !== null && calc.gsm !== undefined) return { value: calc.gsm, onReed: false, label: 'GSM (estimate)' };
-  if (calc.gsmReed !== null && calc.gsmReed !== undefined) return { value: calc.gsmReed, onReed: true, label: 'GSM (on reed space)' };
-  return { value: null, onReed: false, label: 'GSM (estimate)' };
+  const v = calc.gsm !== null && calc.gsm !== undefined ? calc.gsm : null;
+  return { value: v, onReed: true, label: 'GSM (on reed space)' };
 }
 
 // App logo for the PDF headers (Basic and Detailed)
@@ -200,7 +199,7 @@ export function whatsappText(fabric, calc, idx, money) {
   for (const w of calc.warp) lines.push(`Warp: ${w.yarn ? w.yarn.name : '—'}${w.ends ? `, ${fmt.int(w.ends)} ends` : ''}`);
   for (const w of calc.weft) lines.push(`Weft: ${w.yarn ? w.yarn.name : '—'}${w.line.pattern ? ` (${w.line.pattern})` : ''}`);
   const g = shareGsm(calc);
-  const extra = [calc.width ? `Width ${calc.width}″` : null, g.value !== null ? `GSM ${fmt.n(g.value, 1)}${g.onReed ? ' (on reed space)' : ''}` : null].filter(Boolean).join(' · ');
+  const extra = g.value !== null ? `GSM ${fmt.n(g.value, 1)} (on reed space)` : '';
   if (extra) lines.push(extra);
   if (fabric.weave) lines.push(`Weave: ${fabric.weave}${fabric.design_note ? `, ${fabric.design_note}` : ''}`);
   if (m.sale && calc.price !== null) lines.push(`Price ${fmt.rs(calc.price)} / m`);
@@ -315,7 +314,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
     ...(m.realisation ? [{ label: 'Realisation with VATAV', value: `${fmt.pick(calc.realisationNetPerPick)} / pick`, sub: `${fmt.rs(calc.realisationNetPerM)} / ${rfd ? 'RFD m' : 'm'}`, accent: true }, { label: 'Without VATAV', value: `${fmt.pick(calc.realisationPerPick)} / pick`, sub: `${fmt.rs(calc.realisationPerM)} / ${rfd ? 'RFD m' : 'm'}` }] : []),
     ...(m.costs ? [{ label: rfd ? 'RFD cost' : 'RM cost', value: `${fmt.rs(rfd ? calc.rfdCost : calc.rmCost)} / m`, sub: rfd ? `RM ${fmt.rs(calc.rmPerSaleM)} + finishing ${fmt.rs(calc.finishingCost)}` : 'shortage included' }] : []),
     ...(m.sale ? [{ label: 'Selling price', value: `${fmt.rs(calc.price)} / ${rfd ? 'RFD m' : 'm'}${calc.priceTemp ? ' (temporary)' : ''}`, sub: calc.vatavPct ? `VATAV ${calc.vatavPct}%` : 'No VATAV' }] : []),
-    { label: g.label, value: g.value === null ? '—' : fmt.n(g.value, 1), sub: g.value === null ? 'needs greige width' : g.onReed ? 'estimate: no greige width set' : 'on greige width', accent: !m.realisation },
+    { label: g.label, value: g.value === null ? '—' : fmt.n(g.value, 1), sub: g.value === null ? 'needs reed space' : 'g per m² of reed space', accent: !m.realisation },
     { label: 'Weight per metre', value: `${fmt.n(calc.totalGpm, 1)} g/m`, sub: `${fmt.n(calc.kgPer100, 2)} kg per 100 m` },
     { label: 'Finish', value: calc.finish, sub: calc.tfoClass },
     { label: 'Reed × Pick', value: `${reed || '—'} × ${calc.ppi ?? '—'}`, sub: constructionLine(fabric, calc, idx) },
@@ -351,9 +350,8 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
   table('Construction', null, [
     ['Reed', fabric.reed || '—', 'Pick (PPI)', calc.ppi ?? '—'],
     ['Total ends', calc.totalEnds === null ? '—' : fmt.int(calc.totalEnds), 'Reed space', calc.rs ? `${calc.rs}″` : '—'],
-    ['Greige width', calc.width ? `${calc.width}″` : '—', 'Weave', [fabric.weave, fabric.design_note].filter(Boolean).join(' · ') || '—'],
-    ['Warp shortage', pctv(fabric.warp_shortage_pct), 'Weft shortage', pctv(fabric.weft_shortage_pct)],
-    ...(rfd && !moneyOn ? [['RFD shortage', pctv(fabric.rfd_shortage_pct), '', '']] : []),
+    ['Weave', [fabric.weave, fabric.design_note].filter(Boolean).join(' · ') || '—', 'Warp shortage', pctv(fabric.warp_shortage_pct)],
+    ['Weft shortage', pctv(fabric.weft_shortage_pct), ...(rfd && !moneyOn ? ['RFD shortage', pctv(fabric.rfd_shortage_pct)] : ['', ''])],
   ], { 0: lab, 1: { fontStyle: 'bold' }, 2: lab, 3: { fontStyle: 'bold' } });
 
   // Yarn rates off: no Rate and ₹/m columns (the ₹/m total is the sum of those lines, so it goes with them)
@@ -398,7 +396,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
   // the RFD shortage row has no ₹, so an RFD sheet keeps it with every ₹ group off
   if (moneyOn && costRows.length) table(rfd ? 'Finishing · RFD' : 'Greige', null, costRows, { 0: { textColor: grey, cellWidth: 70 }, 1: { fontStyle: 'bold' } });
 
-  const note = [m.realisation ? 'Realisation per pick = (selling price − RM cost with shortage − finishing cost) / picks; with VATAV, the VATAV discount is also taken off. Figures use the latest yarn rates.' : '', g.onReed ? 'GSM is an estimate on reed space, as no greige width is set.' : '', tempRatesText(idx, m)].filter(Boolean).join(' ');
+  const note = [m.realisation ? 'Realisation per pick = (selling price − RM cost with shortage − finishing cost) / picks; with VATAV, the VATAV discount is also taken off. Figures use the latest yarn rates.' : '', g.value !== null ? 'GSM is worked out on reed space.' : '', tempRatesText(idx, m)].filter(Boolean).join(' ');
   if (note) {
     const lines = doc.splitTextToSize(note, W);
     if (y + lines.length * 3.4 > 282) {
@@ -439,7 +437,6 @@ function fabricRow(fabric, calc, idx, unit, money, basic = false) {
     'Loom RPM double panna': calc.rpmDp ?? num(fabric.loom_rpm_dp) ?? '',
     'Total ends': calc.totalEnds ?? '',
     'Reed space (in)': calc.rs ?? '',
-    'Greige width (in)': calc.width ?? '',
     Warp: calc.warp.map((x) => (x.yarn ? x.yarn.name : '')).join(' + '),
     Weft: calc.weft.map((x) => (x.yarn ? x.yarn.name : '')).join(' + '),
     'Warp shortage %': num(fabric.warp_shortage_pct) ?? '',
@@ -448,7 +445,7 @@ function fabricRow(fabric, calc, idx, unit, money, basic = false) {
     'Weft g/m': r2(calc.weftGpm),
     'Total g/m': r2(calc.totalGpm),
     'kg per 100 m': r2(calc.kgPer100, 3),
-    GSM: r2(calc.gsm, 1),
+    'GSM (on reed space)': r2(calc.gsm, 1),
     'RM cost ₹/m': r2(calc.rmCost),
     'Selling price ₹/m': calc.price ?? '',
     ...(calc.priceTemp ? { 'Price basis': `Temporary (master ${calc.masterPrice ?? '—'})` } : {}),
@@ -474,17 +471,9 @@ function fabricRow(fabric, calc, idx, unit, money, basic = false) {
   }
   for (const [g, keys] of Object.entries(XL_GROUPS)) if (!m[g]) for (const k of keys) delete row[k];
   if (basic) {
-    // Basic spec sheet (1.31.0): construction and consumption only; GSM on reed space when there is no greige width
+    // Basic spec sheet (1.31.0): construction and consumption only
     for (const k of ['Loom RPM single panna', 'Loom RPM double panna', 'Units']) delete row[k];
-    const g = shareGsm(calc);
-    const out = {};
-    for (const [k, v] of Object.entries(row)) {
-      if (k === 'GSM') {
-        out.GSM = r2(g.value, 1);
-        if (g.onReed) out['GSM basis'] = 'Reed space (no greige width set)';
-      } else out[k] = v;
-    }
-    return out;
+    return row;
   }
   return row;
 }

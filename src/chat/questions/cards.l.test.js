@@ -60,7 +60,13 @@ describe('L3 fabrics by a construction range', () => {
     const c = BUILDERS.L3(S({ ranges: [{ field: 'pick', min: 70, max: 85 }, { field: 'rs', min: 59.5, max: 60.5, single: true, value: 60 }] }), mi, x);
     const want = Object.values(F).filter((f) => { const k = fabricCalc(f, mi); return k.ppi >= 70 && k.ppi <= 85; }).map((f) => f.name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
     expect(items(c).map((i) => i.label)).toEqual(want);
-    expect(items(c).find((i) => i.label === F.f_crepe.name).sub).toBe('Pick 80 · RS 60 · 6,000 ends · 100 EPI · GW 57″');
+    expect(items(c).find((i) => i.label === F.f_crepe.name).sub).toBe('Pick 80 · RS 60 · 6,000 ends · 100 EPI');
+  });
+  it('1.46.0: greige width is no longer used: a range or a missing-field ask gets a fixed reply', () => {
+    const a = BUILDERS.L3(S({ ranges: [{ field: 'greige_width', min: 40, max: 50 }] }), mi, x);
+    expect(JSON.stringify(a)).toContain('Greige width is no longer used.');
+    const b = BUILDERS.L6(S({ field: 'greige_width' }), mi, x);
+    expect(JSON.stringify(b)).toContain('Greige width is no longer used.');
   });
   it('ends per inch is worked out and noted', () => {
     const c = BUILDERS.L3(S({ ranges: [{ field: 'epi', min: 100, max: 100, single: true, value: 100 }] }), mi, x);

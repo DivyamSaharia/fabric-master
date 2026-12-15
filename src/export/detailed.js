@@ -132,7 +132,6 @@ export function detailedModel(fabric, calc, idx, money) {
       ['Pick (PPI)', calc.ppi === null ? '—' : I(calc.ppi)],
       ['Total ends', I(calc.totalEnds)],
       ['Reed space', calc.rs ? N(calc.rs, calc.rs % 1 ? 1 : 0, '″') : '—'],
-      ['Greige width', calc.width ? N(calc.width, calc.width % 1 ? 1 : 0, '″') : '—'],
       ['Weave', [fabric.weave, fabric.design_note].filter(Boolean).join(' · ') || '—'],
       ['Warp shortage', PCT(fabric.warp_shortage_pct)],
       ['Weft shortage', PCT(fabric.weft_shortage_pct)],
@@ -382,7 +381,7 @@ export function detailedModel(fabric, calc, idx, money) {
   ].filter(Boolean).join(' ');
   const notes = [
     `Consumption: warp g/m = ends × denier ÷ 9000 × (1 + warp shortage); weft g/m = PPI × reed space × pick share × denier ÷ 9000 × (1 + weft shortage). Shortage here: warp ${pctTxt(fabric.warp_shortage_pct)}, weft ${pctTxt(fabric.weft_shortage_pct)}.`,
-    ...(shareGsm(calc).onReed ? ['GSM is worked out on reed space because no greige width is set, so it reads low; the real GSM (on greige width) is higher.'] : []),
+    ...(shareGsm(calc).value !== null ? ['GSM is worked out on reed space: g/m ÷ reed space in metres.'] : []),
     ...(m.yarn ? ['A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.'] : []),
     ...(m.realisation ? [`Realisation per pick = (sale rate − ${rfd ? 'RFD cost' : 'RM cost'}) ÷ picks per sale metre (${rfd ? 'PPI × greige m per RFD m' : 'the PPI'}); with VATAV, the VATAV amount is also taken off.${rfd && m.costs ? ' RFD cost = RM cost × greige m per RFD m + processing × greige m per RFD m + transportation + brokering % × sale rate.' : ''}`] : []),
     ...(m.units ? ['Loom metres per day = RPM × 1440 × loom efficiency ÷ (PPI × 39.37) × panna. Looms narrower than 250 cm use the fabric\'s single panna RPM; 280 cm looms use its double panna RPM (the 280 cm RPM), single or double panna, and single panna is not doubled. Loom efficiency is the unit\'s. Double panna where two reed spaces fit the loom\'s reed width (÷ 2.54, + 0.5″).'] : []),

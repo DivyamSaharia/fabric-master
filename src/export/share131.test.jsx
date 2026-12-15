@@ -34,47 +34,39 @@ describe('Basic: construction and warp and weft only', () => {
       expect(Object.keys(xlsx)).toEqual(['Summary', 'Warp and weft']);
       const fields = xlsx.Summary.map((r) => r[0]);
       for (const k of ['Units', 'Loom RPM single panna', 'Loom RPM double panna']) expect(fields).not.toContain(k);
-      expect(fields).toContain('GSM');
+      expect(fields).toContain('GSM (on reed space)');
+      expect(fields).not.toContain('Greige width (in)');
     });
   });
 });
 
-describe('GSM on reed space when there is no greige width', () => {
-  const noWidth = () => {
+describe('1.46.0: GSM on reed space everywhere; greige width is not used', () => {
+  it('a set greige width changes nothing; GSM is on reed space and labelled in every format', async () => {
     const idx = caseIndex({});
-    const f = { ...idx.fabricsById.f_vn, greige_width_in: '' };
+    const f = idx.fabricsById.f_vn;
     const c = fabricCalc(f, idx);
-    return { idx, f, c };
-  };
-  it('worked out on reed space and labelled in every Basic format; calc.gsm itself stays blank', async () => {
-    const { idx, f, c } = noWidth();
-    expect(c.gsm).toBeNull();
+    const c2 = fabricCalc({ ...f, greige_width_in: '40' }, idx);
     const want = c.totalGpm / (c.rs * 0.0254);
-    expect(c.gsmReed).toBeCloseTo(want, 9);
-    const g = shareGsm(c);
-    expect(g).toMatchObject({ onReed: true, label: 'GSM (on reed space)' });
+    expect(c.gsm).toBeCloseTo(want, 9);
+    expect(c2.gsm).toBe(c.gsm);
+    expect(shareGsm(c)).toMatchObject({ value: c.gsm, label: 'GSM (on reed space)' });
     const pdf = strings(await recordPdf(() => exportFabricPdf(f, c, idx, { money: NO_MONEY })));
     expect(pdf).toContain('GSM (ON REED SPACE)');
     expect(pdf).toContain(want.toFixed(1));
-    expect(pdf.join(' ')).toMatch(/GSM is an estimate on reed space/);
+    expect(pdf.join(' ')).not.toMatch(/Greige width/i);
     const xlsx = await recordXlsx(() => exportFabricXlsx(f, c, idx, { money: NO_MONEY }));
     const row = Object.fromEntries(xlsx.Summary.slice(1).map((r) => [r[0], r[1]]));
-    expect(row.GSM).toBeCloseTo(want, 1);
-    expect(row['GSM basis']).toMatch(/Reed space/);
+    expect(row['GSM (on reed space)']).toBeCloseTo(want, 1);
+    expect(row['Greige width (in)']).toBeUndefined();
     expect(whatsappText(f, c, idx, NO_MONEY)).toMatch(new RegExp(`GSM ${want.toFixed(1)} \\(on reed space\\)`));
+    expect(whatsappText(f, c, idx, NO_MONEY)).not.toMatch(/Width/);
     const d = detailedModel(f, c, idx, DETAILED_ALL);
     expect(d.figures.find((x) => /GSM/.test(x.label))).toMatchObject({ label: 'GSM (on reed space)', value: want.toFixed(1) });
-    expect(d.notes.join(' ')).toMatch(/on reed space because no greige width is set/);
+    expect(JSON.stringify(d)).not.toMatch(/Greige width/);
   });
-  it('with a greige width set, nothing changes', () => {
+  it('with no reed space, GSM stays blank', () => {
     const idx = caseIndex({});
-    const c = fabricCalc(idx.fabricsById.f_vn, idx);
-    expect(c.gsmReed).toBeNull();
-    expect(shareGsm(c)).toMatchObject({ value: c.gsm, onReed: false, label: 'GSM (estimate)' });
-  });
-  it('with neither width nor reed space, GSM stays blank', () => {
-    const idx = caseIndex({});
-    const c = fabricCalc({ ...idx.fabricsById.f_vn, greige_width_in: '', reed_space_in: '' }, idx);
+    const c = fabricCalc({ ...idx.fabricsById.f_vn, reed_space_in: '' }, idx);
     expect(shareGsm(c).value).toBeNull();
   });
 });

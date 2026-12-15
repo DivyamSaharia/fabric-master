@@ -164,7 +164,8 @@ describe('F12–F27', () => {
     expect(kvRow(c, 'Reed').sub).toBe('Other reeds: 88/2');
     expect(kvRow(c, 'Total ends').value).toBe('5,760');
     const g = cardOf('F16', { fabrics: ['PV Plain'] });
-    expect(kvRow(g, 'GSM').value).toBe(fmt.n(calcOf('f_pv').gsm, 1));
+    expect(kvRow(g, 'GSM (on reed space)').value).toBe(fmt.n(calcOf('f_pv').gsm, 1));
+    expect(calcOf('f_pv').gsm).toBeCloseTo(calcOf('f_pv').totalGpm / (60 * 0.0254), 9);
   });
   it('F17 metres per loom per day per group; F18 loom realisation', () => {
     const i = idx();

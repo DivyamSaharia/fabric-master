@@ -470,7 +470,7 @@ function FilterSheet({ open, onClose, filters, setFilters, idx, count, unit }) {
       </Section>
       <Section header="Ranges">
         <RangeRow label="TPM" min={f.tpmMin} max={f.tpmMax} onChange={(a, b) => up({ tpmMin: a, tpmMax: b })} />
-        <RangeRow label="GSM" min={f.gsmMin} max={f.gsmMax} onChange={(a, b) => up({ gsmMin: a, gsmMax: b })} />
+        <RangeRow label="GSM (on RS)" min={f.gsmMin} max={f.gsmMax} onChange={(a, b) => up({ gsmMin: a, gsmMax: b })} />
         <RangeRow label="RS" min={f.rsMin ?? ''} max={f.rsMax ?? ''} onChange={(a, b) => up({ rsMin: a, rsMax: b })} />
         <RangeRow label="₹ / pick" min={f.rMin} max={f.rMax} onChange={(a, b) => up({ rMin: a, rMax: b })} />
       </Section>
@@ -972,12 +972,7 @@ export function FabricDetail({ id, query }) {
         <Row label="Pick (PPI)" value={calc.ppi ?? '—'} />
         <Row label="Total ends" value={calc.totalEnds === null ? '—' : fmt.int(calc.totalEnds)} />
         <Row label="Reed space" value={calc.rs ? `${calc.rs}″` : '—'} />
-        <Row label="Greige width" value={calc.width ? `${calc.width}″` : '—'} />
-        <Row
-          label={calc.gsm === null && calc.gsmReed !== null ? 'GSM (on reed space)' : 'GSM'}
-          value={calc.gsm !== null ? fmt.n(calc.gsm, 1) : calc.gsmReed !== null ? fmt.n(calc.gsmReed, 1) : '—'}
-          valueSub={calc.gsm === null && calc.gsmReed !== null ? 'estimate: no greige width set' : undefined}
-        />
+        <Row label="GSM (on reed space)" value={calc.gsm !== null ? fmt.n(calc.gsm, 1) : '—'} />
         <Row label="Warp shortage" value={fabric.warp_shortage_pct !== '' && fabric.warp_shortage_pct !== undefined ? `${fabric.warp_shortage_pct}%` : '—'} />
         <Row label="Weft shortage" value={fabric.weft_shortage_pct !== '' && fabric.weft_shortage_pct !== undefined ? `${fabric.weft_shortage_pct}%` : '—'} />
         <Row label="Loom RPM (single panna)" value={calc.rpmSp ? `${fmt.int(calc.rpmSp)}${calc.rpmTempSp ? ' (temp)' : ''}` : '—'} valueSub={calc.rpmTempSp ? `master ${calc.masterRpmSp ? fmt.int(calc.masterRpmSp) : 'not set'}` : undefined} />
@@ -1405,7 +1400,7 @@ function RsDuplicate({ id, fabric }) {
       >
         {oldRs ? (
           <>
-            <Section header={fabric.name} footer={`Warp ends${num(fabric.greige_width_in) === null ? '' : ', greige width'}${price === null ? ' and sale rate' : ''} scale with RS. Everything else stays the same.`}>
+            <Section header={fabric.name} footer={`Warp ends${price === null ? ' and sale rate' : ''} scale with RS. Everything else stays the same.`}>
               <NumField label="New RS" required value={rsIn} onInput={setRsIn} suffix="in" placeholder={String(oldRs)} autofocus />
               <NumField label="Sale rate" hint="optional" prefix="₹" value={priceIn} onInput={setPriceIn} placeholder={plan && plan.price !== null ? String(plan.price) : ''} />
             </Section>
@@ -1751,7 +1746,6 @@ function FabricEditForm({ id, focus }) {
       <Section header="Construction" footer="Shortage % covers crimp and wastage.">
         <NumField label="Pick (PPI)" required value={f.ppi} onInput={up('ppi')} />
         <NumField label="Reed space" required value={f.reed_space_in} onInput={up('reed_space_in')} suffix="in" />
-        <NumField label="Greige width" value={f.greige_width_in} onInput={up('greige_width_in')} suffix="in" placeholder="optional" />
         <NumField label="Warp shortage" required value={f.warp_shortage_pct} onInput={up('warp_shortage_pct')} suffix="%" />
         <NumField label="Weft shortage" required value={f.weft_shortage_pct} onInput={up('weft_shortage_pct')} suffix="%" />
       </Section>
@@ -1806,7 +1800,7 @@ function FabricEditForm({ id, focus }) {
 
       <div class="result-bar" aria-live="polite">
         <div class="result-inner">
-          <div><div class="r-label">GSM</div><div class="r-value">{fmt.n(preview.gsm, 1)}</div></div>
+          <div><div class="r-label">GSM (RS)</div><div class="r-value">{fmt.n(preview.gsm, 1)}</div></div>
           <div><div class="r-label">{rfd ? 'RFD cost' : 'RM cost'}</div><div class="r-value">{fmt.rs(rfd ? preview.rfdCost : preview.rmCost)}</div></div>
           <div><div class="r-label">₹/pick w/o</div><div class="r-value">{fmt.pick(preview.realisationPerPick)}</div></div>
           <div><div class="r-label">With VATAV</div><div class="r-value accent">{fmt.pick(preview.realisationNetPerPick)}</div></div>

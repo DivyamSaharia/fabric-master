@@ -1069,7 +1069,6 @@ function ReviewCard(props) {
           <Row label="Weave" value={f.weave} />{amberOf('weave')}
           <Row label="Finish" value={f.finish} />{amberOf('finish')}
           {f.reed ? <><Row label="Reed" value={f.reed} />{amberOf('reed')}{crop('reed')}</> : null}
-          {f.greige_width !== null ? <><Row label="Greige width" value={`${f.greige_width}″`} />{amberOf('greige_width')}</> : null}
           <Row label="Shortage" value={`${f.warp_shortage}% warp · ${f.weft_shortage}% weft`} />
           {f.price !== null ? <><Row label="Selling price" value={fmt.rs(f.price)} valueSub="sale date today" />{amberOf('price')}</> : null}
           {f.loom_rpm !== null ? <><Row label="Loom RPM" value={String(f.loom_rpm)} />{amberOf('loom_rpm')}</> : null}

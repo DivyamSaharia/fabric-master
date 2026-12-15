@@ -116,14 +116,13 @@ export function Calculator() {
           <Row label={`Realisation per ${per}`} value={fmt.rs(c.realisationNetPerM)} valueSub="with VATAV" />
           <Row label="RM cost per greige m" value={fmt.rs(c.rmCost)} valueSub={c.totalGpm !== null ? `${fmt.n(c.totalGpm)} g per m, shortage in` : undefined} />
           {rfd ? <Row label="RFD cost" value={fmt.rs(c.rfdCost)} valueSub="per RFD m" /> : null}
-          {c.gsm !== null ? <Row label="GSM" value={fmt.n(c.gsm)} /> : null}
+          {c.gsm !== null ? <Row label="GSM (on reed space)" value={fmt.n(c.gsm)} /> : null}
           {pr ? <Row label={`Profit at ${unit.name}`} value={<span class={pr.profitPerPick === null ? '' : pr.profitPerPick >= 0 ? 'good' : 'bad'}>{fmt.signedPick(pr.profitPerPick)}</span>} valueSub={`per pick · cost ${fmt.pick(pr.costPerPick)}`} /> : null}
         </Section>
 
         <Section header="Construction">
           <NumField label="Reed space" value={s.rs} onInput={set('rs')} suffix="in" />
           <NumField label="Pick" value={s.pick} onInput={set('pick')} suffix="/in" />
-          <NumField label="Greige width" value={s.width} onInput={set('width')} suffix="in" hint="Optional, for GSM" />
         </Section>
 
         <Section header="Warp">

@@ -16,7 +16,7 @@ export const blankLine = (side, yarnId = '') => (side === 'warp'
 
 export function defaultCalcState(idx) {
   return {
-    price: '', rs: '', pick: '', width: '',
+    price: '', rs: '', pick: '',
     sw: SHORTAGE_DEFAULT, sf: SHORTAGE_DEFAULT, vatav: VATAV_DEFAULT,
     finish: 'Greige', rfdShort: '', processing: '', transport: '', brokering: '',
     unitId: 'auto', // the first unit with a cost per pick, worked out when shown (the master may still be loading)
@@ -50,7 +50,7 @@ export function calcInputs(s, idx) {
   const x = { ...idx, yarnsById, ratesByYarn, linesByFabric: { ...idx.linesByFabric, [CALC_ID]: lines }, tempPrices: {}, tempRates: {} };
   const rfd = s.finish === 'RFD';
   const fabric = {
-    id: CALC_ID, ppi: s.pick, reed_space_in: s.rs, greige_width_in: s.width,
+    id: CALC_ID, ppi: s.pick, reed_space_in: s.rs,
     warp_shortage_pct: s.sw, weft_shortage_pct: s.sf, vatav_pct: s.vatav, price: s.price, finish: rfd ? 'RFD' : 'Greige',
     rfd_shortage_pct: rfd ? s.rfdShort : '', processing_charge: rfd ? s.processing : '', transport_charge: rfd ? s.transport : '', brokering_pct: rfd ? s.brokering : '',
   };
@@ -166,7 +166,7 @@ export function pushPlan(s, idx, opts, newId) {
   const price = opts.savePrice ? num(s.price) : null;
   const fabric = {
     name: fabricBaseName(opts.name, s.rs), weave: opts.weave, design_note: String(opts.designNote || '').trim(), end_use: '', reed: '',
-    ppi: num(s.pick), reed_space_in: num(s.rs), greige_width_in: num(s.width) ?? '',
+    ppi: num(s.pick), reed_space_in: num(s.rs), greige_width_in: '',
     warp_shortage_pct: num(s.sw) ?? '', weft_shortage_pct: num(s.sf) ?? '',
     price: price ?? '', sale_date: price !== null ? opts.today : '', vatav_pct: num(s.vatav) ?? '',
     finish: rfd ? 'RFD' : 'Greige', rfd_shortage_pct: rfd ? num(s.rfdShort) ?? '' : '', processing_charge: rfd ? num(s.processing) ?? '' : '',
