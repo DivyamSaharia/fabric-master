@@ -33,14 +33,14 @@ const apiReply = (p, usage = { input_tokens: 6000, output_tokens: 300 }) => ({ s
 const F1 = (fabric = 'Poly Crepe 60 (RFD)') => proposal({ question: { type: 'F1', fabrics: [fabric] } });
 
 beforeEach(() => {
-  gas = loadCodeGs({ sheetsApi: false });
+  gas = loadCodeGs({ sheetsApi: !!globalThis.FM_SHEETS_API });
   key = gas.ctx.setup();
 });
 
 describe('v19 versions and limits (A13)', () => {
   it('backend 19, form chat-2, schema 16, answer cap 2,000, worst case 12,000 in and 2,000 out', () => {
     seedAll();
-    expect(gas.post({ action: 'ping', key }).backend).toBe(19);
+    expect(gas.post({ action: 'ping', key }).backend).toBe(20);
     expect(gas.ctx.AI_PROMPT_VERSION).toBe('chat-2');
     expect(gas.ctx.SCHEMA_VERSION).toBe('16');
     expect(gas.ctx.AI_MAX_OUT_TOKENS).toBe(2000);
@@ -257,7 +257,7 @@ describe('v19 read only on the server (2.7, I10)', () => {
     for (const action of ['saveSheetNames', 'deletePhoto', 'setReviewDays', 'addPerson', 'removePerson', 'renamePerson', 'saveExport', 'ai', 'people', 'aiStatus', 'chatNames', 'photo', 'perf']) expect(q({ action }).code, action).toBe('readonly');
     expect(JSON.stringify(tables())).toBe(before);
     expect(rowsOf('Change log').length).toBe(logBefore);
-    expect(q({ action: 'ping' }).backend).toBe(19);
+    expect(q({ action: 'ping' }).backend).toBe(20);
     expect(gas.ctx.REQ_.via).toBe('question');
     expect(q({ action: 'version' }).ok).toBe(true);
     expect(q({ action: 'bootstrap' }).tables.Fabrics.length).toBe(5);

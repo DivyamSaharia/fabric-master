@@ -3,8 +3,7 @@ import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, rev
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
-  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, setTempDelta, setTempPrice, setTempRate, setTempRpm, toast, useStore,
-} from '../store.js';
+  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, setTempDelta, setTempPrice, setTempRate, setTempRpm, toast, useStore, takeDraft } from '../store.js';
 import { readTry } from '../tryLink.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -1618,21 +1617,24 @@ function FabricEditForm({ id, focus }) {
   const existing = id ? idx.fabricsById[id] : null;
   // "Open in the full editor" from the Chatbot (1.37.0, V6): the card's values, read once
   const prefill = useMemo(() => { if (existing) return null; const p = local.get('fm.chat.prefill.v1', null); if (p) local.remove('fm.chat.prefill.v1'); return p && p.fabric ? p : null; }, []);
-  const [f, setF] = useState(() => ({ ...blankFabric(), ...baseFabric(existing || {}), ...(prefill ? prefill.fabric : {}) }));
-  const [lines, setLines] = useState(() => (existing ? (idx.linesByFabric[id] || []).map((l) => ({ ...l })) : prefill && prefill.lines && prefill.lines.length ? prefill.lines : [{ side: 'warp', yarn_id: '', ends: '' }, { side: 'weft', yarn_id: '', parts: 1, pattern: '' }]));
-  const [unitIds, setUnitIds] = useState(() => (existing ? unitsOf(id, idx).map((u) => u.id) : prefill && prefill.units ? prefill.units : []));
+  // 1.47.0: "Open" on a "Not saved" banner: the editor opens with the edits the Sheet refused, read once
+  const draft = useMemo(() => (existing ? takeDraft('fabric', id) : null), []);
+  const [f, setF] = useState(() => (draft ? { ...draft.f } : { ...blankFabric(), ...baseFabric(existing || {}), ...(prefill ? prefill.fabric : {}) }));
+  const [lines, setLines] = useState(() => (draft ? draft.lines.map((l) => ({ ...l })) : existing ? (idx.linesByFabric[id] || []).map((l) => ({ ...l })) : prefill && prefill.lines && prefill.lines.length ? prefill.lines : [{ side: 'warp', yarn_id: '', ends: '' }, { side: 'weft', yarn_id: '', parts: 1, pattern: '' }]));
+  const [unitIds, setUnitIds] = useState(() => (draft ? draft.unitIds.slice() : existing ? unitsOf(id, idx).map((u) => u.id) : prefill && prefill.units ? prefill.units : []));
   // Reeds (1.43.0): the list opens filled from the fabric's rows, else from its reed text, so the person saving sees it.
   const reedStart = useMemo(() => {
     if (existing) return reedsOf(id, idx).map((r) => ({ id: r.id, reed_count: String(r.reed_count), ends_per_dent: r.ends_per_dent, is_default: r.is_default }));
     const t = prefill && prefill.fabric ? prefill.fabric.reed : '';
     return (textToReeds(t, []) || []).map((r) => ({ id: null, reed_count: String(r.reed_count), ends_per_dent: r.ends_per_dent, is_default: true }));
   }, []);
-  const [reeds, setReeds] = useState(() => (reedStart.length || focus !== 'reed' ? reedStart : [{ id: null, reed_count: '', ends_per_dent: '', is_default: true }]));
+  const [reeds, setReeds] = useState(() => (draft ? draft.reeds.map((r) => ({ ...r })) : reedStart.length || focus !== 'reed' ? reedStart : [{ id: null, reed_count: '', ends_per_dent: '', is_default: true }]));
   // a reed text that is not a reed count, on a fabric without reed rows: kept as written until a reed is added
   const mismatch = existing ? reedMismatch(id, idx) : null;
   const unreadReed = existing && !reedStart.length && String(existing.reed ?? '').trim() !== '' && !parseReed(existing.reed) ? String(existing.reed).trim() : '';
   // Beam length typed per slot (unit + make + width), keyed by the slot's first loom group.
   const [beams, setBeams] = useState(() => {
+    if (draft) return { ...draft.beams };
     const m = {};
     for (const b of existing ? idx.beamsByFabric[id] || [] : []) if (num(b.beam_length_m) !== null) m[b.loom_group_id] = String(b.beam_length_m);
     return m;
@@ -1662,7 +1664,8 @@ function FabricEditForm({ id, focus }) {
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
   const snap = JSON.stringify([f, lines, unitIds, beams, reeds]);
-  if (startSnap.current === null) startSnap.current = snap;
+  // edits brought back from a refused save count as unsaved changes, so leaving asks first
+  if (startSnap.current === null) startSnap.current = draft ? '' : snap;
   const allowLeave = useLeaveGuard(snap !== startSnap.current);
 
   if (id && !existing) {
@@ -1692,7 +1695,7 @@ function FabricEditForm({ id, focus }) {
       const untouched = JSON.stringify(reeds) === JSON.stringify(reedStart);
       const keepAsIs = (unreadReed && !reeds.length) || (untouched && mismatch);
       const reedList = keepAsIs ? undefined : reeds.map((r) => ({ id: r.id || null, reed_count: String(r.reed_count ?? '').trim(), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: !!r.is_default }));
-      const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList);
+      const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList, { draft: { f, lines, unitIds, beams, reeds } });
       allowLeave();
       if (existing) back(`/fabric/${fid}`);
       else replace(`/fabric/${fid}`);

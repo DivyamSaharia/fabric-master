@@ -177,6 +177,53 @@ export const savedCopy = {
   },
 };
 
+// 1.47.0: edits waiting to be sent to the Sheet, in the order they were made, and saves the Sheet refused (until the
+// person dismisses them). { url, items, refused }. In IndexedDB like the copy, with localStorage as the fallback, so
+// they survive closing the app. Written before the edit shows on screen.
+const QUEUE_KEY = 'save-queue';
+const QUEUE_LOCAL = 'fm.saveQueue.v1';
+
+export const saveQueue = {
+  async get() {
+    let v = null;
+    try {
+      v = await idbDo('readonly', (s) => s.get(QUEUE_KEY));
+    } catch {
+      v = null;
+    }
+    const old = local.get(QUEUE_LOCAL);
+    const ok = (x) => x && Array.isArray(x.items);
+    if (ok(v) && ok(old)) return (Date.parse(old.at) || 0) > (Date.parse(v.at) || 0) ? old : v;
+    return ok(v) ? v : ok(old) ? old : null;
+  },
+  // Returns { ok, error }.
+  async set(value) {
+    const v = { ...value, at: new Date().toISOString() };
+    try {
+      await idbDo('readwrite', (s) => s.put(v, QUEUE_KEY));
+      local.remove(QUEUE_LOCAL);
+      return { ok: true };
+    } catch (e) {
+      try {
+        window.localStorage.setItem(QUEUE_LOCAL, JSON.stringify(v));
+        memory.set(QUEUE_LOCAL, v);
+        return { ok: true };
+      } catch (e2) {
+        memory.set(QUEUE_LOCAL, v);
+        return { ok: false, error: why(e2 || e) };
+      }
+    }
+  },
+  async remove() {
+    local.remove(QUEUE_LOCAL);
+    try {
+      await idbDo('readwrite', (s) => s.delete(QUEUE_KEY));
+    } catch {
+      /* nothing kept */
+    }
+  },
+};
+
 // Asks the browser not to clear the app's storage when the device runs low (no prompt on iPhone or Android).
 export function keepStorage() {
   try {

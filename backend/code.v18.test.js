@@ -19,7 +19,7 @@ const tables = () => gas.post({ action: 'bootstrap', key }).tables;
 const head = (name) => gas.ss.getSheetByName(name).data[0];
 
 beforeEach(() => {
-  gas = loadCodeGs({ sheetsApi: false });
+  gas = loadCodeGs({ sheetsApi: !!globalThis.FM_SHEETS_API });
   key = gas.ctx.setup();
 });
 
@@ -29,7 +29,7 @@ describe('v18 reeds', () => {
     expect(head('FabricReeds')).toEqual(['id', 'fabric_id', 'reed_count', 'ends_per_dent', 'is_default', 'sort', 'updated_at', 'updated_by']);
     expect(head('ReedStock')).toEqual(['id', 'unit_id', 'width_cm', 'reed_count', 'qty', 'updated_at', 'updated_by']);
     const b = gas.post({ action: 'bootstrap', key });
-    expect(b.meta.backend).toBe(19);
+    expect(b.meta.backend).toBe(20);
     expect(b.tables.FabricReeds.map((r) => [r.fabric_id, Number(r.reed_count), String(r.ends_per_dent), r.is_default])).toEqual([['f_crepe', 100, '', true], ['f_vn', 88, '', true], ['f_moss', 96, '', true], ['f_moss', 88, '2', false]]);
     expect(b.tables.ReedStock).toHaveLength(5);
   });

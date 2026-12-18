@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { aiMeta, aiStatus, canChat, chatRestoreItem, getIndex, listDeleted, me, people, refresh, resetDemo, reviewDaysNow, reviewInfo, saveSettings, setAiSettings, setReviewDays, testConnection, toast, useStore } from '../store.js';
+import { aiMeta, aiStatus, canChat, chatRestoreItem, getIndex, listDeleted, me, people, refresh, resetDemo, retrySaves, reviewDaysNow, reviewInfo, saveSettings, setAiSettings, setReviewDays, testConnection, toast, unsentEdits, useStore } from '../store.js';
 import { num } from '../calc.js';
 import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -8,7 +8,7 @@ import { HelpButton } from './guide.jsx';
 import { exportListXlsx, openWhatsAppText } from '../export/exports.js';
 import { computeRows } from './fabrics.jsx';
 
-export const APP_VERSION = '1.46.1';
+export const APP_VERSION = '1.47.0';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -324,6 +324,9 @@ export function Settings() {
       toast('Paste the web app URL and the API key first', 'error');
       return;
     }
+    // 1.47.0: edits waiting for this Sheet are never sent to another one
+    const waiting = unsentEdits();
+    if (waiting && (mode !== 'sheet' || url.trim() !== st.settings.url) && !(await askConfirm({ title: `${waiting} change${waiting === 1 ? ' is' : 's are'} not saved yet`, text: `They are on this phone, waiting to go to your current Google Sheet. Switching ${mode === 'sheet' ? 'to another Sheet' : 'to demo data'} throws them away.`, yes: 'Throw away and switch', danger: true }))) return;
     setBusy('save');
     await saveSettings({ mode, url: url.trim(), key: key.trim() });
     setBusy('');
@@ -365,6 +368,9 @@ export function Settings() {
             value={st.copy && st.copy.at ? `Saved ${new Date(st.copy.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not saved yet'}
             sub={st.copy && st.copy.ok === false ? `Couldn't save the latest copy: ${st.copy.error}` : st.copy && st.copy.at ? 'Shown at once when the app opens, and when there is no signal' : 'Open the app once with a signal to keep a copy'}
           />
+        ) : null}
+        {st.settings.mode === 'sheet' && st.save.pending ? (
+          <Row label="Not saved yet" value={`${st.save.pending} change${st.save.pending === 1 ? '' : 's'}`} sub={st.save.error ? `${st.save.error} Kept on this device and sent by itself.` : 'Being sent now'} onClick={() => retrySaves()} chevron />
         ) : null}
         {st.status.error ? <Row label="Last error" sub={st.status.error} /> : null}
         <Row label="Reload from the Sheet" onClick={async () => { setBusy('refresh'); await refresh(); setBusy(''); toast('Reloaded'); }} value={busy === 'refresh' ? <span class="spinner" /> : undefined} chevron />

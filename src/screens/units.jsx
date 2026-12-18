@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fabricCalc, fmt, isTpm, num, spindlesForUnit, tfoEff, tfoOutput, truthy, yarnDenier } from '../calc.js';
-import { deleteSpeed, deleteUnit, getIndex, saveSpeed, saveUnit, toast, useStore } from '../store.js';
+import { deleteSpeed, deleteUnit, getIndex, saveSpeed, saveUnit, toast, useStore, takeDraft } from '../store.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { PanBlocks } from './fabrics.jsx';
@@ -261,11 +261,13 @@ function UnitEditForm({ id, focus }) {
   useStore();
   const idx = getIndex();
   const existing = id ? idx.unitsById[id] : null;
-  const [u, setU] = useState(() => ({ ...blankUnit(), ...(existing || {}), has_tfo: existing ? truthy(existing.has_tfo) : false }));
-  const [groups, setGroups] = useState(() => (existing ? (idx.loomGroupsByUnit[id] || []).map((g) => ({ ...g })) : []));
-  const [types, setTypes] = useState(() => (existing ? (idx.tfoTypesByUnit[id] || []).map((t) => ({ ...t })) : []));
+  // 1.47.0: "Open" on a "Not saved" banner: the edits the Sheet refused, read once
+  const draft = useMemo(() => (existing ? takeDraft('unit', id) : null), []);
+  const [u, setU] = useState(() => (draft ? { ...draft.u } : { ...blankUnit(), ...(existing || {}), has_tfo: existing ? truthy(existing.has_tfo) : false }));
+  const [groups, setGroups] = useState(() => (draft ? draft.groups.map((g) => ({ ...g })) : existing ? (idx.loomGroupsByUnit[id] || []).map((g) => ({ ...g })) : []));
+  const [types, setTypes] = useState(() => (draft ? draft.types.map((t) => ({ ...t })) : existing ? (idx.tfoTypesByUnit[id] || []).map((t) => ({ ...t })) : []));
   // Reed stock (1.43.0): one list per loom width of the unit
-  const [stock, setStock] = useState(() => (existing ? ((idx.reedStockByUnit || {})[id] || []).map((r) => ({ id: r.id, width_cm: num(r.width_cm), reed_count: String(r.reed_count ?? ''), qty: String(r.qty ?? '') })).sort((a, b) => a.width_cm - b.width_cm || Number(a.reed_count) - Number(b.reed_count)) : []));
+  const [stock, setStock] = useState(() => (draft ? draft.stock.map((r) => ({ ...r })) : existing ? ((idx.reedStockByUnit || {})[id] || []).map((r) => ({ id: r.id, width_cm: num(r.width_cm), reed_count: String(r.reed_count ?? ''), qty: String(r.qty ?? '') })).sort((a, b) => a.width_cm - b.width_cm || Number(a.reed_count) - Number(b.reed_count)) : []));
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (focus !== 'reeds') return;
@@ -274,7 +276,7 @@ function UnitEditForm({ id, focus }) {
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
   const snap = JSON.stringify([u, groups, types, stock]);
-  if (startSnap.current === null) startSnap.current = snap;
+  if (startSnap.current === null) startSnap.current = draft ? '' : snap;
   const allowLeave = useLeaveGuard(snap !== startSnap.current);
   const up = (k) => (v) => setU((x) => ({ ...x, [k]: v }));
   if (id && !existing) {
@@ -311,6 +313,7 @@ function UnitEditForm({ id, focus }) {
         groups.map((g) => ({ ...g, reed_width_cm: num(g.reed_width_cm) ?? '', looms: num(g.looms) ?? '' })),
         u.has_tfo ? types.map((t) => ({ ...t, machines: num(t.machines) ?? '', spindles_per_side: num(t.spindles_per_side) ?? '', efficiency: num(t.efficiency) ?? '' })) : [],
         stock.filter((r) => String(r.reed_count).trim() !== '' || String(r.qty).trim() !== ''),
+        { draft: { u, groups, types, stock } },
       );
       allowLeave();
       if (existing) back(`/unit/${uid}`);

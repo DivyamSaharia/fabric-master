@@ -27,6 +27,7 @@ export const TOPICS = [
       'Your key is only for you. Do not forward it.',
       'Every change you save reaches everyone else within a minute.',
       'The app keeps a copy of the data on your phone. It opens at once, and still shows your fabrics with no signal.',
+      'An edit shows at once. **Saving…** and then **Saved** appear under the top bar while it goes to the Sheet.',
       'Your name is kept with each change, under **Settings** → **Recent changes**.',
     ],
     related: ['video', 'find', 'fabric', 'words'],
@@ -526,6 +527,8 @@ export const TOPICS = [
       ['Profit shows ₹ —.', 'The unit has no cost per pick. Add it on the Units tab.'],
       ['I cannot see a change someone made.', 'Open **Settings** and tap **Reload from the Sheet**.'],
       ['It says No connection to your Google Sheet.', 'The app shows the copy saved on this phone, with the time it was last updated. Tap **Retry** when you have a signal. The app also tries again by itself when the signal comes back.'],
+      ['It says Not saved yet.', 'Your change waits on this phone, even if you close the app. It goes by itself when the Sheet can be reached. Tap **Retry** to try now.'],
+      ['It says Not saved: someone changed it on another device.', 'The Sheet kept the other change. Tap **Open edits** to see your edits again, check them against what is there now, and save.'],
       ['The app still looks old after an update.', 'Close the app fully and open it again. Do this twice if needed.'],
       ['A unit is missing in the Planner.', 'It has no loom groups. Add them on the unit page.'],
       ['I lost my key.', 'Ask the owner to make you a new one in **Settings** → **People with access**.'],
@@ -565,6 +568,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.47.0', 'Faster saving: an edit to a fabric, yarn, unit, rate or plan shows at once and saves in the background. Saving… and Saved show under the top bar. With no signal, edits wait on your phone and go by themselves, even after you close the app. If the Sheet refuses one, a Not saved strip opens your edits again. New fabrics, new yarns, deletes and the Chatbot still wait for the Sheet.'],
   ['1.46.1', 'Quick calculator: a bar at the bottom with ₹ per pick, RM cost and loom realisation per day. Add a loom RPM and single or double panna. VATAV sits with the sale rate, and shortage with each yarn. Profit is gone.'],
   ['1.46.0', 'Quick calculator on the Fabrics tab: work out ₹ per pick without adding the fabric. Type a target ₹ per pick and the sale rate fills in. Push to master adds the fabric and any typed yarns in one go. Try a sale rate on a fabric also takes a target ₹ per pick. Greige width is gone: GSM is now worked out on reed space everywhere.'],
   ['1.45.0', 'A video guide with chapters, subtitles and speed, in the Guide and Settings. A TPM yarn\'s name is now built from its base yarn, TPM and twist.'],

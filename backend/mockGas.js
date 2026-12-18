@@ -36,13 +36,16 @@ class Range {
   }
 }
 
+let sheetSeq = 0;
 class Sheet {
   constructor(name) {
     this.name = name;
     this.data = [];
     this.formatCalls = 0;
+    this.sheetId = (sheetSeq += 1) * 100;
   }
   getName() { return this.name; }
+  getSheetId() { return this.sheetId; }
   cell(r, c) { return (this.data[r - 1] && this.data[r - 1][c - 1] !== undefined) ? this.data[r - 1][c - 1] : ''; }
   put(r, c, v) {
     while (this.data.length < r) this.data.push([]);
@@ -102,6 +105,7 @@ function apiValues(sheet, tz = 330) {
 // opts.sheetsApi: the "Sheets" advanced service is switched on in the script project.
 export function loadCodeGs(opts = {}) {
   const props = {};
+  const cache = new Map();
   const files = {};
   const folders = {};
   const books = {};
@@ -151,7 +155,9 @@ export function loadCodeGs(opts = {}) {
         return { getResponseCode: () => status, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body || {})) };
       },
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), getProperties: () => ({ ...props }), setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
+    // v20: the script cache (no expiry in tests); gas.cache is the Map
+    CacheService: { getScriptCache: () => ({ get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => { cache.set(k, String(v)); }, remove: (k) => { cache.delete(k); } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
     // v17: time-based triggers (aiTestRun continues itself); gas.triggers lists the live ones
     ScriptApp: {
@@ -188,10 +194,50 @@ export function loadCodeGs(opts = {}) {
     Logger: { log() {} },
     console: { log() {}, error: console.error },
   };
-  const calls = { batchGet: 0 };
+  const calls = { batchGet: 0, batchUpdate: 0, get: 0, requests: [] };
   if (opts.sheetsApi) {
     ctx.Sheets = {
       Spreadsheets: {
+        // v20
+        get: (id) => {
+          calls.get += 1;
+          if (id !== 'ss1') throw new Error('wrong spreadsheet');
+          return { sheets: sheets.map((s) => ({ properties: { sheetId: s.sheetId, title: s.name } })) };
+        },
+        // v20: applied all or nothing, like the real API (a bad request leaves every tab as it was)
+        batchUpdate: (resource, id) => {
+          calls.batchUpdate += 1;
+          if (id !== 'ss1') throw new Error('wrong spreadsheet');
+          if (opts.failUpdate) { const f = opts.failUpdate; opts.failUpdate = null; throw new Error(f); }
+          calls.requests.push(resource.requests);
+          const copies = new Map(sheets.map((s) => [s.sheetId, s.data.map((r) => r.slice())]));
+          const byId = (sid) => { const s = sheets.find((x) => x.sheetId === sid); if (!s) throw new Error(`Invalid requests: No grid with id: ${sid}`); return s; };
+          const val = (c) => { const u = c && c.userEnteredValue; if (!u) return ''; if ('stringValue' in u) return u.stringValue; if ('numberValue' in u) return u.numberValue; if ('boolValue' in u) return u.boolValue; throw new Error('unexpected cell'); };
+          try {
+            for (const rq of resource.requests) {
+              if (rq.updateCells) {
+                const sh = byId(rq.updateCells.start.sheetId);
+                if (rq.updateCells.fields !== 'userEnteredValue') throw new Error('fields');
+                rq.updateCells.rows.forEach((row, i) => row.values.forEach((c, j) => sh.put(rq.updateCells.start.rowIndex + 1 + i, rq.updateCells.start.columnIndex + 1 + j, val(c))));
+              } else if (rq.deleteDimension) {
+                const r = rq.deleteDimension.range;
+                if (r.dimension !== 'ROWS') throw new Error('dimension');
+                byId(r.sheetId).data.splice(r.startIndex, r.endIndex - r.startIndex);
+              } else if (rq.appendCells) {
+                const sh = byId(rq.appendCells.sheetId);
+                let at = sh.getLastRow();
+                for (const row of rq.appendCells.rows) {
+                  at += 1;
+                  row.values.forEach((c, j) => sh.put(at, j + 1, val(c)));
+                }
+              } else throw new Error(`unknown request ${Object.keys(rq)[0]}`);
+            }
+          } catch (e) {
+            for (const s of sheets) if (copies.has(s.sheetId)) s.data = copies.get(s.sheetId);
+            throw e;
+          }
+          return {};
+        },
         Values: {
           batchGet: (id, args) => {
             calls.batchGet += 1;
@@ -212,7 +258,7 @@ export function loadCodeGs(opts = {}) {
   vm.createContext(ctx);
   // a plain path: under jsdom, URL is jsdom's own and fs won't take it
   const here = decodeURIComponent(String(import.meta.url).replace(/^file:\/\//, ''));
-  vm.runInContext(fs.readFileSync(here.replace(/[^/]*$/, 'Code.gs'), 'utf8'), ctx);
+  vm.runInContext(opts.source || fs.readFileSync(here.replace(/[^/]*$/, 'Code.gs'), 'utf8'), ctx);
   const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).getContent());
-  return { ctx, ss, sheets, props, files, post, calls, fetch, books, zips, root, triggers };
+  return { ctx, ss, sheets, props, cache, files, post, calls, fetch, books, zips, root, triggers, opts };
 }

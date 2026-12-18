@@ -1,9 +1,12 @@
-// App state: tables, settings, connection status. Every change goes to the backend first;
-// the phone only updates once the Sheet (or demo store) has accepted it.
+// App state: tables, settings, connection status.
+// 1.47.0: an edit to something already in the Sheet shows at once and is sent in the background, through an ordered
+// queue kept on the device (unsent edits survive closing the app and go when it opens again). New fabrics, new yarns,
+// deletes and Chatbot saves still wait for the Sheet, as before. `confirmed` is what the Sheet holds as far as this
+// device knows; state.tables is that plus the queued edits.
 import { useEffect, useState } from 'preact/hooks';
 import { baseFabric, buildIndex, fabricLabel, fmt, isTpm, masterRateRow, num, reviewDays, stripRs, tpmDelta, tpmYarnName, truthy } from './calc.js';
-import { applyOps, demoBackend, sheetBackend } from './api.js';
-import { keepStorage, local, savedCopy } from './storage.js';
+import { applyOps, checkSaveV17, demoBackend, sheetBackend } from './api.js';
+import { keepStorage, local, savedCopy, saveQueue } from './storage.js';
 import { emptyTables, newId, today } from './schema.js';
 import { saleDeletePlan, saleSaveOps } from './saleRates.js';
 import { compressImage } from './photos.js';
@@ -46,6 +49,10 @@ let state = {
   // the copy kept on this device: { ok, at, where, error }
   copy: null,
   toast: null,
+  // 1.47.0: the save indicator. phase: 'idle' | 'saving' | 'saved' | 'waiting' (not sent yet: no signal, or the Sheet
+  // was busy; tried again by itself) | 'paused' (the key was not accepted). pending: edits still to send.
+  // refused: saves the Sheet refused, newest first: [{ id, at, label, error, reopen }]
+  save: { phase: 'idle', pending: 0, error: '', refused: [] },
 };
 let backend = demoBackend();
 // Bumped before and after every write, so a reload that started before a save
@@ -59,6 +66,18 @@ let known = null;
 let legacy = false;
 let lastFull = 0;
 let indexCache = { tables: null, temp: null, tp: null, td: null, tr: null, idx: null };
+// 1.47.0: the tables as the Sheet holds them (as far as this device knows) and the edits waiting to be sent
+let confirmed = emptyTables();
+let queue = [];
+let refusedList = [];
+let draining = null;
+let lastError = '';
+let authPaused = false;
+let retryTimer = null;
+let retries = 0;
+let savedTimer = null;
+// the editor to open again with a refused save's edits: { kind, id, draft }
+let reopenDraft = null;
 
 function set(patch) {
   state = { ...state, ...patch };
@@ -222,10 +241,10 @@ export async function saveTpmTempToMaster(tpmId, withBase = true) {
     const existing = (idx.ratesByYarn[plan.base.id] || []).find((r) => String(r.effective_date).slice(0, 10) === date);
     ops.push({ op: 'upsert', table: 'YarnRates', rows: [{ id: existing ? existing.id : newId('r'), yarn_id: plan.base.id, rate: plan.newBase, effective_date: date, reviewed_on: '' }] });
   }
-  await commit(ops);
+  await queueSave(ops, { label: plan.saveBase ? `Rate of ${plan.base.name}` : `Delta of ${plan.yarn.name}`, reopen: { path: `/yarn/${tpmId}` } });
   if (plan.saveDelta) clearTempDelta(tpmId);
   if (plan.saveBase) clearTempRate(plan.base.id);
-  toast(plan.saveDelta && plan.saveBase ? 'Base rate and delta saved' : plan.saveBase ? 'Base rate saved' : 'Delta saved');
+  savedToast(plan.saveDelta && plan.saveBase ? 'Base rate and delta saved' : plan.saveBase ? 'Base rate saved' : 'Delta saved');
   return plan;
 }
 
@@ -235,7 +254,7 @@ export async function saveTempRateToMaster(yarnId) {
   const yarn = idx.yarnsById[yarnId];
   const rate = state.tempRates[yarnId];
   if (!yarn || !rate) return;
-  await saveYarn(yarn, rate, today());
+  await saveYarn(yarn, rate, today(), { label: `Rate of ${yarn.name}`, reopen: { path: `/yarn/${yarnId}` } });
   clearTempRate(yarnId);
 }
 
@@ -269,11 +288,12 @@ export async function saveFabricTempYarns(sources) {
   for (const b of plan.bases) ops.push(...yarnOps(b.yarn, b.rate, today(), idx).ops.filter((o) => o.table === 'YarnRates'));
   if (plan.tpms.length) ops.push({ op: 'upsert', table: 'Yarns', rows: plan.tpms.map((t) => ({ ...t.yarn, tpm_delta: t.newDelta })) });
   if (!ops.length) return plan;
-  await commit(ops);
+  const n = plan.bases.length + plan.tpms.length;
+  const first = plan.bases.length ? plan.bases[0].yarn : plan.tpms[0].yarn;
+  await queueSave(ops, { label: n === 1 ? `Rate of ${first.name}` : `${n} yarn rate changes`, reopen: { path: `/yarn/${first.id}` } });
   for (const b of plan.bases) clearTempRate(b.yarn.id);
   for (const t of plan.tpms) clearTempDelta(t.yarn.id);
-  const n = plan.bases.length + plan.tpms.length;
-  toast(n === 1 ? 'Yarn rate saved' : `${n} yarn rate changes saved`);
+  savedToast(n === 1 ? 'Yarn rate saved' : `${n} yarn rate changes saved`);
   return plan;
 }
 
@@ -378,9 +398,9 @@ export async function saveTempRpmToMaster(fabricId) {
   const row = { ...fabric };
   if (num(t.sp) !== null) row.loom_rpm = num(t.sp);
   if (num(t.dp) !== null) row.loom_rpm_dp = num(t.dp);
-  await saveFabric(row, lines, units);
+  await saveFabric(row, lines, units, undefined, undefined, { label: `Loom RPM of ${fabricName(fabricId, idx)}`, reopen: { path: `/fabric/${fabricId}` }, quiet: true });
   clearTempRpm(fabricId);
-  toast('Loom RPM saved');
+  savedToast('Loom RPM saved');
 }
 
 // Sale date for a price saved today: India time, whatever the device clock's zone.
@@ -394,7 +414,7 @@ export async function saveTempPriceToMaster(fabricId) {
   if (!fabric || !price) return;
   const lines = idx.linesByFabric[fabricId] || [];
   const units = (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id);
-  await saveFabric({ ...fabric, price, sale_date: todayIst() }, lines, units);
+  await saveFabric({ ...fabric, price, sale_date: todayIst() }, lines, units, undefined, undefined, { label: `Sale rate of ${fabricName(fabricId, idx)}`, reopen: { path: `/fabric/${fabricId}` } });
   clearTempPrice(fabricId);
 }
 
@@ -437,6 +457,8 @@ async function keepCopy(tables, meta, version) {
   const r = await savedCopy.set({ tables, meta, at, version: version || null });
   set({ copy: { ...r, at: r.ok ? at : state.copy && state.copy.ok ? state.copy.at : null } });
 }
+// 1.47.0: a save does not wait for the device copy to be written
+const keepCopySoon = (tables, meta, version) => { keepCopy(tables, meta, version).catch(() => {}); };
 
 const later = (a, b) => (!a ? b || null : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b);
 
@@ -453,14 +475,20 @@ export async function init() {
     lastFull = Date.parse(cached.at) || 0;
   }
   const seen = cached ? later(cached.at, local.get(CHECKED_KEY)) : null;
+  if (cached) confirmed = { ...emptyTables(), ...cached.tables };
+  // edits not sent before the app was closed: shown at once and sent now (only for the Sheet they were made on)
+  await loadQueue(b.mode === 'sheet' ? settings.url : null);
+  if (b !== backend) return;
   set({
     settings,
-    tables: cached ? { ...emptyTables(), ...cached.tables } : state.tables,
+    tables: cached ? display() : state.tables,
     meta: cached ? cached.meta || {} : {},
     status: { loading: !cached, error: null, lastSync: seen },
     copy: cached ? { ok: true, at: cached.at } : null,
+    save: saveStatus(),
   });
   if (b.mode === 'sheet') keepStorage();
+  if (queue.length) drain();
   await sync();
 }
 
@@ -482,7 +510,10 @@ export async function refresh() {
       const at = new Date().toISOString();
       known = version || null;
       lastFull = Date.now();
-      set({ tables, meta, status: { loading: false, error: null, lastSync: at } });
+      confirmed = tables;
+      authPaused = false; // the key works (again): what waited goes now
+      set({ tables: display(), meta, status: { loading: false, error: null, lastSync: at }, save: saveStatus() });
+      if (queue.length && !draining) drain();
       if (b.mode === 'sheet') {
         local.set(CHECKED_KEY, at);
         await keepCopy(tables, meta, known);
@@ -493,7 +524,10 @@ export async function refresh() {
       // The key no longer works (wrong, or the owner removed this person): drop the saved copy too.
       resetSync();
       await savedCopy.remove();
-      set({ tables: emptyTables(), meta: {}, copy: null, status: { loading: false, error: e.message, lastSync: null } });
+      confirmed = emptyTables();
+      // queued edits stay on the device (a new key for the same Sheet sends them), but nothing is sent meanwhile
+      authPaused = queue.length > 0;
+      set({ tables: emptyTables(), meta: {}, copy: null, status: { loading: false, error: e.message, lastSync: null }, save: saveStatus() });
     } else if (b === backend) set({ status: { ...state.status, loading: false, error: e.message } });
   } finally {
     inflight -= 1;
@@ -560,9 +594,13 @@ export function startAutoSync({ everyMs = 60000, staleMs = 15000 } = {}) {
     if (busy() || (state.status.loading && !state.status.error)) return;
     if (stale(ms)) sync();
   };
-  const onWake = () => check(staleMs);
-  // the signal is back: try at once rather than at the next minute
+  const onWake = () => {
+    if (queue.length && !authPaused) retrySaves();
+    check(staleMs);
+  };
+  // the signal is back: try at once rather than at the next minute (queued edits first)
   const onOnline = () => {
+    if (queue.length && !authPaused) retrySaves();
     if (!busy()) sync();
   };
   document.addEventListener('visibilitychange', onWake);
@@ -583,13 +621,19 @@ export async function saveSettings(settings) {
   local.set(SETTINGS_KEY, next);
   backend = makeBackend(next);
   resetSync();
-  set({ settings: next, tables: emptyTables(), copy: null, status: { loading: true, error: null, lastSync: null } });
+  confirmed = emptyTables();
+  // 1.47.0: edits waiting for one Sheet are never sent to another (Settings asks first, unsentEdits())
+  if (backend.mode !== 'sheet' || prev.url !== next.url) await dropQueue();
+  authPaused = false;
+  lastError = '';
+  set({ settings: next, tables: emptyTables(), copy: null, status: { loading: true, error: null, lastSync: null }, save: saveStatus() });
   // a copy from another Sheet or key must never show up for this one
   if (backend.mode !== 'sheet' || prev.url !== next.url || prev.key !== next.key) {
     local.remove(CHECKED_KEY);
     await savedCopy.remove();
   }
   await refresh();
+  if (queue.length) drain();
 }
 
 export async function testConnection(url, key) {
@@ -602,8 +646,12 @@ export function resetDemo() {
 }
 
 // extra (1.37.0): { via: 'chat', expect: [{ table, id, updated_at }] } for a save from the Chatbot (S9, S10).
+// 1.47.0: a save that waits for the Sheet (new fabrics and yarns, deletes, the Chatbot, and everything in demo mode).
+// Edits still in the queue go first, so the Sheet gets them in the order they were made; with no signal it fails as
+// before. Only the saved rows are applied (no full load), and the device copy is written without waiting for it.
 export async function commit(ops, extra) {
   if (!ops.length) return;
+  await flushQueue();
   mutationSeq += 1;
   try {
     let applied;
@@ -617,14 +665,244 @@ export async function commit(ops, extra) {
       if (/Unknown table (FabricReeds|ReedStock)/.test(e.message || '')) throw new Error('Update the script in your Google Sheet to save reeds.');
       throw e;
     }
-    const tables = applyOps(state.tables, applied || ops);
-    set({ tables });
+    confirmed = applyOps(confirmed, applied || ops);
+    set({ tables: display() });
     // no full load after a save: the Sheet sent back the saved rows, and noteWrite has kept the version
-    if (backend.mode === 'sheet') await keepCopy(tables, state.meta, known);
+    if (backend.mode === 'sheet') keepCopySoon(confirmed, state.meta, known);
   } finally {
     mutationSeq += 1;
   }
 }
+
+// ---------- the save queue (1.47.0) ----------
+// queueSave(ops, meta): an edit to rows already in the Sheet. Checked on the device first (the same checks the Sheet
+// runs, so most refusals still show at once in the editor), written to device storage, shown, then sent in order.
+// Demo mode has no network: it saves at once. meta: { label, reopen: { kind, id, path, draft } } for the banner when
+// the Sheet refuses it. Each item carries a saveId (backend v20 never writes one twice) and guard: the rows it changes
+// with "last edited" as the Sheet had them when the edit was made (G1: refused only if it would overwrite a change).
+
+// queued edits show on top of the Sheet's rows; not after a key was refused on load (the tables are emptied then)
+const emptied = () => Object.values(confirmed).every((rows) => !rows || !rows.length);
+const display = () => (authPaused && emptied() ? confirmed : queue.reduce((t, item) => applyOps(t, item.ops), confirmed));
+const backendVersion = () => num(state.meta && state.meta.backend) ?? 0;
+
+function saveStatus(phase) {
+  const pending = queue.length;
+  let p = phase;
+  if (!p) {
+    if (authPaused && pending) p = 'paused';
+    else if (pending) p = lastError ? 'waiting' : 'saving';
+    else p = state.save && state.save.phase === 'saved' ? 'saved' : 'idle';
+  }
+  return { phase: p, pending, error: lastError, refused: refusedList };
+}
+
+async function persistQueue() {
+  if (backend.mode !== 'sheet') return;
+  if (!queue.length && !refusedList.length) await saveQueue.remove();
+  else await saveQueue.set({ url: state.settings.url, items: queue, refused: refusedList });
+}
+
+async function loadQueue(url) {
+  queue = [];
+  refusedList = [];
+  if (!url) return;
+  const v = await saveQueue.get();
+  if (!v || v.url !== url) return;
+  queue = (v.items || []).filter((i) => i && Array.isArray(i.ops));
+  refusedList = (v.refused || []).slice(0, 5);
+}
+
+async function dropQueue() {
+  queue = [];
+  refusedList = [];
+  lastError = '';
+  await saveQueue.remove();
+}
+
+// The rows an edit changes that the Sheet already has, with their "last edited" as the Sheet had it.
+function guardFor(ops) {
+  const pendingNew = new Set();
+  for (const item of queue) for (const op of item.ops) if (op.op === 'upsert') for (const r of op.rows) if (!(confirmed[op.table] || []).some((x) => x.id === r.id)) pendingNew.add(`${op.table}:${r.id}`);
+  const out = new Map();
+  for (const op of ops) {
+    const ids = op.op === 'upsert' ? op.rows.map((r) => r.id) : op.ids || [];
+    const byId = new Map((confirmed[op.table] || []).map((r) => [r.id, r]));
+    for (const id of ids) {
+      const k = `${op.table}:${id}`;
+      const row = byId.get(id);
+      if (!row || pendingNew.has(k) || out.has(k)) continue;
+      out.set(k, { table: op.table, id, updated_at: String(row.updated_at || '') });
+    }
+  }
+  return [...out.values()];
+}
+
+export async function queueSave(ops, meta = {}) {
+  if (!ops.length) return;
+  if (backend.mode !== 'sheet') {
+    await commit(ops);
+    return;
+  }
+  checkSaveV17(state.tables, ops, {});
+  const item = { id: newId('q'), at: new Date().toISOString(), ops, guard: guardFor(ops), label: meta.label || '', reopen: meta.reopen || null };
+  queue = [...queue, item];
+  await persistQueue();
+  if (savedTimer) clearTimeout(savedTimer);
+  set({ tables: display(), save: saveStatus() });
+  drain();
+}
+
+const TRANSIENT = /no connection|no answer|timed out|timeout|lock|too many|try again|server error|service|unexpected reply|quota|internal|rate limit|unavailable/i;
+// A refusal is an answer from the Sheet (the save can't go as it is); anything else is tried again.
+export function isRefusal(e) {
+  const code = e && e.code;
+  if (code === 'refused' || code === 'stale' || code === 'owner' || code === 'readonly') return true;
+  if (code === 'busy' || code === 'timeout' || code === 'auth') return false;
+  if (code) return true;
+  return !TRANSIENT.test((e && e.message) || ''); // backend v19 sends no code with a refusal
+}
+
+const RETRY_S = [3, 8, 20, 45, 90, 120];
+function scheduleRetry() {
+  if (retryTimer) clearTimeout(retryTimer);
+  const s = RETRY_S[Math.min(retries, RETRY_S.length - 1)];
+  retries += 1;
+  retryTimer = setTimeout(() => { retryTimer = null; drain(); }, s * 1000);
+}
+
+// After a confirmed save, later queued edits of the same rows expect the new "last edited" (they were made on top).
+function moveGuards(applied, before) {
+  const moved = new Map();
+  for (const op of applied || []) if (op.op === 'upsert') for (const r of op.rows || []) moved.set(`${op.table}:${r.id}`, String(r.updated_at || ''));
+  if (!moved.size) return;
+  for (const item of queue) {
+    for (const g of item.guard || []) {
+      const k = `${g.table}:${g.id}`;
+      if (moved.has(k) && g.updated_at === (before.get(k) ?? g.updated_at)) g.updated_at = moved.get(k);
+    }
+  }
+}
+
+function friendly(e) {
+  const m = String((e && e.message) || 'The Sheet refused it.');
+  if (e && e.code === 'stale') return /Deleted/.test(m) ? 'It was deleted on another device.' : 'Someone changed it on another device since.';
+  return m;
+}
+
+async function refuse(item, e) {
+  queue = queue.filter((x) => x !== item);
+  refusedList = [{ id: item.id, at: new Date().toISOString(), label: item.label || 'An edit', error: friendly(e), reopen: item.reopen }, ...refusedList].slice(0, 5);
+  await persistQueue();
+  // the Sheet holds something this device has not seen: the next check loads in full
+  known = null;
+  set({ tables: display(), save: saveStatus() });
+}
+
+// Sends queued edits one at a time, in order. Stops at the first one that can't be sent now (no signal, busy) and tries
+// again by itself; a refused one is taken out (the screen goes back to what the Sheet holds) and the rest go on.
+function drain() {
+  if (draining) return draining;
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  draining = (async () => {
+    let refusedAny = false;
+    try {
+      while (queue.length && !authPaused && backend.mode === 'sheet') {
+        const item = queue[0];
+        set({ save: saveStatus(lastError ? 'waiting' : 'saving') });
+        const extra = { saveId: item.id };
+        if (backendVersion() >= 20 && item.guard && item.guard.length) extra.guard = item.guard;
+        const b = backend;
+        let data;
+        mutationSeq += 1;
+        try {
+          data = await b.batchQueued(item.ops, extra);
+        } catch (e) {
+          if (b !== backend) break;
+          if (e.code === 'auth') {
+            authPaused = true;
+            lastError = e.message;
+            set({ tables: display(), save: saveStatus() });
+            break;
+          }
+          if (isRefusal(e)) {
+            refusedAny = true;
+            await refuse(item, e);
+            continue;
+          }
+          lastError = e.message || 'Not sent yet';
+          set({ save: saveStatus('waiting') });
+          scheduleRetry();
+          break;
+        } finally {
+          mutationSeq += 1;
+        }
+        if (b !== backend || queue[0] !== item) break;
+        const before = new Map();
+        for (const op of data.ops || []) if (op.op === 'upsert') for (const r of op.rows || []) { const old = (confirmed[op.table] || []).find((x) => x.id === r.id); before.set(`${op.table}:${r.id}`, String((old && old.updated_at) || '')); }
+        confirmed = applyOps(confirmed, data.ops && data.ops.length ? data.ops : item.ops);
+        moveGuards(data.ops, before);
+        if (data.repeated) known = null; // sent twice (the first answer was lost): load in full next time
+        queue = queue.slice(1);
+        lastError = '';
+        retries = 0;
+        await persistQueue();
+        set({ tables: display(), save: saveStatus(queue.length ? 'saving' : 'saved') });
+        keepCopySoon(confirmed, state.meta, known);
+      }
+    } finally {
+      draining = null;
+    }
+    if (!queue.length && state.save.phase === 'saved') {
+      if (savedTimer) clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => { if (!queue.length && state.save.phase === 'saved') set({ save: saveStatus('idle') }); }, 2500);
+    }
+    if (refusedAny) sync();
+  })();
+  return draining;
+}
+
+// Waits until the queue is empty. Throws when an edit can't be sent now (no signal, or the key is not accepted).
+async function flushQueue() {
+  if (!queue.length || backend.mode !== 'sheet') return;
+  await drain();
+  if (queue.length) throw new Error(lastError || 'Earlier changes are not saved yet. Try again when they are.');
+}
+
+// The Retry button of the indicator, and the signal coming back.
+export function retrySaves() {
+  retries = 0;
+  if (queue.length) return drain();
+  return Promise.resolve();
+}
+
+export function dismissRefused(id) {
+  refusedList = refusedList.filter((r) => r.id !== id);
+  persistQueue().catch(() => {});
+  set({ save: saveStatus() });
+}
+
+// "Open" on the banner: the editor opens again with the refused edits (taken once by the editor).
+export function setReopenDraft(reopen) {
+  reopenDraft = reopen && reopen.draft ? reopen : null;
+}
+export function takeDraft(kind, id) {
+  if (!reopenDraft || reopenDraft.kind !== kind || reopenDraft.id !== id) return null;
+  const d = reopenDraft.draft;
+  reopenDraft = null;
+  return d;
+}
+
+// Edits made on this device that the Sheet does not have yet (Settings asks before switching Sheets).
+export const unsentEdits = () => queue.length;
+
+// A save's own toast ("Fabric saved"): only where the save waited for the Sheet (demo mode). A queued edit shows in
+// the save indicator instead (Saving… / Saved / Not saved), so the toast never says saved before the Sheet has it.
+function savedToast(message) {
+  if (backend.mode !== 'sheet') toast(message);
+}
+const fabricName = (id, idx = getIndex()) => (idx.fabricsById[id] ? fabricLabel(idx.fabricsById[id]) : 'A fabric');
+const yarnName = (id, idx = getIndex()) => (idx.yarnsById[id] ? idx.yarnsById[id].name : 'A yarn');
 
 export const backendMode = () => backend.mode;
 
@@ -722,10 +1000,20 @@ export function chatReeds(fabric, idx = getIndex()) {
   return textToReeds(text, shown ? reedsOf(shown.id, idx) : []) || undefined;
 }
 
-export async function saveFabric(fabric, lines, unitIds, beams, reeds) {
-  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams, getIndex(), reeds);
-  await commit(ops);
-  toast(isNew ? 'Fabric added' : 'Fabric saved');
+// meta (1.47.0): { label, reopen, draft, quiet } for an edit of a fabric already in the Sheet (queued); a new fabric waits.
+// draft: the editor's own state, so a refused save can open the editor again with the edits.
+export async function saveFabric(fabric, lines, unitIds, beams, reeds, meta = {}) {
+  const idx = getIndex();
+  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams, idx, reeds);
+  if (isNew) {
+    await commit(ops);
+    toast('Fabric added');
+    return id;
+  }
+  const label = meta.label || fabricLabel({ ...idx.fabricsById[id], ...fabric });
+  const reopen = meta.reopen || (meta.draft ? { kind: 'fabric', id, path: `/fabric/${id}/edit`, draft: meta.draft } : { path: `/fabric/${id}` });
+  await queueSave(ops, { label, reopen });
+  if (!meta.quiet) savedToast('Fabric saved');
   return id;
 }
 
@@ -733,7 +1021,7 @@ export async function setAssignments(fabricId, unitIds) {
   const idx = getIndex();
   const fabric = idx.fabricsById[fabricId];
   const lines = idx.linesByFabric[fabricId] || [];
-  await saveFabric(fabric, lines, unitIds);
+  await saveFabric(fabric, lines, unitIds, undefined, undefined, { label: `Units of ${fabricName(fabricId, idx)}` });
 }
 
 // A name whose key is free (1.37.0, B1): "X (copy)", then "X (copy 2)", "X (copy 3)" … so Duplicate twice never collides.
@@ -892,10 +1180,19 @@ export async function saveCalcToMaster(plan) {
   return id;
 }
 
-export async function saveYarn(yarn, rate, rateDate) {
-  const { ops, id } = yarnOps(yarn, rate, rateDate);
-  await commit(ops);
-  toast(yarn.id ? 'Yarn saved' : 'Yarn added');
+// meta (1.47.0): as saveFabric's. An edit of a yarn already in the Sheet is queued; a new yarn waits.
+export async function saveYarn(yarn, rate, rateDate, meta = {}) {
+  const idx = getIndex();
+  const { ops, id } = yarnOps(yarn, rate, rateDate, idx);
+  if (!yarn.id || !idx.yarnsById[yarn.id]) {
+    await commit(ops);
+    toast('Yarn added');
+    return id;
+  }
+  const label = meta.label || String((ops[0].rows[0] || {}).name || yarn.name || 'A yarn');
+  const reopen = meta.reopen || (meta.draft ? { kind: 'yarn', id, path: `/yarn/${id}`, draft: meta.draft } : { path: `/yarn/${id}` });
+  await queueSave(ops, { label, reopen });
+  savedToast('Yarn saved');
   return id;
 }
 
@@ -909,10 +1206,10 @@ export const reviewDaysNow = () => reviewDays(state.meta);
 // Reviewing needs backend v16 (meta.backend; a Sheet that sends none is older).
 export const canReview = () => backend.mode === 'demo' || (num(state.meta && state.meta.backend) ?? 0) >= 16;
 
-async function commitReview(ops) {
+async function commitReview(ops, label = 'A rate review') {
   if (!canReview()) throw new Error(OLD_SCRIPT_REVIEW);
   try {
-    await commit(ops);
+    await queueSave(ops, { label, reopen: { path: '/yarns/review' } });
   } catch (e) {
     if (/That rate no longer exists/.test(e.message || '')) {
       await refresh();
@@ -935,7 +1232,7 @@ export async function confirmRate(yarnId, date) {
   if (d > now) throw new Error("A check can't be dated after today.");
   if (from && d < from) throw new Error(`Pick a day from ${fmt.date(from)} (the rate's date) to today.`);
   const prev = String(row.reviewed_on || '');
-  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [{ id: row.id, reviewed_on: d }] }]);
+  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [{ id: row.id, reviewed_on: d }] }], `Rate check of ${yarnName(yarnId, idx)}`);
   return { kind: 'same', yarnId, rowId: row.id, prev, date: d };
 }
 
@@ -956,7 +1253,7 @@ export async function saveReviewedRate(yarnId, rate, date) {
   const from = inUse ? String(inUse.effective_date || '').slice(0, 10) : '';
   if (from && from <= now && d < from) throw new Error(`Pick a day from ${fmt.date(from)} (the rate in use) to today.`);
   const { row, existing } = newRateRow(yarnId, Math.round(n * 100) / 100, d, idx, now);
-  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [row] }]);
+  await commitReview([{ op: 'upsert', table: 'YarnRates', rows: [row] }], `Rate of ${yarnName(yarnId, idx)}`);
   return { kind: 'new', yarnId, rowId: row.id, created: !existing, prev: existing ? { rate: existing.rate, reviewed_on: String(existing.reviewed_on || '') } : null };
 }
 
@@ -1065,7 +1362,7 @@ export function unitStockOps(unitId, loomGroups, stock, idx = getIndex()) {
   return ops;
 }
 
-export async function saveUnit(unit, loomGroups, tfoTypes, stock) {
+export async function saveUnit(unit, loomGroups, tfoTypes, stock, meta = {}) {
   const idx = getIndex();
   const u = { ...unit, id: unit.id || newId('u'), has_tfo: truthy(unit.has_tfo) };
   const lg = loomGroups.map((g) => ({ ...g, id: g.id || newId('lg'), unit_id: u.id }));
@@ -1082,8 +1379,14 @@ export async function saveUnit(unit, loomGroups, tfoTypes, stock) {
   const dropFb = (idx.tables.FabricBeams || []).filter((b) => dropLg.includes(b.loom_group_id)).map((b) => b.id);
   if (dropFb.length) ops.push({ op: 'delete', table: 'FabricBeams', ids: dropFb });
   ops.push(...unitStockOps(u.id, lg, stock, idx));
-  await commit(ops);
-  toast(unit.id ? 'Unit saved' : 'Unit added');
+  // 1.47.0: an edit of a unit already in the Sheet is queued; a new unit waits
+  if (!unit.id || !idx.unitsById[unit.id]) {
+    await commit(ops);
+    toast('Unit added');
+    return u.id;
+  }
+  await queueSave(ops, { label: u.name || 'A unit', reopen: meta.draft ? { kind: 'unit', id: u.id, path: `/unit/${u.id}/edit`, draft: meta.draft } : { path: `/unit/${u.id}` } });
+  savedToast('Unit saved');
   return u.id;
 }
 
@@ -1105,8 +1408,8 @@ export async function saveSpeed(speed) {
   const idx = getIndex();
   const dupe = (idx.speedsByUnit[speed.unit_id] || []).find((s) => s.id !== speed.id && s.yarn_id === speed.yarn_id && s.tfo_type_id === speed.tfo_type_id);
   const row = { ...speed, id: speed.id || (dupe && dupe.id) || newId('sp') };
-  await commit([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }]);
-  toast('Speed saved');
+  await queueSave([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }], { label: `TFO speed of ${yarnName(row.yarn_id, idx)}`, reopen: { path: `/unit/${row.unit_id}` } });
+  savedToast('Speed saved');
 }
 
 // Planner "Save to master" (1.39.0). A loom RPM typed in a plan becomes the master RPM of every fabric in that quality
@@ -1126,8 +1429,8 @@ export async function saveLoomRpmToMaster(fabricIds, field, rpm) {
     ops.push(...fabricOps({ ...f, [field]: n }, lines, units).ops);
   }
   if (!ops.length) throw new Error('Fabric not found');
-  await commit(ops);
-  toast('Loom RPM saved to master');
+  await queueSave(ops, { label: `Loom RPM of ${fabricName(fabricIds[0], idx)}`, reopen: { path: '/planner' } });
+  savedToast('Loom RPM saved to master');
 }
 
 // A TFO RPM typed in a plan becomes the unit's TFO speed for that yarn on that TFO type (its efficiency is kept).
@@ -1137,8 +1440,8 @@ export async function saveTfoRpmToMaster(unitId, yarnId, typeId, rpm) {
   const idx = getIndex();
   const have = (idx.speedsByUnit[unitId] || []).find((s) => s.yarn_id === yarnId && s.tfo_type_id === typeId);
   const row = have ? { ...have, rpm: n } : { id: newId('sp'), unit_id: unitId, yarn_id: yarnId, tfo_type_id: typeId, rpm: n, efficiency: '' };
-  await commit([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }]);
-  toast('TFO speed saved to master');
+  await queueSave([{ op: 'upsert', table: 'TfoSpeeds', rows: [row] }], { label: `TFO speed of ${yarnName(yarnId, idx)}`, reopen: { path: '/planner' } });
+  savedToast('TFO speed saved to master');
 }
 
 // Planner reed "Save to master" (1.43.0, design 7.4). Every fabric of the quality (a greige fabric and its RFD copies)
@@ -1172,8 +1475,8 @@ export function reedMasterOps(pairs, idx = getIndex()) {
 }
 
 export async function saveReedsToMaster(pairs) {
-  await commit(reedMasterOps(pairs));
-  toast(pairs.length === 1 ? 'Reed saved to master' : `${pairs.length} reeds saved to master`);
+  await queueSave(reedMasterOps(pairs), { label: pairs.length === 1 ? `Reed ${pairs[0].count}` : `${pairs.length} reeds`, reopen: { path: '/planner' } });
+  savedToast(pairs.length === 1 ? 'Reed saved to master' : `${pairs.length} reeds saved to master`);
 }
 
 // The fabric page's amber line when the Sheet's reed text and the default reed row disagree (1.43.0, section 4).
@@ -1189,8 +1492,8 @@ export async function settleReed(fabricId, useSheet) {
   const ops = fabricOps({ ...f, reed: useSheet ? f.reed_sheet : f.reed }, idx.linesByFabric[fabricId] || [], (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id), undefined, idx, list).ops;
   // a Sheet text that is not a reed count is kept as written
   if (useSheet && !list.length) for (const o of ops) if (o.table === 'Fabrics' && o.op === 'upsert') o.rows = o.rows.map((r) => ({ ...r, reed: f.reed_sheet }));
-  await commit(ops);
-  toast('Reed saved');
+  await queueSave(ops, { label: `Reed of ${fabricName(fabricId, idx)}`, reopen: { path: `/fabric/${fabricId}` } });
+  savedToast('Reed saved');
 }
 
 export async function deleteSpeed(id) {
@@ -1204,10 +1507,12 @@ export async function addPhoto(fabricId, file) {
   const image = await compressImage(file, 1600, 0.82);
   const thumb = await compressImage(file, 360, 0.72);
   const photo = { id: newId('p'), fabric_id: fabricId, caption: '', is_cover: existing.length === 0, created_at: new Date().toISOString() };
+  await flushQueue();
   mutationSeq += 1;
   try {
     const row = await backend.uploadPhoto({ photo, image, thumb });
-    set({ tables: applyOps(state.tables, [{ op: 'upsert', table: 'Photos', rows: [row] }]) });
+    confirmed = applyOps(confirmed, [{ op: 'upsert', table: 'Photos', rows: [row] }]);
+    set({ tables: display() });
   } finally {
     mutationSeq += 1;
   }
@@ -1217,16 +1522,18 @@ export async function addPhoto(fabricId, file) {
 export async function setCover(photo) {
   const idx = getIndex();
   const rows = (idx.photosByFabric[photo.fabric_id] || []).map((p) => ({ ...p, is_cover: p.id === photo.id }));
-  await commit([{ op: 'upsert', table: 'Photos', rows }]);
-  toast('Cover photo set');
+  await queueSave([{ op: 'upsert', table: 'Photos', rows }], { label: `Cover photo of ${fabricName(photo.fabric_id, idx)}`, reopen: { path: `/fabric/${photo.fabric_id}` } });
+  savedToast('Cover photo set');
 }
 
 export async function deletePhoto(photo) {
+  await flushQueue();
   mutationSeq += 1;
   let tables;
   try {
     await backend.deletePhoto(photo);
-    tables = applyOps(state.tables, [{ op: 'delete', table: 'Photos', ids: [photo.id] }]);
+    confirmed = applyOps(confirmed, [{ op: 'delete', table: 'Photos', ids: [photo.id] }]);
+    tables = display();
     set({ tables });
   } finally {
     mutationSeq += 1;
@@ -1253,8 +1560,14 @@ export async function savePlan({ id, unitId, date, name, notes, lines, summary }
   if (old.length) ops.push({ op: 'delete', table: 'TfoBalanceLines', ids: old });
   ops.push({ op: 'upsert', table: 'TfoBalancePlans', rows: [row] });
   if (rows.length) ops.push({ op: 'upsert', table: 'TfoBalanceLines', rows });
-  await commit(ops);
-  toast(prev ? 'Plan updated' : 'Plan saved');
+  // 1.47.0: a saved plan saved again is queued; a new plan waits
+  if (prev) {
+    await queueSave(ops, { label: `Plan ${name || ''}`.trim(), reopen: { path: '/planner' } });
+    savedToast('Plan updated');
+  } else {
+    await commit(ops);
+    toast('Plan saved');
+  }
   return planId;
 }
 
@@ -1299,7 +1612,7 @@ export async function loadSheetNames(unitId) {
 export async function saveImportMemory({ unitId, aliases = [], codes = [] }) {
   const tidy = (s) => String(s || '').toUpperCase().replace(/\s+/g, ' ').replace(/\s*\(\s*/g, '(').replace(/\s*\)\s*/g, ')').trim();
   // codes first: they are part of the Fabrics table, so they are kept even if the names can't be saved
-  if (codes.length) await commit([{ op: 'upsert', table: 'Fabrics', rows: codes.map((c) => ({ id: c.fabricId, design_note: c.design_note })) }]);
+  if (codes.length) await queueSave([{ op: 'upsert', table: 'Fabrics', rows: codes.map((c) => ({ id: c.fabricId, design_note: c.design_note })) }], { label: codes.length === 1 ? `Article code of ${fabricName(codes[0].fabricId)}` : `${codes.length} article codes`, reopen: { path: '/planner' } });
   if (!aliases.length) return;
   const known = namesList || local.get(NAMES_CACHE, []) || [];
   const rows = [];
@@ -1363,6 +1676,7 @@ export async function chatCommit(ops, expect = []) {
 // chatDelete (X7): the backend collects and removes the rows itself; the device copy drops the same rows.
 export async function chatDeleteItem({ kind, id, name, updatedAt, deleteId, from }) {
   if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  await flushQueue();
   mutationSeq += 1;
   try {
     const r = await backend.chatDelete({ deleteId, kind, id, name, updatedAt, from: from || 'chat' });
@@ -1382,9 +1696,9 @@ export async function chatDeleteItem({ kind, id, name, updatedAt, deleteId, from
         { op: 'delete', table: 'TfoSpeeds', ids: (idx.tables.TfoSpeeds || []).filter((x) => x.yarn_id === id).map((x) => x.id) },
         { op: 'delete', table: 'Yarns', ids: [id] },
       ];
-    const tables = applyOps(state.tables, ops.filter((o) => o.ids.length));
-    set({ tables });
-    if (backend.mode === 'sheet') { known = null; await keepCopy(tables, state.meta, null); } // the next check loads in full: other devices' rows may have landed meanwhile
+    confirmed = applyOps(confirmed, ops.filter((o) => o.ids.length));
+    set({ tables: display() });
+    if (backend.mode === 'sheet') { known = null; keepCopySoon(confirmed, state.meta, null); } // the next check loads in full: other devices' rows may have landed meanwhile
     return r;
   } finally {
     mutationSeq += 1;
@@ -1394,6 +1708,7 @@ export async function chatDeleteItem({ kind, id, name, updatedAt, deleteId, from
 // chatRestore (X9): the rows come back from the Sheet, so the device loads in full afterwards.
 export async function chatRestoreItem(deleteId) {
   if (!canChat()) throw new Error(OLD_SCRIPT_CHAT);
+  await flushQueue();
   const r = await backend.chatRestore({ deleteId });
   await refresh();
   return r;

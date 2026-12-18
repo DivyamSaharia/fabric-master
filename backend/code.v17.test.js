@@ -28,7 +28,7 @@ const okProposal = (over = {}) => ({
 const apiReply = (proposal, usage = { input_tokens: 4000, output_tokens: 300 }) => ({ status: 200, body: { content: [{ type: 'text', text: JSON.stringify(proposal) }], usage, stop_reason: 'end_turn' } });
 
 beforeEach(() => {
-  gas = loadCodeGs({ sheetsApi: false });
+  gas = loadCodeGs({ sheetsApi: !!globalThis.FM_SHEETS_API });
   key = gas.ctx.setup();
 });
 

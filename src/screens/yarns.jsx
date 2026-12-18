@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { DEFAULT_TPM_DELTA, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, tpmYarnName, truthy, yarnDenier, yarnRate } from '../calc.js';
 import { SIDES_PER_MACHINE, spindlesPerSide } from '../machines.js';
 import { rateLabel, yarnSub } from '../describe.js';
-import { canChat, canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage } from '../store.js';
+import { canChat, canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage, takeDraft } from '../store.js';
 import { today } from '../schema.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -125,7 +125,10 @@ function YarnEditForm({ id, query }) {
   useStore();
   const idx = getIndex();
   const existing = id && id !== 'new' ? idx.yarnsById[id] : null;
+  // 1.47.0: "Open" on a "Not saved" banner: the edits the Sheet refused, read once
+  const draft = useMemo(() => (existing ? takeDraft('yarn', id) : null), []);
   const [y, setY] = useState(() => {
+    if (draft) return { ...draft.y };
     const start = { ...blankYarn(query.kind === 'tpm' ? 'tpm' : 'base'), ...(existing || {}) };
     if (num(start.tpm_delta) === null) start.tpm_delta = String(DEFAULT_TPM_DELTA);
     return start;
@@ -133,13 +136,13 @@ function YarnEditForm({ id, query }) {
   const current = existing && !isTpm(existing) ? yarnRate(existing, { ...idx, tempRates: {} }) : null;
   const tempNow = existing && !isTpm(existing) ? tempRateOf(idx, existing.id) : null;
   const tempDeltaNow = existing && isTpm(existing) ? tempDeltaOf(idx, existing.id) : null;
-  const [rate, setRate] = useState(current ? String(current.rate) : '');
-  const [rateDate, setRateDate] = useState(today());
+  const [rate, setRate] = useState(draft ? draft.rate : current ? String(current.rate) : '');
+  const [rateDate, setRateDate] = useState(draft ? draft.rateDate : today());
   const [busy, setBusy] = useState(false);
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
   const snap = JSON.stringify([y, rate, rateDate]);
-  if (startSnap.current === null) startSnap.current = snap;
+  if (startSnap.current === null) startSnap.current = draft ? '' : snap;
   const allowLeave = useLeaveGuard(snap !== startSnap.current);
   const up = (k) => (v) => setY((x) => ({ ...x, [k]: v }));
   if (id && id !== 'new' && !existing) {
@@ -219,7 +222,7 @@ function YarnEditForm({ id, query }) {
       } else {
         row.tpm_delta = delta;
       }
-      const yid = await saveYarn(row, rateChanged ? num(rate) : null, rateDate);
+      const yid = await saveYarn(row, rateChanged ? num(rate) : null, rateDate, { draft: { y, rate, rateDate } });
       allowLeave();
       if (existing) back('/yarns');
       else replace(`/yarn/${yid}`);

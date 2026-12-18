@@ -1,0 +1,72 @@
+// 1.47.0: the save indicator under every top bar. Saving… and Saved float as a small chip that takes no room;
+// Not saved (no signal, key not accepted, or refused by the Sheet) is a strip that stays until it is dealt with.
+import { useStore, retrySaves, dismissRefused, setReopenDraft } from './store.js';
+import { go } from './router.js';
+
+const plural = (n, one, many) => (n === 1 ? one : many);
+
+export function SaveChip() {
+  const st = useStore();
+  const s = st.save || {};
+  if (st.settings.mode !== 'sheet') return null;
+  if (s.phase === 'saving') {
+    return (
+      <div class="save-chip" role="status" aria-live="polite">
+        <span class="save-dot" aria-hidden="true" />
+        {s.pending > 1 ? `Saving ${s.pending} changes…` : 'Saving…'}
+      </div>
+    );
+  }
+  if (s.phase === 'saved') {
+    return (
+      <div class="save-chip done" role="status" aria-live="polite">
+        <span class="save-tick" aria-hidden="true">✓</span>
+        Saved
+      </div>
+    );
+  }
+  return null;
+}
+
+export function SaveStrip() {
+  const st = useStore();
+  const s = st.save || {};
+  if (st.settings.mode !== 'sheet') return null;
+  const refused = (s.refused || [])[0];
+  if (refused) {
+    const more = s.refused.length - 1;
+    const open = () => {
+      dismissRefused(refused.id);
+      if (refused.reopen) {
+        setReopenDraft(refused.reopen);
+        if (refused.reopen.path) go(refused.reopen.path);
+      }
+    };
+    return (
+      <div class="save-strip bad" role="alert">
+        <div class="save-strip-text">
+          <b>Not saved: {refused.label}.</b> {refused.error}{more > 0 ? ` (+${more} more)` : ''}
+        </div>
+        {refused.reopen && refused.reopen.path ? <button type="button" class="save-strip-btn" onClick={open}>{refused.reopen.draft ? 'Open edits' : 'Open'}</button> : null}
+        <button type="button" class="save-strip-x" aria-label="Dismiss" onClick={() => dismissRefused(refused.id)}>✕</button>
+      </div>
+    );
+  }
+  if (s.phase === 'paused') {
+    return (
+      <div class="save-strip bad" role="alert">
+        <div class="save-strip-text"><b>Not saved:</b> your key was not accepted. {s.pending} {plural(s.pending, 'change waits', 'changes wait')} on this device.</div>
+        <button type="button" class="save-strip-btn" onClick={() => go('/settings')}>Settings</button>
+      </div>
+    );
+  }
+  if (s.phase === 'waiting') {
+    return (
+      <div class="save-strip warn" role="status">
+        <div class="save-strip-text"><b>Not saved yet:</b> {s.pending} {plural(s.pending, 'change waits', 'changes wait')} on this device and {plural(s.pending, 'goes', 'go')} by itself when the Sheet can be reached.</div>
+        <button type="button" class="save-strip-btn" onClick={() => retrySaves()}>Retry</button>
+      </div>
+    );
+  }
+  return null;
+}

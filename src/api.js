@@ -456,7 +456,7 @@ export function sheetBackend(url, key, { onWrite } = {}) {
         signal: ctl ? ctl.signal : undefined,
       });
     } catch (e) {
-      if (ctl && e && e.name === 'AbortError') { const err = new Error('No answer in 30 seconds.'); err.code = 'timeout'; throw err; }
+      if (ctl && e && e.name === 'AbortError') { const err = new Error(`No answer in ${Math.round(timeoutMs / 1000)} seconds.`); err.code = 'timeout'; throw err; }
       throw new Error('No connection to your Google Sheet. Check the signal and try again.');
     } finally {
       if (timer) clearTimeout(timer);
@@ -493,6 +493,11 @@ export function sheetBackend(url, key, { onWrite } = {}) {
     async batch(ops, extra = {}) {
       const data = await call('batch', { ops, ...extra });
       return data.ops;
+    },
+    // 1.47.0: a queued edit. extra: { saveId, guard } (backend v20). Gives the whole answer ({ ops, repeated }) and
+    // stops waiting after 45 s (the save is then sent again with the same saveId, which backend v20 never writes twice).
+    async batchQueued(ops, extra = {}) {
+      return call('batch', { ops, ...extra }, 45000);
     },
     // ---- v17: the Chatbot. `ai` is the only path to the Claude API; the key lives in the Sheet's script (I11). ----
     async ai(payload) {

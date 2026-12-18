@@ -13,6 +13,7 @@ import { Planner } from './screens/planner.jsx';
 import { Settings } from './screens/settings.jsx';
 import { Changes } from './screens/changes.jsx';
 import { TempRatesPanel, TempRatesStrip } from './screens/tempRates.jsx';
+import { SaveChip, SaveStrip } from './saveStatus.jsx';
 import { Guide } from './screens/guide.jsx';
 import { VideoGuide, WelcomeVideo } from './screens/video.jsx';
 import { SearchSheet, SidebarSearch } from './screens/search.jsx';
@@ -41,7 +42,18 @@ if (typeof window !== 'undefined') {
 }
 
 // The Temporary rates strip sits inside every top bar, so it stays in view while you scroll (B14).
-setNavStrip(TempRatesStrip);
+// 1.47.0: the save indicator sits there too: "Not saved" strips above the temporary rates, the Saving… / Saved chip
+// floating just under the bar.
+function NavStrips() {
+  return (
+    <>
+      <SaveStrip />
+      <TempRatesStrip />
+      <SaveChip />
+    </>
+  );
+}
+setNavStrip(NavStrips);
 
 // The Chatbot (1.37.0) loads only when its page is opened; a problem inside it never touches the rest of the app (I9).
 let chatModule = null;

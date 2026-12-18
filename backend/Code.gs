@@ -8,6 +8,16 @@
  * The key from setup belongs to the owner. The owner gives each other person their own key
  * from the app's Settings, so every edit carries a name and one person can be removed alone.
  * Every add, change and delete made through the app is written to the "Change log" tab.
+ * Backend v20: faster saves (18 Dec 2026). A `batch` reads the tabs it touches with one Sheets API call (batchGet),
+ *   works out every row, check and Change log line in memory (MEM_: the same code as before, run on a copy of the tabs)
+ *   and writes them all with one Sheets API call (batchUpdate), which Google applies all or nothing. Only cells whose
+ *   value changes are written. Without the Sheets advanced service it writes tab by tab as before.
+ *   New in a batch from app 1.47.0: saveId (a resend of a save that already went through gets the first answer back and
+ *   writes nothing again) and guard: [{ table, id, updated_at }] for the rows a queued edit changes, as the device last
+ *   saw them; refused with code 'stale' only when the save would overwrite a change made since (G1). A refused batch
+ *   carries code 'refused' or 'stale'; a batch that failed for any other reason (busy, timed out) carries code 'busy',
+ *   so the app sends it again. The tab check on every call is skipped while the schema version matches (it runs again
+ *   when a tab turns out to be missing). PERF_LOG lines wait in CacheService and are written to the property in groups.
  * Backend v19: Chatbot questions (read only; build spec of 12 Dec 2026). The AI form gains action `question` and a
  *   `question` object (one of 86 type ids and typed slots, checked by ChatKeys.checkQuestion); questions are answered by
  *   the app's fixed code from the master, never by the AI. A request with via: 'question' may only ping, version,
@@ -153,8 +163,12 @@ function ensureSheets_() {
 var SCHEMA_VERSION = '16';
 
 // Cheap check on every load; the full tab and format setup runs only when something is missing.
+// v20: while the schema version matches and the sale rates are seeded, the tab list is not read at all (one property
+// read). A tab deleted by hand is still put back: sheet_() and the v20 save path run ensureSheets_ when they miss one.
 function ensureReady_() {
   var props = PropertiesService.getScriptProperties();
+  var all = props.getProperties();
+  if (all.SCHEMA_VERSION === SCHEMA_VERSION && all.SALE_RATES_SEEDED) return;
   var names = ss_().getSheets().map(function (s) { return s.getName(); });
   var allThere = Object.keys(TABLES).every(function (n) { return names.indexOf(n) !== -1; });
   if (!allThere || props.getProperty('SCHEMA_VERSION') !== SCHEMA_VERSION) {
@@ -232,7 +246,7 @@ var QUESTION_LOG_TYPES = { Fabric: 1, Yarn: 1, Unit: 1, 'TFO plan': 1 };
 var OWNER_ONLY = { people: 1, addPerson: 1, renamePerson: 1, removePerson: 1, setReviewDays: 1, chatRestore: 1, chatDeleted: 1, setAi: 1, aiStatus: 1, perf: 1 };
 
 // This script's version, sent in meta so the app knows what it can ask for (v17: the Chatbot, restorable deletes).
-var BACKEND_VERSION = 19;
+var BACKEND_VERSION = 20;
 
 function handle_(p) {
   REQ_ = null;
@@ -269,14 +283,8 @@ function route_(p) {
         var loaded = readFast_();
         return json_({ ok: true, tables: loaded.tables, version: loaded.version, meta: meta_() });
       }
-      case 'batch': {
-        ensureReady_();
-        var w = writing_(function () {
-          var applied = batch_(p.ops || [], p.expect);
-          return applied.concat(finish_());
-        });
-        return json_({ ok: true, ops: w.result, version: w.version, prev: w.prev });
-      }
+      case 'batch':
+        return json_(saveBatch_(p));
       // ---- v17: the Chatbot ----
       case 'ai':
         return json_(ai_(p));
@@ -341,7 +349,9 @@ function route_(p) {
         return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
-    return json_({ ok: false, error: String((err && err.message) || err) });
+    var fail = { ok: false, error: String((err && err.message) || err) };
+    if (err && err.code) fail.code = err.code; // v20: 'refused', 'stale' or 'busy' for a batch
+    return json_(fail);
   }
 }
 
@@ -403,7 +413,14 @@ function setReviewDays_(days) {
 
 // Latest day a yarn rate may carry: today in the Sheet's time zone plus one day of slack for device clocks.
 function latestRateDay_() {
-  return Utilities.formatDate(new Date(Date.now() + 86400000), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  return Utilities.formatDate(new Date(Date.now() + 86400000), tz_(), 'yyyy-MM-dd');
+}
+
+// v20: the spreadsheet's time zone, read once per call (it was read again for every date cell and log line)
+var TZ_ = null;
+function tz_() {
+  if (!TZ_) TZ_ = ss_().getSpreadsheetTimeZone();
+  return TZ_;
 }
 
 // Checks a whole save before anything is written (v17, design B1 and I6). Every check runs over all rows of the request
@@ -426,15 +443,15 @@ function blank_(v) {
   return v === '' || v === null || v === undefined;
 }
 
-function checkSave_(ops, expect) {
+function checkSave_(ops, expect, guard) {
   var via = REQ_ && REQ_.via;
   var byTable = { upsert: {}, del: {} };
   ops.forEach(function (op) {
-    if (!op || (op.op !== 'upsert' && op.op !== 'delete')) throw new Error('Unknown op ' + (op && op.op));
-    if (!TABLES[op.table]) throw new Error('Unknown table ' + op.table);
-    if (via === 'chat' && !CHAT_TABLES[op.table]) throw new Error('The chat can\'t change ' + op.table + '.');
+    if (!op || (op.op !== 'upsert' && op.op !== 'delete')) throw refused_('Unknown op ' + (op && op.op));
+    if (!TABLES[op.table]) throw refused_('Unknown table ' + op.table);
+    if (via === 'chat' && !CHAT_TABLES[op.table]) throw refused_('The chat can\'t change ' + op.table + '.');
     if (op.op === 'upsert') {
-      (op.rows || []).forEach(function (r) { if (!r || !r.id) throw new Error('Row without id in ' + op.table); });
+      (op.rows || []).forEach(function (r) { if (!r || !r.id) throw refused_('Row without id in ' + op.table); });
       byTable.upsert[op.table] = (byTable.upsert[op.table] || []).concat(op.rows || []);
     } else {
       byTable.del[op.table] = (byTable.del[op.table] || []).concat((op.ids || []).map(String));
@@ -447,13 +464,13 @@ function checkSave_(ops, expect) {
     rateRows.forEach(function (r) {
       ['effective_date', 'reviewed_on'].forEach(function (h) {
         var d = !blank_(r[h]) ? String(r[h]).slice(0, 10) : '';
-        if (/^\d{4}-\d\d-\d\d$/.test(d) && d > limit) throw new Error('A yarn rate can\'t be dated after today (' + d + ').');
+        if (/^\d{4}-\d\d-\d\d$/.test(d) && d > limit) throw refused_('A yarn rate can\'t be dated after today (' + d + ').');
       });
     });
     var shR = sheet_('YarnRates');
     var posR = idRows_(shR, headers_(shR));
     rateRows.forEach(function (r) {
-      if (!posR[String(r.id)] && (blank_(r.yarn_id) || blank_(r.rate))) throw new Error('That rate no longer exists.');
+      if (!posR[String(r.id)] && (blank_(r.yarn_id) || blank_(r.rate))) throw refused_('That rate no longer exists.');
     });
   }
   // reeds (v18): whole reed counts 20–200, whole stock of 0 or more; one row per fabric and reed count, and per unit,
@@ -468,9 +485,11 @@ function checkSave_(ops, expect) {
   if (via === 'chat') {
     // S9: the chat never removes a fabric, a yarn, a rate or a sale rate
     Object.keys(byTable.del).forEach(function (t) {
-      if (t !== 'FabricYarns' && t !== 'Assignments') throw new Error('The chat can\'t remove rows from ' + t + '.');
+      if (t !== 'FabricYarns' && t !== 'Assignments') throw refused_('The chat can\'t remove rows from ' + t + '.');
     });
   }
+  // v20 G1: queued edits from app 1.47.0 (before anything else is read, so a stale edit is told so first)
+  checkGuard_(byTable, guard);
   var needs = yarnUp.length || fabUp.length || lineUp.length || rateRows.length || speedUp.length || yarnDel.length || via === 'chat' || (expect && expect.length);
   if (!needs) return;
   var yarns = readTable_('Yarns', false);
@@ -482,8 +501,8 @@ function checkSave_(ops, expect) {
   (expect || []).forEach(function (e) {
     if (!e || !e.table || !e.id) return;
     var cur = e.table === 'Yarns' ? yarnById[String(e.id)] : e.table === 'Fabrics' ? fabById[String(e.id)] : null;
-    if (!cur) throw new Error('That ' + (e.table === 'Yarns' ? 'yarn' : 'fabric') + ' no longer exists. Look again.');
-    if (String(cur.updated_at || '') !== String(e.updated_at || '')) throw new Error('Changed on another device. Look again.');
+    if (!cur) throw refused_('That ' + (e.table === 'Yarns' ? 'yarn' : 'fabric') + ' no longer exists. Look again.');
+    if (String(cur.updated_at || '') !== String(e.updated_at || '')) throw refused_('Changed on another device. Look again.');
   });
   // yarns: exact duplicate on create and on rename, in the Sheet and inside the request
   var yarnKeys = {};
@@ -493,11 +512,11 @@ function checkSave_(ops, expect) {
     var cur = yarnById[String(r.id)];
     var renamed = cur && 'name' in r && String(r.name || '').trim() !== String(cur.name || '').trim();
     if (cur && !renamed) return; // an update that keeps its name: never a new key
-    if (!('name' in r) || blank_(r.name)) { if (!cur) throw new Error('A yarn needs a name.'); return; }
+    if (!('name' in r) || blank_(r.name)) { if (!cur) throw refused_('A yarn needs a name.'); return; }
     var k = ChatKeys.yarnKey(r.name);
     var other = yarnKeys[k];
-    if (other && other.id !== String(r.id)) throw new Error('This yarn is already in the master: ' + other.name);
-    if (seenY[k]) throw new Error('The same yarn is added twice: ' + r.name);
+    if (other && other.id !== String(r.id)) throw refused_('This yarn is already in the master: ' + other.name);
+    if (seenY[k]) throw refused_('The same yarn is added twice: ' + r.name);
     seenY[k] = 1;
   });
   // fabrics: same name words, numbers, rounded RS and finish
@@ -511,11 +530,11 @@ function checkSave_(ops, expect) {
       var same = ['name', 'reed_space_in', 'finish'].every(function (h) { return !(h in r) || norm_(h, r[h]) === norm_(h, cur[h]); });
       if (same) return;
     }
-    if (blank_(merged.name)) { if (!cur) throw new Error('A fabric needs a name.'); return; }
+    if (blank_(merged.name)) { if (!cur) throw refused_('A fabric needs a name.'); return; }
     var k = ChatKeys.fabricKeyText(merged.name, merged.reed_space_in, merged.finish);
     var other = fabKeys[k];
-    if (other && other.id !== String(r.id)) throw new Error('This fabric is already in the master: ' + fabricLabel_(other));
-    if (seenF[k]) throw new Error('The same fabric is added twice: ' + fabricLabel_(merged));
+    if (other && other.id !== String(r.id)) throw refused_('This fabric is already in the master: ' + fabricLabel_(other));
+    if (seenF[k]) throw refused_('The same fabric is added twice: ' + fabricLabel_(merged));
     seenF[k] = 1;
   });
   // references: a new line, rate or speed must point at a yarn (and a fabric) in the Sheet or in this request
@@ -540,8 +559,8 @@ function checkSave_(ops, expect) {
     pair[1].forEach(function (r) {
       var cur = table === 'FabricYarns' ? lineById[String(r.id)] : table === 'TfoSpeeds' ? speedById[String(r.id)] : rateById[String(r.id)];
       var yarnChanged = !cur || ('yarn_id' in r && String(r.yarn_id || '') !== String(cur.yarn_id || ''));
-      if (yarnChanged && 'yarn_id' in r && !yarnThere(r.yarn_id)) throw new Error('That yarn no longer exists.');
-      if (table === 'FabricYarns' && (!cur || ('fabric_id' in r && String(r.fabric_id || '') !== String(cur.fabric_id || ''))) && !fabThere(r.fabric_id)) throw new Error('That fabric no longer exists.');
+      if (yarnChanged && 'yarn_id' in r && !yarnThere(r.yarn_id)) throw refused_('That yarn no longer exists.');
+      if (table === 'FabricYarns' && (!cur || ('fabric_id' in r && String(r.fabric_id || '') !== String(cur.fabric_id || ''))) && !fabThere(r.fabric_id)) throw refused_('That fabric no longer exists.');
     });
   });
   // S9: the chat removes only lines and links of a fabric it saves in the same request
@@ -550,13 +569,13 @@ function checkSave_(ops, expect) {
     fabUp.forEach(function (r) { savedFabs[String(r.id)] = 1; });
     (byTable.del.FabricYarns || []).forEach(function (id) {
       var l = lineById[id];
-      if (l && !savedFabs[String(l.fabric_id)]) throw new Error('The chat can\'t remove yarn lines of another fabric.');
+      if (l && !savedFabs[String(l.fabric_id)]) throw refused_('The chat can\'t remove yarn lines of another fabric.');
     });
     if ((byTable.del.Assignments || []).length) {
       var assigns = readTable_('Assignments', false);
       (byTable.del.Assignments || []).forEach(function (id) {
         var a = assigns.filter(function (x) { return x.id === id; })[0];
-        if (a && !savedFabs[String(a.fabric_id)]) throw new Error('The chat can\'t remove unit links of another fabric.');
+        if (a && !savedFabs[String(a.fabric_id)]) throw refused_('The chat can\'t remove unit links of another fabric.');
       });
     }
   }
@@ -572,9 +591,9 @@ function checkSave_(ops, expect) {
       var y = yarnById[id];
       if (!y) return; // already gone: nothing to protect
       var used = lines.filter(function (l) { return String(l.yarn_id) === id && !goneLines[l.id] && fabById[String(l.fabric_id)] && !goneFabs[String(l.fabric_id)]; });
-      if (used.length) throw new Error(y.name + ' is still used by ' + fabricLabel_(fabById[String(used[0].fabric_id)]) + (used.length > 1 ? ' and ' + (used.length - 1) + ' more' : '') + '.');
+      if (used.length) throw refused_(y.name + ' is still used by ' + fabricLabel_(fabById[String(used[0].fabric_id)]) + (used.length > 1 ? ' and ' + (used.length - 1) + ' more' : '') + '.');
       var child = yarns.filter(function (t) { return String(t.base_yarn_id) === id && !goneYarns[t.id]; });
-      if (child.length) throw new Error(y.name + ' is the base yarn of ' + child[0].name + (child.length > 1 ? ' and ' + (child.length - 1) + ' more' : '') + '.');
+      if (child.length) throw refused_(y.name + ' is the base yarn of ' + child[0].name + (child.length > 1 ? ' and ' + (child.length - 1) + ' more' : '') + '.');
     });
   }
 }
@@ -592,11 +611,11 @@ function checkReeds_(byTable) {
     up.forEach(function (r) {
       if ('reed_count' in r) {
         var n = Number(r.reed_count);
-        if (blank_(r.reed_count) || !isFinite(n) || Math.floor(n) !== n || n < 20 || n > 200) throw new Error('A reed count is a whole number from 20 to 200 (' + r.reed_count + ').');
+        if (blank_(r.reed_count) || !isFinite(n) || Math.floor(n) !== n || n < 20 || n > 200) throw refused_('A reed count is a whole number from 20 to 200 (' + r.reed_count + ').');
       }
       if (tab === 'ReedStock' && 'qty' in r) {
         var q = Number(r.qty);
-        if (blank_(r.qty) || !isFinite(q) || Math.floor(q) !== q || q < 0) throw new Error('Reeds in stock is a whole number of 0 or more (' + r.qty + ').');
+        if (blank_(r.qty) || !isFinite(q) || Math.floor(q) !== q || q < 0) throw refused_('Reeds in stock is a whole number of 0 or more (' + r.qty + ').');
       }
     });
     var rows = {};
@@ -608,7 +627,7 @@ function checkReeds_(byTable) {
       var r = rows[id];
       if (blank_(r.reed_count)) return;
       var k = x[1]({ fabric_id: r.fabric_id, unit_id: r.unit_id, width_cm: norm_('width_cm', r.width_cm), reed_count: norm_('reed_count', r.reed_count) });
-      if (seen[k]) throw new Error(x[2] + r.reed_count + '.');
+      if (seen[k]) throw refused_(x[2] + r.reed_count + '.');
       seen[k] = 1;
     });
   });
@@ -704,6 +723,7 @@ function removePerson_(id) {
 
 function sheet_(name) {
   if (!TABLES[name]) throw new Error('Unknown table ' + name);
+  if (MEM_) return memTab_(name); // v20: a save in memory
   var sh = ss_().getSheetByName(name);
   if (!sh) {
     ensureSheets_();
@@ -718,7 +738,7 @@ function headers_(sh) {
 
 function fromCell_(h, v) {
   if (v instanceof Date) {
-    return DATE_ONLY[h] ? Utilities.formatDate(v, ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : v.toISOString();
+    return DATE_ONLY[h] ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd') : v.toISOString();
   }
   if (BOOLEAN[h]) return v === true || String(v).toUpperCase() === 'TRUE';
   return v;
@@ -815,7 +835,12 @@ function setVersion_(v) {
 // save fails part-way, so a load that overlaps a save can always tell. prev is the version before the save: a device
 // whose copy was at prev knows its copy plus this save's rows is now complete.
 function writing_(fn) {
-  return withLock_(function () {
+  return withLock_(function () { return writingLocked_(fn); });
+}
+
+// writing_ for a caller that already holds the lock (v20 saveBatch_, which first looks for a resent save).
+function writingLocked_(fn) {
+  return (function () {
     var props = PropertiesService.getScriptProperties();
     var mark = props.getProperty('HAND_EDIT') || '';
     var prev = version_();
@@ -831,7 +856,7 @@ function writing_(fn) {
     } finally {
       if (!version) setVersion_(newVersion_());
     }
-  });
+  })();
 }
 
 // Simple trigger: a row typed or pasted into a data tab by hand moves the version, so every device loads it.
@@ -858,7 +883,7 @@ function serialDate_(n) {
 // Spreadsheet serial number to an ISO timestamp, as a Date cell read through SpreadsheetApp would give.
 function serialIso_(n) {
   var local = Math.round((n - 25569) * 86400000);
-  var z = Utilities.formatDate(new Date(local), ss_().getSpreadsheetTimeZone(), 'Z'); // e.g. +0530
+  var z = Utilities.formatDate(new Date(local), tz_(), 'Z'); // e.g. +0530
   var m = String(z).match(/^([+-])(\d\d)(\d\d)$/);
   var off = m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60000 : 0;
   return new Date(local - off).toISOString();
@@ -959,23 +984,51 @@ function readFast_() {
 // ---------- timing log ----------
 // The last 200 calls as "time|action|ms|ok" in the script property PERF_LOG. Run perfReport in the editor to see
 // count, median and slowest per action.
+// v20: each line waits in CacheService (PERF_BUF) and goes to the property with the others every 20 lines or 10
+// minutes, so most calls skip the slower property write. perfReport and the perf action show both. A line can be lost
+// when two calls write the buffer at the same moment; timing must never slow down or break a call.
+
+var PERF_FLUSH_LINES = 20;
+var PERF_FLUSH_MS = 10 * 60000;
 
 function perf_(action, ms, ok) {
   try {
-    console.log(JSON.stringify({ action: String(action || ''), ms: ms, ok: ok }));
-    var props = PropertiesService.getScriptProperties();
-    var lines = (props.getProperty('PERF_LOG') || '').split('\n').filter(String);
-    lines.push(new Date().toISOString().slice(0, 19) + '|' + String(action || '').slice(0, 20) + '|' + ms + '|' + (ok ? 1 : 0));
-    while (lines.length > 200 || lines.join('\n').length > 8500) lines.shift();
-    props.setProperty('PERF_LOG', lines.join('\n'));
+    console.log(JSON.stringify({ action: String(action || ''), ms: ms, ok: ok, reads: MEM_STATS_.reads, requests: MEM_STATS_.requests }));
+    var line = new Date().toISOString().slice(0, 19) + '|' + String(action || '').slice(0, 20) + '|' + ms + '|' + (ok ? 1 : 0);
+    var cache = CacheService.getScriptCache();
+    var buf = (cache.get('PERF_BUF') || '').split('\n').filter(String);
+    buf.push(line);
+    var first = Date.parse(buf[0].slice(0, 19) + 'Z');
+    if (buf.length >= PERF_FLUSH_LINES || !(Date.now() - first < PERF_FLUSH_MS)) {
+      perfWrite_(buf);
+      cache.remove('PERF_BUF');
+    } else {
+      cache.put('PERF_BUF', buf.join('\n'), 21600);
+    }
   } catch (e) {
     /* timing must never break a call */
   }
 }
 
-function perfLines_() {
-  return (PropertiesService.getScriptProperties().getProperty('PERF_LOG') || '').split('\n').filter(String);
+function perfWrite_(more) {
+  var props = PropertiesService.getScriptProperties();
+  var lines = (props.getProperty('PERF_LOG') || '').split('\n').filter(String).concat(more);
+  while (lines.length > 200 || lines.join('\n').length > 8500) lines.shift();
+  props.setProperty('PERF_LOG', lines.join('\n'));
 }
+
+function perfLines_() {
+  var lines = (PropertiesService.getScriptProperties().getProperty('PERF_LOG') || '').split('\n').filter(String);
+  try {
+    lines = lines.concat((CacheService.getScriptCache().get('PERF_BUF') || '').split('\n').filter(String));
+  } catch (e) {
+    /* the property alone */
+  }
+  return lines.slice(-200);
+}
+
+// v20: what the last save in memory did (shown in the execution log line of each call)
+var MEM_STATS_ = { reads: 0, requests: 0 };
 
 function perfReport() {
   var by = {};
@@ -1084,17 +1137,431 @@ function delete_(name, ids) {
   rowsToDelete.sort(function (a, b) { return b - a; }).forEach(function (n) { sh.deleteRow(n); });
 }
 
-function batch_(ops, expect) {
-  checkSave_(ops, expect);
+function batch_(ops, expect, guard) {
+  checkSave_(ops, expect, guard);
   var applied = [];
   ops.forEach(function (op) {
     if (op.op === 'upsert') applied.push({ op: 'upsert', table: op.table, rows: upsert_(op.table, op.rows || []) });
     else if (op.op === 'delete') {
       delete_(op.table, op.ids || []);
       applied.push({ op: 'delete', table: op.table, ids: op.ids || [] });
-    } else throw new Error('Unknown op ' + op.op);
+    } else throw refused_('Unknown op ' + op.op);
   });
   return applied;
+}
+
+// ---------- v20: saves worked out in memory ----------
+// saveBatch_ runs the same checks, writes and Change log code as before (batch_, finish_), but on MEM_: a copy of the
+// tabs the save touches, read with one Sheets API call. sheet_() hands out these copies while MEM_ is set; every cell a
+// save changes is noted, and memCommit_ sends them all (rows changed in place, rows removed, rows and log lines added)
+// in one batchUpdate, which Google applies all or nothing. Cells whose value does not change are never written.
+
+function refused_(msg) {
+  var e = new Error(msg);
+  e.code = 'refused';
+  return e;
+}
+
+function stale_(msg) {
+  var e = new Error(msg);
+  e.code = 'stale';
+  return e;
+}
+
+// G1 (v20): guard [{ table, id, updated_at }] lists the rows a queued edit from the app changes, with "last edited" as
+// the device last saw them. A row that moved on since is refused only when this save would overwrite that change: it
+// sends other values for the row, removes it, or the row was removed meanwhile. A row sent back exactly as it now is
+// (a save resent after its answer was lost) passes, and so does a row that is gone when this save removes it anyway.
+function checkGuard_(byTable, guard) {
+  if (!guard || !guard.length) return;
+  var cache = {};
+  var rowsOf = function (t) {
+    if (!cache[t]) {
+      cache[t] = {};
+      readTable_(t, false).forEach(function (r) { cache[t][r.id] = r; });
+    }
+    return cache[t];
+  };
+  guard.forEach(function (g) {
+    if (!g || !TABLES[g.table] || g.id === undefined || g.id === null || g.id === '') return;
+    var id = String(g.id);
+    var cur = rowsOf(g.table)[id];
+    var deleting = (byTable.del[g.table] || []).indexOf(id) !== -1;
+    var incoming = (byTable.upsert[g.table] || []).filter(function (r) { return String(r.id) === id; });
+    if (!cur) {
+      if (deleting || !incoming.length) return;
+      throw stale_('Deleted on another device.');
+    }
+    if (String(cur.updated_at || '') === String(g.updated_at || '')) return;
+    if (deleting) throw stale_('Changed on another device.');
+    var cols = TABLES[g.table];
+    var differs = incoming.some(function (r) {
+      return cols.some(function (h) { return h in r && !STAMPS[h] && norm_(h, toCell_(h, r[h])) !== norm_(h, cur[h]); });
+    });
+    if (differs) throw stale_('Changed on another device.');
+  });
+}
+
+// The app's batch action. saveId: a resend of a save that already went through (its answer was lost) gets the first
+// answer back and nothing is written again. A failure that is not a refusal carries code 'busy' (try again).
+function saveBatch_(p) {
+  try {
+    ensureReady_();
+    var ops = p.ops || [];
+    var saveId = p.saveId ? String(p.saveId).slice(0, 80) : '';
+    var w = withLock_(function () {
+      var done = saveId ? repeatedSave_(saveId) : null;
+      if (done) return { repeated: done };
+      var r = writingLocked_(function () {
+        if (memOn_()) return memSave_(ops, p.expect, p.guard);
+        var applied = batch_(ops, p.expect, p.guard);
+        return applied.concat(finish_());
+      });
+      if (saveId) keepSave_(saveId, r.result);
+      return r;
+    });
+    if (w.repeated) return { ok: true, ops: w.repeated.ops || [], version: version_(), prev: '', repeated: true };
+    return { ok: true, ops: w.result, version: w.version, prev: w.prev };
+  } catch (e) {
+    if (e && !e.code) e.code = 'busy';
+    throw e;
+  }
+}
+
+var SAVE_KEEP_S = 21600; // six hours, CacheService's longest
+
+function repeatedSave_(saveId) {
+  try {
+    var v = CacheService.getScriptCache().get('SAVE_' + saveId);
+    return v ? JSON.parse(v) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function keepSave_(saveId, ops) {
+  try {
+    var text = JSON.stringify({ ops: ops });
+    // too big for one cache entry: remember only that it went through (the app then loads in full)
+    CacheService.getScriptCache().put('SAVE_' + saveId, text.length < 90000 ? text : JSON.stringify({ ops: [] }), SAVE_KEEP_S);
+  } catch (e) {
+    /* a resend would then be checked again like a new save; G1 lets an identical row through */
+  }
+}
+
+function memOn_() {
+  return typeof Sheets !== 'undefined' && !!(Sheets && Sheets.Spreadsheets && Sheets.Spreadsheets.Values && Sheets.Spreadsheets.Values.batchGet && Sheets.Spreadsheets.batchUpdate);
+}
+
+function memSave_(ops, expect, guard) {
+  memBegin_(touchedTabs_(ops, expect, guard));
+  try {
+    var applied = batch_(ops, expect, guard);
+    var out = applied.concat(finish_());
+    memCommit_();
+    return out;
+  } finally {
+    MEM_STATS_ = { reads: MEM_.reads, requests: MEM_.requests || 0 };
+    MEM_ = null;
+  }
+}
+
+// Every tab the checks, the writes and the Change log text of this save may read, so one batchGet covers them. A tab
+// left out is still read when needed (memTab_), with a second call.
+function touchedTabs_(ops, expect, guard) {
+  var want = {};
+  var add = function (n) { if (TABLES[n]) want[n] = 1; };
+  var has = {};
+  var via = REQ_ && REQ_.via;
+  (ops || []).forEach(function (op) {
+    if (!op || !TABLES[op.table]) return;
+    add(op.table);
+    has[op.op + ':' + op.table] = 1;
+    var root = ROOT_OF[op.table];
+    if (root) add(root[0]);
+    TABLES[op.table].forEach(function (h) { if (ID_REF[h]) add(ID_REF[h]); });
+  });
+  (expect || []).forEach(function (e) { if (e) add(e.table); });
+  (guard || []).forEach(function (g) { if (g) add(g.table); });
+  // checkSave_ reads Yarns and Fabrics for these, FabricYarns for lines and yarn deletes, and the chat's unit links
+  var lines = has['upsert:FabricYarns'] || has['delete:Yarns'] || via === 'chat';
+  if (has['upsert:Yarns'] || has['upsert:Fabrics'] || lines || has['upsert:YarnRates'] || has['upsert:TfoSpeeds'] || via === 'chat' || (expect && expect.length)) {
+    add('Yarns');
+    add('Fabrics');
+  }
+  if (lines) add('FabricYarns');
+  if (via === 'chat' && has['delete:Assignments']) add('Assignments');
+  return Object.keys(want);
+}
+
+var MEM_ = null;
+
+function memBegin_(names) {
+  MEM_ = { tabs: {}, log: [], ids: sheetIds_(false), reads: 0 };
+  memLoad_(names);
+}
+
+function memLoad_(names) {
+  var need = names.filter(function (n) { return !MEM_.tabs[n]; });
+  if (!need.length) return;
+  var missing = need.filter(function (n) { return MEM_.ids[n] === undefined; });
+  if (missing.length) {
+    MEM_.ids = sheetIds_(true);
+    if (need.some(function (n) { return MEM_.ids[n] === undefined; })) {
+      ensureSheets_(); // a tab deleted by hand comes back, as sheet_() does on the slower path
+      MEM_.ids = sheetIds_(true);
+    }
+  }
+  var get = function () {
+    MEM_.reads += 1;
+    return Sheets.Spreadsheets.Values.batchGet(ss_().getId(), {
+      ranges: need.map(function (n) { return "'" + n.replace(/'/g, "''") + "'"; }),
+      valueRenderOption: 'UNFORMATTED_VALUE',
+      dateTimeRenderOption: 'SERIAL_NUMBER'
+    });
+  };
+  var res;
+  try {
+    res = get();
+  } catch (e) {
+    // a tab deleted by hand after its id was kept: make it again, read the ids, try once more (nothing written yet)
+    if (!/parse range|not found|grid/i.test(String(e && e.message))) throw e;
+    ensureSheets_();
+    MEM_.ids = sheetIds_(true);
+    res = get();
+  }
+  var vr = (res && res.valueRanges) || [];
+  need.forEach(function (n, i) {
+    MEM_.tabs[n] = new MemTab_(n, (vr[i] && vr[i].values) || [], MEM_.ids[n]);
+  });
+}
+
+function memTab_(name) {
+  if (!MEM_.tabs[name]) memLoad_([name]);
+  return MEM_.tabs[name];
+}
+
+// Tab name → sheet id, kept in CacheService (ids change only when a tab is deleted and made again).
+function sheetIds_(fresh) {
+  var cache = CacheService.getScriptCache();
+  if (!fresh) {
+    try {
+      var v = cache.get('SHEET_IDS');
+      if (v) return JSON.parse(v);
+    } catch (e) {
+      /* read them below */
+    }
+  }
+  var ids = {};
+  try {
+    var res = Sheets.Spreadsheets.get(ss_().getId(), { fields: 'sheets.properties(sheetId,title)' });
+    ((res && res.sheets) || []).forEach(function (s) { ids[s.properties.title] = s.properties.sheetId; });
+  } catch (e) {
+    ss_().getSheets().forEach(function (s) { ids[s.getName()] = s.getSheetId(); });
+  }
+  try {
+    cache.put('SHEET_IDS', JSON.stringify(ids), SAVE_KEEP_S);
+  } catch (e) {
+    /* read again next time */
+  }
+  return ids;
+}
+
+// A tab as the save sees it: rows as read (raw, as the Sheets API sends them) and as they become (vals). A date or
+// time cell (date columns only) reads as a Date, as SpreadsheetApp would give it, so the old code runs unchanged.
+function MemTab_(name, values, sheetId) {
+  this.name = name;
+  this.sheetId = sheetId;
+  this.head = (values[0] || []).map(function (h) { return h === undefined || h === null ? '' : String(h); });
+  this.rows = values.map(function (raw, i) { return { orig: i + 1, raw: (raw || []).slice(), vals: null, conv: null, dirty: false }; });
+  this.deleted = [];
+}
+
+MemTab_.prototype.getName = function () { return this.name; };
+MemTab_.prototype.getMaxRows = function () { return this.rows.length + 1000; };
+
+MemTab_.prototype.readCell = function (row, ci) {
+  if (!row) return '';
+  if (row.vals) return row.vals[ci] === undefined || row.vals[ci] === null ? '' : row.vals[ci];
+  var v = row.raw[ci];
+  if (v === undefined || v === null) return '';
+  if (typeof v === 'number' && row.orig > 1) {
+    var h = this.head[ci];
+    if (DATE_ONLY[h]) return new Date(serialIso_(Math.floor(v + 1e-7)));
+    if (TIMESTAMP[h]) return new Date(serialIso_(v));
+  }
+  return v;
+};
+
+MemTab_.prototype.rowHasData = function (row) {
+  var list = row.vals || row.raw;
+  for (var i = 0; i < list.length; i++) if (list[i] !== '' && list[i] !== null && list[i] !== undefined) return true;
+  return false;
+};
+
+MemTab_.prototype.getLastRow = function () {
+  for (var i = this.rows.length - 1; i >= 0; i--) if (this.rowHasData(this.rows[i])) return i + 1;
+  return 0;
+};
+
+MemTab_.prototype.getLastColumn = function () {
+  var m = 0;
+  this.rows.forEach(function (row) {
+    var list = row.vals || row.raw;
+    for (var i = list.length - 1; i >= m; i--) {
+      if (list[i] !== '' && list[i] !== null && list[i] !== undefined) {
+        m = i + 1;
+        break;
+      }
+    }
+  });
+  return m;
+};
+
+MemTab_.prototype.width_ = function () {
+  return Math.max(this.head.length, this.getLastColumn());
+};
+
+MemTab_.prototype.setCells = function (r, c, matrix) {
+  var self = this;
+  matrix.forEach(function (line, i) {
+    var rr = r + i;
+    while (self.rows.length < rr) self.rows.push({ orig: 0, raw: [], vals: [], conv: [], dirty: true });
+    var row = self.rows[rr - 1];
+    if (!row.vals) {
+      var w = Math.max(self.width_(), row.raw.length);
+      row.conv = [];
+      row.vals = [];
+      for (var k = 0; k < w; k++) {
+        row.conv[k] = self.readCell({ orig: row.orig, raw: row.raw, vals: null }, k);
+        row.vals[k] = row.conv[k];
+      }
+    }
+    line.forEach(function (v, j) { row.vals[c - 1 + j] = v; });
+    row.dirty = true;
+  });
+};
+
+MemTab_.prototype.getRange = function (r, c, nr, nc) {
+  var self = this;
+  nr = nr || 1;
+  nc = nc || 1;
+  var values = function () {
+    var out = [];
+    for (var i = 0; i < nr; i++) {
+      var line = [];
+      for (var j = 0; j < nc; j++) line.push(self.readCell(self.rows[r - 1 + i], c - 1 + j));
+      out.push(line);
+    }
+    return out;
+  };
+  return {
+    getValues: values,
+    getValue: function () { return values()[0][0]; },
+    setValues: function (m) { self.setCells(r, c, m); return this; },
+    setValue: function (v) { self.setCells(r, c, [[v]]); return this; }
+  };
+};
+
+MemTab_.prototype.deleteRow = function (n) {
+  var row = this.rows[n - 1];
+  if (!row) return;
+  if (row.orig) this.deleted.push(row.orig);
+  this.rows.splice(n - 1, 1);
+};
+
+function sameCell_(a, b) {
+  var none = function (x) { return x === '' || x === null || x === undefined; };
+  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+  return a === b || (none(a) && none(b));
+}
+
+// A JS Date as the spreadsheet serial number of the same wall-clock time in the Sheet's zone (inverse of serialIso_).
+function dateSerial_(d) {
+  var z = Utilities.formatDate(d, tz_(), 'Z');
+  var m = String(z).match(/^([+-])(\d\d)(\d\d)$/);
+  var off = m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60000 : 0;
+  return (d.getTime() + off) / 86400000 + 25569;
+}
+
+// One cell for the Sheets API, stored as given: text stays text (never read as a date, number or formula), numbers and
+// TRUE/FALSE as such, blank clears the cell.
+function cellData_(v) {
+  if (v === '' || v === null || v === undefined) return {};
+  if (typeof v === 'number') return isFinite(v) ? { userEnteredValue: { numberValue: v } } : { userEnteredValue: { stringValue: String(v) } };
+  if (typeof v === 'boolean') return { userEnteredValue: { boolValue: v } };
+  if (v instanceof Date) return { userEnteredValue: { numberValue: dateSerial_(v) } };
+  return { userEnteredValue: { stringValue: String(v) } };
+}
+
+// Requests in the order Google runs them: cells changed in rows that were there (by their row as read), then rows
+// removed (bottom first), then rows added at the end of each tab and the Change log lines.
+function memRequests_() {
+  var upd = [];
+  var del = [];
+  var app = [];
+  Object.keys(MEM_.tabs).forEach(function (name) {
+    var t = MEM_.tabs[name];
+    var added = [];
+    t.rows.forEach(function (row) {
+      if (!row.dirty) return;
+      if (!row.orig) {
+        if (t.rowHasData(row)) added.push({ values: row.vals.map(function (v) { return cellData_(v); }) });
+        return;
+      }
+      var start = -1;
+      var cells = [];
+      var w = Math.max(row.vals.length, row.conv.length);
+      for (var c = 0; c <= w; c++) {
+        var changed = c < w && !sameCell_(row.vals[c], row.conv[c]);
+        if (changed) {
+          if (start < 0) {
+            start = c;
+            cells = [];
+          }
+          cells.push(cellData_(row.vals[c]));
+        } else if (start >= 0) {
+          upd.push({ updateCells: { start: { sheetId: t.sheetId, rowIndex: row.orig - 1, columnIndex: start }, rows: [{ values: cells }], fields: 'userEnteredValue' } });
+          start = -1;
+        }
+      }
+    });
+    var gone = t.deleted.slice().sort(function (a, b) { return b - a; });
+    for (var i = 0; i < gone.length;) {
+      var hi = gone[i];
+      var lo = hi;
+      while (i + 1 < gone.length && gone[i + 1] === lo - 1) {
+        i++;
+        lo = gone[i];
+      }
+      i++;
+      del.push({ deleteDimension: { range: { sheetId: t.sheetId, dimension: 'ROWS', startIndex: lo - 1, endIndex: hi } } });
+    }
+    if (added.length) app.push({ appendCells: { sheetId: t.sheetId, rows: added, fields: 'userEnteredValue' } });
+  });
+  if (MEM_.log.length) {
+    if (MEM_.ids[LOG_TAB] === undefined) {
+      logSheet_();
+      MEM_.ids = sheetIds_(true);
+    }
+    app.push({ appendCells: { sheetId: MEM_.ids[LOG_TAB], rows: MEM_.log.map(function (line) { return { values: line.map(function (v) { return cellData_(v); }) }; }), fields: 'userEnteredValue' } });
+  }
+  return upd.concat(del, app);
+}
+
+function memCommit_() {
+  var reqs = memRequests_();
+  MEM_.requests = reqs.length;
+  if (!reqs.length) return;
+  try {
+    Sheets.Spreadsheets.batchUpdate({ requests: reqs }, ss_().getId());
+  } catch (e) {
+    // a tab deleted and made again by hand has a new id: nothing was written, so read the ids and send once more
+    if (!/grid|sheet ?id/i.test(String(e && e.message))) throw e;
+    MEM_.ids = sheetIds_(true);
+    Object.keys(MEM_.tabs).forEach(function (n) { MEM_.tabs[n].sheetId = MEM_.ids[n]; });
+    Sheets.Spreadsheets.batchUpdate({ requests: memRequests_() }, ss_().getId());
+  }
 }
 
 // ---------- change log ----------
@@ -1142,7 +1609,7 @@ function note_(table, action, row, diffs) {
 }
 
 function logTime_() {
-  return Utilities.formatDate(new Date(), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+  return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
 }
 
 function logSheet_() {
@@ -1159,6 +1626,10 @@ function logSheet_() {
 
 function appendLog_(lines) {
   if (!lines.length) return;
+  if (MEM_) {
+    MEM_.log = MEM_.log.concat(lines); // v20: written with the save's rows, in the same call
+    return;
+  }
   try {
     var sh = logSheet_();
     sh.getRange(sh.getLastRow() + 1, 1, lines.length, LOG_COLS.length).setValues(lines);
@@ -1176,7 +1647,7 @@ function readLog_(limit) {
   var start = Math.max(2, last - n + 1);
   var values = sh.getRange(start, 1, last - start + 1, LOG_COLS.length).getValues();
   return values.reverse().map(function (r) {
-    var when = r[0] instanceof Date ? Utilities.formatDate(r[0], ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd HH:mm:ss') : String(r[0]);
+    var when = r[0] instanceof Date ? Utilities.formatDate(r[0], tz_(), 'yyyy-MM-dd HH:mm:ss') : String(r[0]);
     return { when: when, who: String(r[1]), action: String(r[2]), type: String(r[3]), item: String(r[4]), details: String(r[5]), ref: String(r[6] || '') };
   });
 }
@@ -1886,7 +2357,7 @@ var AI_MAX_OUT_TOKENS = 2000;
 var AI_PROMPT_VERSION = 'chat-2';
 
 function todayIst_() {
-  return Utilities.formatDate(new Date(), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
 }
 
 function jsonProp_(name, fallback) {
