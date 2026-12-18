@@ -41,7 +41,7 @@ function applyServer(body) {
     const incoming = body.ops.filter((o) => o.table === g.table && o.op === 'upsert').flatMap((o) => o.rows).find((r) => r.id === g.id);
     if (!cur) { if (incoming) return { ok: false, code: 'stale', error: 'Deleted on another device.' }; continue; }
     if (String(cur.updated_at || '') === String(g.updated_at || '')) continue;
-    const differs = incoming && Object.keys(incoming).some((k) => !['updated_at', 'updated_by'].includes(k) && String(incoming[k] ?? '') !== String(cur[k] ?? ''));
+    const differs = incoming && Object.keys(incoming).some((k) => !['id', 'updated_at', 'updated_by', 'created_at', 'created_by', 'reviewed_by'].includes(k) && String(incoming[k] ?? '') !== String(cur[k] ?? '')); // STAMPS are never compared (as in backend v20)
     if (differs || body.ops.some((o) => o.op === 'delete' && o.table === g.table && o.ids.includes(g.id))) return { ok: false, code: 'stale', error: 'Changed on another device.' };
   }
   const stamp = `T${(server.seq += 1)}`;
@@ -242,7 +242,7 @@ describe('1.47.0 refused saves', () => {
     expect(fabric(store, 'f2').price).toBe(62);
     const r = store.getState().save.refused;
     expect(r).toHaveLength(1);
-    expect(r[0]).toMatchObject({ label: 'Gajji Silk 64', error: 'That yarn no longer exists.' });
+    expect(r[0]).toMatchObject({ label: 'Changes to Gajji Silk 64', error: 'That yarn no longer exists.' });
     expect(r[0].reopen).toMatchObject({ kind: 'fabric', id: 'f1', path: '/fabric/f1/edit' });
     // Open: the editor takes the draft once
     store.setReopenDraft(r[0].reopen);
@@ -262,7 +262,7 @@ describe('1.47.0 refused saves', () => {
     server.offline = false;
     const loadsBefore = global.fetch.mock.calls.filter((c) => JSON.parse(c[1].body).action === 'bootstrap').length;
     await store.retrySaves();
-    expect(store.getState().save.refused[0]).toMatchObject({ label: 'Natural Crape 67', error: 'Someone changed it on another device since.' });
+    expect(store.getState().save.refused[0]).toMatchObject({ label: 'Changes to Natural Crape 67', error: 'Someone changed it on another device since.' });
     expect(server.tables.Fabrics.find((f) => f.id === 'f2').price).toBe(70);
     await vi.waitFor(() => expect(fabric(store, 'f2').price).toBe(70));
     expect(global.fetch.mock.calls.filter((c) => JSON.parse(c[1].body).action === 'bootstrap').length).toBeGreaterThan(loadsBefore);
@@ -331,6 +331,53 @@ describe('1.47.0 what stays as before', () => {
   });
 });
 
+describe('1.47.0 review fixes', () => {
+  it('a load that lands while an edit is on its way is not applied, so the next edit of that row is not refused', async () => {
+    const store = await openApp();
+    let release;
+    server.gate = new Promise((r) => { release = r; });
+    await store.saveFabric({ ...fabric(store, 'f1'), price: 57 }, linesOf(store, 'f1'), []);
+    await store.saveFabric({ ...fabric(store, 'f1'), notes: 'second' }, linesOf(store, 'f1'), []);
+    await vi.waitFor(() => expect(server.batches).toHaveLength(1)); // the first edit is with the Sheet
+    // the Sheet has written it (answer not back yet) and a full load reads it meanwhile
+    Object.assign(server.tables.Fabrics.find((f) => f.id === 'f1'), { price: 57, updated_at: 'T50' });
+    server.version = 'v50';
+    await store.refresh();
+    release();
+    server.gate = null;
+    await vi.waitFor(() => expect(store.getState().save.pending).toBe(0));
+    expect(store.getState().save.refused).toEqual([]);
+    expect(server.batches[1].guard.find((g) => g.table === 'Fabrics').updated_at).toBe('T1'); // moved on with the first save's answer
+    expect(server.tables.Fabrics.find((f) => f.id === 'f1')).toMatchObject({ price: 57, notes: 'second' });
+  });
+
+  it('wording: two waiting edits "go by themselves"; an edit screen shows only its own refusal', async () => {
+    const store = await openApp();
+    const { SaveStrip } = await import('./saveStatus.jsx');
+    render(<SaveStrip />);
+    server.offline = true;
+    await store.saveFabric({ ...fabric(store, 'f1'), price: 51 }, linesOf(store, 'f1'), []);
+    await store.saveFabric({ ...fabric(store, 'f2'), price: 61 }, linesOf(store, 'f2'), []);
+    expect(await screen.findByText(/2 changes wait on this device and go by themselves/)).toBeTruthy();
+    server.offline = false;
+    await store.retrySaves();
+    // two refusals, one per fabric
+    for (const [id, price] of [['f1', 52], ['f2', 62]]) {
+      server.refuse = { code: 'stale', error: 'Changed on another device.' };
+      await store.saveFabric({ ...fabric(store, id), price }, linesOf(store, id), [], undefined, undefined, { draft: { f: { ...fabric(store, id), price }, lines: linesOf(store, id), unitIds: [], beams: {}, reeds: [] } });
+      await vi.waitFor(() => expect(store.getState().save.pending).toBe(0));
+    }
+    expect(await screen.findByText(/Not saved: Changes to Natural Crape 67\./)).toBeTruthy();
+    expect(screen.getByText(/1 more not saved, shown next/)).toBeTruthy();
+    location.hash = '#/fabric/f1/edit';
+    expect(await screen.findByText(/Not saved: Changes to Gajji Silk 64\./)).toBeTruthy();
+    expect(screen.queryByText(/Natural Crape/)).toBe(null);
+    location.hash = '#/fabric/f2';
+    expect(await screen.findByText(/Not saved: Changes to Natural Crape 67\./)).toBeTruthy();
+    location.hash = '#/fabrics';
+  });
+});
+
 describe('1.47.0 the indicator', () => {
   it('shows Saving…, then Saved; Not saved yet with Retry; a refused save with Open edits', async () => {
     const store = await openApp();
@@ -353,7 +400,7 @@ describe('1.47.0 the indicator', () => {
     server.refuse = { code: 'refused', error: 'This fabric is already in the master: Natural Crape 67' };
     const draft = { f: { ...fabric(store, 'f1'), notes: 'z' }, lines: linesOf(store, 'f1'), unitIds: [], beams: {}, reeds: [] };
     await store.saveFabric({ ...fabric(store, 'f1'), notes: 'z' }, linesOf(store, 'f1'), [], undefined, undefined, { draft });
-    expect(await screen.findByText(/Not saved: Gajji Silk 64\./)).toBeTruthy();
+    expect(await screen.findByText(/Not saved: Changes to Gajji Silk 64\./)).toBeTruthy();
     expect(screen.getByText(/already in the master/)).toBeTruthy();
     fireEvent.click(screen.getByText('Open edits'));
     expect(location.hash).toBe('#/fabric/f1/edit');

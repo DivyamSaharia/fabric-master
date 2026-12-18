@@ -75,6 +75,11 @@ let lastError = '';
 let authPaused = false;
 let retryTimer = null;
 let retries = 0;
+// a queued edit is on its way to the Sheet right now (a load that lands meanwhile is not applied: it may hold the
+// edit's rows before its answer arrives, which would hide the new "last edited" from later edits' guards)
+let sendingNow = false;
+// a load was set aside for that reason: check again once the send is done (never in a loop while it waits)
+let syncAfterSend = false;
 let savedTimer = null;
 // the editor to open again with a refused save's edits: { kind, id, draft }
 let reopenDraft = null;
@@ -503,6 +508,8 @@ export async function refresh() {
     const { tables, meta, version } = await b.bootstrap();
     if (b !== backend) {
       // data source changed while loading; the new source's own load applies
+    } else if (sendingNow) {
+      syncAfterSend = true;
     } else if (seq !== mutationSeq) {
       // a save landed while this was loading; its rows are already in. A light check decides whether more is needed.
       again = true;
@@ -573,6 +580,7 @@ export async function retry() {
   if (state.retrying) return;
   set({ retrying: true });
   try {
+    if (queue.length && !authPaused) await retrySaves(); // 1.47.0: edits waiting on this device go first
     await sync();
   } finally {
     set({ retrying: false });
@@ -771,15 +779,19 @@ function scheduleRetry() {
   retryTimer = setTimeout(() => { retryTimer = null; drain(); }, s * 1000);
 }
 
-// After a confirmed save, later queued edits of the same rows expect the new "last edited" (they were made on top).
-function moveGuards(applied, before) {
+// After a confirmed save, later queued edits of the same rows expect the new "last edited" (they were made on top):
+// a later guard moves when it holds what this device knew before the save (the Sheet's row as this device had it, or
+// the value the confirmed save itself was sent with).
+function moveGuards(applied, before, sent) {
   const moved = new Map();
   for (const op of applied || []) if (op.op === 'upsert') for (const r of op.rows || []) moved.set(`${op.table}:${r.id}`, String(r.updated_at || ''));
   if (!moved.size) return;
+  const prior = new Map((sent || []).map((g) => [`${g.table}:${g.id}`, g.updated_at]));
   for (const item of queue) {
     for (const g of item.guard || []) {
       const k = `${g.table}:${g.id}`;
-      if (moved.has(k) && g.updated_at === (before.get(k) ?? g.updated_at)) g.updated_at = moved.get(k);
+      if (!moved.has(k)) continue;
+      if (g.updated_at === (before.get(k) ?? g.updated_at) || (prior.has(k) && g.updated_at === prior.get(k))) g.updated_at = moved.get(k);
     }
   }
 }
@@ -815,6 +827,7 @@ function drain() {
         const b = backend;
         let data;
         mutationSeq += 1;
+        sendingNow = true;
         try {
           data = await b.batchQueued(item.ops, extra);
         } catch (e) {
@@ -835,15 +848,16 @@ function drain() {
           scheduleRetry();
           break;
         } finally {
+          sendingNow = false;
           mutationSeq += 1;
         }
         if (b !== backend || queue[0] !== item) break;
         const before = new Map();
         for (const op of data.ops || []) if (op.op === 'upsert') for (const r of op.rows || []) { const old = (confirmed[op.table] || []).find((x) => x.id === r.id); before.set(`${op.table}:${r.id}`, String((old && old.updated_at) || '')); }
         confirmed = applyOps(confirmed, data.ops && data.ops.length ? data.ops : item.ops);
-        moveGuards(data.ops, before);
-        if (data.repeated) known = null; // sent twice (the first answer was lost): load in full next time
         queue = queue.slice(1);
+        moveGuards(data.ops, before, item.guard);
+        if (data.repeated) known = null; // sent twice (the first answer was lost): load in full next time
         lastError = '';
         retries = 0;
         await persistQueue();
@@ -853,7 +867,12 @@ function drain() {
     } finally {
       draining = null;
     }
+    if (syncAfterSend) {
+      syncAfterSend = false;
+      sync();
+    }
     if (!queue.length && state.save.phase === 'saved') {
+      if (state.status.error) sync(); // the Sheet answers again: clear the old "No connection" banner
       if (savedTimer) clearTimeout(savedTimer);
       savedTimer = setTimeout(() => { if (!queue.length && state.save.phase === 'saved') set({ save: saveStatus('idle') }); }, 2500);
     }
@@ -1010,7 +1029,7 @@ export async function saveFabric(fabric, lines, unitIds, beams, reeds, meta = {}
     toast('Fabric added');
     return id;
   }
-  const label = meta.label || fabricLabel({ ...idx.fabricsById[id], ...fabric });
+  const label = meta.label || `Changes to ${fabricLabel({ ...idx.fabricsById[id], ...fabric })}`;
   const reopen = meta.reopen || (meta.draft ? { kind: 'fabric', id, path: `/fabric/${id}/edit`, draft: meta.draft } : { path: `/fabric/${id}` });
   await queueSave(ops, { label, reopen });
   if (!meta.quiet) savedToast('Fabric saved');
@@ -1117,6 +1136,7 @@ export async function deleteFabric(fabricId) {
     { op: 'delete', table: 'FabricReeds', ids: ((idx.reedsByFabric || {})[fabricId] || []).map((r) => r.id) },
     { op: 'delete', table: 'Fabrics', ids: [fabricId] },
   ].filter((o) => o.ids.length);
+  await flushQueue();
   for (const p of idx.photosByFabric[fabricId] || []) await backend.deletePhoto(p);
   await commit(ops);
   if ((idx.photosByFabric[fabricId] || []).length) await refresh();
@@ -1189,7 +1209,7 @@ export async function saveYarn(yarn, rate, rateDate, meta = {}) {
     toast('Yarn added');
     return id;
   }
-  const label = meta.label || String((ops[0].rows[0] || {}).name || yarn.name || 'A yarn');
+  const label = meta.label || `Changes to ${String((ops[0].rows[0] || {}).name || yarn.name || 'a yarn')}`;
   const reopen = meta.reopen || (meta.draft ? { kind: 'yarn', id, path: `/yarn/${id}`, draft: meta.draft } : { path: `/yarn/${id}` });
   await queueSave(ops, { label, reopen });
   savedToast('Yarn saved');
@@ -1385,7 +1405,7 @@ export async function saveUnit(unit, loomGroups, tfoTypes, stock, meta = {}) {
     toast('Unit added');
     return u.id;
   }
-  await queueSave(ops, { label: u.name || 'A unit', reopen: meta.draft ? { kind: 'unit', id: u.id, path: `/unit/${u.id}/edit`, draft: meta.draft } : { path: `/unit/${u.id}` } });
+  await queueSave(ops, { label: `Changes to ${u.name || 'a unit'}`, reopen: meta.draft ? { kind: 'unit', id: u.id, path: `/unit/${u.id}/edit`, draft: meta.draft } : { path: `/unit/${u.id}` } });
   savedToast('Unit saved');
   return u.id;
 }
