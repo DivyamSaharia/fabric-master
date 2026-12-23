@@ -1,16 +1,18 @@
 // Quick calculator (1.46.0): ₹ / pick for a construction without adding it to the master, then Push to master
 // (new yarns + the fabric in one write). Opened from the Fabrics list. Logic in ../calcTool.js.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { fmt, num, yarnRate } from '../calc.js';
-import { CALC_KEY, blankLine, calcLoom, calcResult, defaultCalcState, fabricBaseName, lineGaps, priceForTarget, pushChecks, pushPlan, titleCase } from '../calcTool.js';
+import { fmt, num, warpJobText, yarnRate } from '../calc.js';
+import { CALC_KEY, blankLine, calcJob, calcLoom, calcResult, defaultCalcState, fabricBaseName, lineGaps, priceForTarget, pushChecks, pushPlan, titleCase } from '../calcTool.js';
 import { askConfirm } from '../confirm.js';
 import { yarnOptions } from '../describe.js';
 import { go, replace } from '../router.js';
 import { newId } from '../schema.js';
-import { getIndex, saveCalcToMaster, sync, toast, todayIst, useStore } from '../store.js';
+import { canWarpJob, getIndex, saveCalcToMaster, sync, toast, todayIst, useStore } from '../store.js';
 import { local } from '../storage.js';
 import { Button, Chip, Field, FoldSection, Icon, IconButton, NavBar, NumField, Row, SearchPicker, Section, Segmented, Sheet, TextButton, Toggle } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
+import { typedRate } from '../warpJobs.js';
+import { BASIS_OPTIONS, basisSuffix } from './warpJob.jsx';
 
 const WEAVES = ['Plain', 'Cam', 'Dobby'];
 
@@ -94,7 +96,9 @@ export function Calculator() {
   const missing = [...lineGaps(s), ...c.missing.filter((m) => !['warp yarn', 'weft yarn'].includes(m) || !lineGaps(s).length)];
   const partial = missing.length > 0;
   const shown = (v, f) => (v === null ? '—' : f(v));
-  const summary = rfd ? `RFD · shortage ${s.rfdShort || '—'}%` : 'Greige · tap for RFD finishing';
+  const job = calcJob(s);
+  const summary = `${rfd ? `RFD · shortage ${s.rfdShort || '—'}%` : 'Greige'}${job ? ` · outside warping ${warpJobText(job)}` : rfd ? '' : ' · tap for outside warping or RFD finishing'}`;
+  const costLabel = rfd ? 'RFD cost' : job ? 'Total cost' : 'RM cost';
 
   return (
     <div>
@@ -113,7 +117,8 @@ export function Calculator() {
           <Row label="Without VATAV" value={fmt.pick(c.realisationPerPick)} valueSub="per pick" />
           <Row label={`Realisation per ${per}`} value={fmt.rs(c.realisationNetPerM)} valueSub="with VATAV" />
           <Row label="RM cost per greige m" value={fmt.rs(c.rmCost)} valueSub={c.totalGpm !== null ? `${fmt.n(c.totalGpm)} g per m, shortage in` : undefined} />
-          {rfd ? <Row label="RFD cost" value={fmt.rs(c.rfdCost)} valueSub="per RFD m" /> : null}
+          {job ? <Row label="Outside warping" sub={warpJobText(job)} value={fmt.rs(c.warpJobPerM)} valueSub={`per greige m · ${fmt.pick(c.warpJobPerPick)} per pick`} /> : null}
+          {rfd || job ? <Row label={costLabel} value={fmt.rs(c.costPerSaleM)} valueSub={`per ${per}`} /> : null}
           {c.gsm !== null ? <Row label="GSM (on reed space)" value={fmt.n(c.gsm)} /> : null}
           <Row label="Loom realisation" value={loom.perDay === null ? '—' : fmt.rs(loom.perDay, 0)} valueSub={loom.perDay === null ? (loom.rpm ? 'needs realisation' : 'add a loom RPM') : `per loom per day · ${fmt.n(loom.mPerDay, 1)} m`} />
         </Section>
@@ -137,6 +142,13 @@ export function Calculator() {
         </Section>
 
         <FoldSection fold="calcMore" header="More details" summary={summary}>
+          {canWarpJob() ? (
+            <>
+              <NumField label="Outside warping charge" hint="Blank = in-house" value={s.warpJob ?? ''} onInput={set('warpJob')} prefix="₹" suffix={basisSuffix(s.warpJobBasis)} />
+              {typedRate(s.warpJob).bad ? <Row label={<span class="bad">{typedRate(s.warpJob).bad}</span>} /> : null}
+              <ChipRow label="Charged" options={BASIS_OPTIONS} value={s.warpJobBasis === 'metre' ? 'metre' : 'kg'} onPick={set('warpJobBasis')} />
+            </>
+          ) : null}
           <ChipRow label="Finish" options={[{ value: 'Greige', label: 'Greige' }, { value: 'RFD', label: 'RFD' }]} value={s.finish} onPick={set('finish')} />
           {rfd ? (
             <>
@@ -156,7 +168,7 @@ export function Calculator() {
         <div class="result-inner">
           <div><div class="r-label">₹/pick w/o</div><div class="r-value">{fmt.pick(c.realisationPerPick)}</div></div>
           <div><div class="r-label">With VATAV</div><div class="r-value accent">{fmt.pick(c.realisationNetPerPick)}</div></div>
-          <div><div class="r-label">{rfd ? 'RFD cost' : 'RM cost'}</div><div class="r-value">{fmt.rs(rfd ? c.rfdCost : c.rmCost)}</div></div>
+          <div><div class="r-label">{costLabel}</div><div class="r-value">{fmt.rs(c.costPerSaleM)}</div></div>
           <div><div class="r-label">Loom / day</div><div class="r-value">{loom.perDay === null ? '—' : fmt.rs(loom.perDay, 0)}</div></div>
         </div>
       </div>
@@ -210,7 +222,7 @@ function PushSheet({ s, setS, onClose, onDone }) {
       const n = plan.yarns.length;
       if (!(await askConfirm({
         title: `Add ${label} to the master?`,
-        text: `${n ? `${n} new yarn${n === 1 ? '' : 's'} (${plan.yarns.map((y) => `${y.yarn.name} at ₹${y.rate}/kg`).join(', ')}, rates dated today) and ` : ''}the fabric${form.savePrice && num(s.price) !== null ? ` with sale rate ${fmt.rs(num(s.price))} dated today` : ' without a sale rate'}.`,
+        text: `${n ? `${n} new yarn${n === 1 ? '' : 's'} (${plan.yarns.map((y) => `${y.yarn.name} at ₹${y.rate}/kg`).join(', ')}, rates dated today) and ` : ''}the fabric${form.savePrice && num(s.price) !== null ? ` with sale rate ${fmt.rs(num(s.price))} dated today` : ' without a sale rate'}${plan.warpJob ? `, outside warping ${warpJobText(plan.warpJob)} dated today` : ''}.`,
         yes: 'Add to master',
       }))) return;
       const id = await saveCalcToMaster(plan);
@@ -232,6 +244,7 @@ function PushSheet({ s, setS, onClose, onDone }) {
       <Section header="What you are saving">
         <Row label="Realisation with VATAV" value={fmt.pick(ch.calc.realisationNetPerPick)} valueSub={num(s.price) !== null ? `per pick at ${fmt.rs(num(s.price))}` : 'per pick'} strong />
         <Row label="RM cost" value={fmt.rs(ch.calc.rmCost)} valueSub="per greige m" />
+        {calcJob(s) ? <Row label="Outside warping" sub="Saved dated today" value={warpJobText(calcJob(s))} valueSub={`${fmt.rs(ch.calc.warpJobPerM)} per greige m`} /> : null}
       </Section>
       <Section header="Fabric" footer={label ? `Shows as ${label}.${typedRs ? ' The RS is added for you, so it is left out of the name.' : ''}` : 'Name without the RS, e.g. Natural Crape.'}>
         <Field label="Fabric name" value={form.name} onInput={(name) => setForm({ ...form, name })} placeholder="Quality name" />

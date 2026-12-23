@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, spindleRequirement, compareStart, tfoPerSide, truthy, unitHasTfo, unitProfit, yarnConsumption, TFO_CLASSES } from '../calc.js';
+import { baseFabric, buildIndex, fabricCalc, fabricLabel, fabricReview, fmt, reviewText, loomPerDay, loomRealisation, loomRealisationForUnit, num, productionForUnit, rateSources, spindleProfit, spindlesForUnit, spindleRequirement, compareStart, tfoPerSide, truthy, unitHasTfo, unitProfit, warpJobText, yarnConsumption, TFO_CLASSES } from '../calc.js';
 import { beamRowsOf, beamSlots, groupLabel, slotLabelIn } from '../machines.js';
 import { constructionLine, unitsOf, yarnOptions, yarnShort } from '../describe.js';
 import {
-  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, setTempDelta, setTempPrice, setTempRate, setTempRpm, toast, useStore, takeDraft } from '../store.js';
+  addPhoto, backendMode, canChat, deleteFabric, settleReed, reviewInfo, canWarpJob, deletePhoto, duplicateFabric, duplicateForRs, getIndex, rsCopyPlan, getState, refresh, retry, saveFabric, savedFilters, setAssignments, setCover, clearTempDelta, clearTempPrice, clearTempRate, clearTempRpm, setTempDelta, setTempPrice, setTempRate, setTempRpm, toast, useStore, takeDraft } from '../store.js';
 import { readTry } from '../tryLink.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -16,6 +16,7 @@ import { parseReed, reedMismatch, reedText, reedsOf, textToReeds } from '../reed
 import { TempPriceSection, TempRateRow, TempRpmSection, TempTpmRow, TempYarnCompare } from './tempRates.jsx';
 import { SaleRatesSection } from './saleRates.jsx';
 import { saleHistory } from '../saleRates.js';
+import { WarpJobFields, WarpJobSection, editorJobPreview, editorJobStart, editorJobToSave } from './warpJob.jsx';
 import { NO_MONEY, exportFabricPdf, exportFabricXlsx, exportListXlsx, openWhatsAppText, preloadExports, whatsappText } from '../export/exports.js';
 import { DETAILED_ALL, exportFabricPdfDetailed, exportFabricXlsxDetailed } from '../export/detailed.js';
 
@@ -169,7 +170,7 @@ const TABLE_COLS = [
   { key: 'ppi', label: 'Pick', get: (r) => r.calc.ppi, show: (r) => r.calc.ppi ?? '—' },
   { key: 'ends', label: 'Ends', opt: true, get: (r) => r.calc.totalEnds, show: (r) => (r.calc.totalEnds === null ? '—' : fmt.int(r.calc.totalEnds)) },
   { key: 'gsm', label: 'GSM', opt: true, get: (r) => r.calc.gsm, show: (r) => fmt.n(r.calc.gsm, 1) },
-  { key: 'cost', label: 'Cost ₹/m', title: 'RM cost, or RFD cost for RFD fabrics', get: (r) => (r.calc.finish === 'RFD' ? r.calc.rfdCost : r.calc.rmCost), show: (r) => fmt.n(r.calc.finish === 'RFD' ? r.calc.rfdCost : r.calc.rmCost, 2) },
+  { key: 'cost', label: 'Cost ₹/m', title: 'Raw material (plus outside warping when there is a charge), or RFD cost for RFD fabrics', get: (r) => r.calc.costPerSaleM, show: (r) => fmt.n(r.calc.costPerSaleM, 2) },
   { key: 'price', label: 'Price ₹/m', get: (r) => r.calc.price, show: (r) => (r.calc.priceTemp ? <span>{fmt.n(r.calc.price, 2)}<span class="badge amber tag-temp">Temp</span></span> : fmt.n(r.calc.price, 2)) },
   { key: 'vatav', label: 'VATAV', get: (r) => r.calc.vatavPct, show: (r) => (r.calc.vatavPct ? `${fmt.n(r.calc.vatavPct, r.calc.vatavPct % 1 ? 1 : 0)}%` : '—') },
   { key: 'rw', label: '₹/pick without', title: 'Realisation per pick without VATAV', get: (r) => r.calc.realisationPerPick, show: (r) => fmt.pick(r.calc.realisationPerPick) },
@@ -992,6 +993,8 @@ export function FabricDetail({ id, query }) {
         {!calc.warp.length && !calc.weft.length ? <Row label="No yarns yet" sub="Edit the fabric to add warp and weft yarns." /> : null}
       </Section>
 
+      <WarpJobSection fabric={fabric} calc={calc} />
+
       {rfd ? (
         <Section header="Finishing · RFD">
           <Row label="Selling price" value={`${fmt.rs(calc.price)} / RFD m`} />
@@ -1001,6 +1004,7 @@ export function FabricDetail({ id, query }) {
           <Row label="Transportation" value={num(fabric.transport_charge) === null ? '—' : `${fmt.rs(num(fabric.transport_charge))} / RFD m`} />
           <Row label="Brokering" value={`${num(fabric.brokering_pct) ?? 0}%`} />
           <Row label="RM cost per RFD m" value={fmt.rs(calc.rmPerSaleM)} />
+          {calc.warpJob ? <Row label="Outside warping per RFD m" sub={warpJobText(calc.warpJob)} value={fmt.rs(calc.warpJobPerSaleM)} /> : null}
           <Row label="Finishing cost" value={fmt.rs(calc.finishingCost)} />
           <Row label="RFD cost" strong value={<span class="strong">{fmt.rs(calc.rfdCost)} / m</span>} />
           <Row label="Realisation without VATAV" value={<span class="strong">{fmt.pick(calc.realisationPerPick)} / pick</span>} valueSub={`${fmt.rs(calc.realisationPerM)} / RFD m`} />
@@ -1013,6 +1017,12 @@ export function FabricDetail({ id, query }) {
           <Row label="Selling price" value={`${fmt.rs(calc.price)} / m`} />
           <Row label="Sale date" value={fmt.date(fv.sale_date) || '—'} />
           <Row label="RM cost" value={`${fmt.rs(calc.rmCost)} / m`} />
+          {calc.warpJob ? (
+            <>
+              <Row label="Outside warping" sub={warpJobText(calc.warpJob)} value={`${fmt.rs(calc.warpJobPerM)} / m`} />
+              <Row label="Total cost" strong value={<span class="strong">{fmt.rs(calc.greigeCost)} / m</span>} />
+            </>
+          ) : null}
           <Row label="Realisation without VATAV" value={<span class="strong">{fmt.pick(calc.realisationPerPick)} / pick</span>} valueSub={`${fmt.rs(calc.realisationPerM)} / m`} />
           <Row label="VATAV" value={calc.vatavPct ? `${calc.vatavPct}% · −${fmt.rs(calc.vatavAmount)} / m` : 'None'} />
           <Row label="Realisation with VATAV" strong value={<span class="strong accent-text">{fmt.pick(calc.realisationNetPerPick)} / pick</span>} valueSub={`${fmt.rs(calc.realisationNetPerM)} / m`} />
@@ -1639,6 +1649,9 @@ function FabricEditForm({ id, focus }) {
     for (const b of existing ? idx.beamsByFabric[id] || [] : []) if (num(b.beam_length_m) !== null) m[b.loom_group_id] = String(b.beam_length_m);
     return m;
   });
+  // outside warping charge (1.48.0): opens on the charge in use; a changed one is saved as a new dated row
+  const jobStart = useMemo(() => editorJobStart(existing ? id : null, idx), []);
+  const [job, setJob] = useState(() => (draft && draft.job ? { ...draft.job } : prefill && prefill.warpJob ? { basis: prefill.warpJob.basis, rate: String(prefill.warpJob.rate), date: prefill.warpJob.date } : jobStart));
   const slots = beamSlots(f.weave, unitIds, idx);
   const slotValue = (slot) => {
     const g = slot.groupIds.find((x) => beams[x] !== undefined && beams[x] !== '');
@@ -1659,11 +1672,11 @@ function FabricEditForm({ id, focus }) {
     const fab = { ...f, id: tempId };
     const ls = lines.filter((l) => l.yarn_id).map((l, i) => ({ ...l, id: l.id || `tmp${i}`, fabric_id: tempId, sort: i }));
     const tIdx = buildIndex({ ...t, Fabrics: [...(t.Fabrics || []).filter((x) => x.id !== tempId), fab], FabricYarns: [...(t.FabricYarns || []).filter((x) => x.fabric_id !== tempId), ...ls] }, getState().tempRates);
-    return fabricCalc(fab, tIdx);
-  }, [f, lines, st.tables, st.tempRates]);
+    return fabricCalc(fab, { ...tIdx, tryWarpJobs: { [tempId]: editorJobPreview(job) } });
+  }, [f, lines, job, st.tables, st.tempRates]);
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
-  const snap = JSON.stringify([f, lines, unitIds, beams, reeds]);
+  const snap = JSON.stringify([f, lines, unitIds, beams, reeds, job]);
   // edits brought back from a refused save count as unsaved changes, so leaving asks first
   if (startSnap.current === null) startSnap.current = draft ? '' : snap;
   const allowLeave = useLeaveGuard(snap !== startSnap.current);
@@ -1689,13 +1702,14 @@ function FabricEditForm({ id, focus }) {
     }
     setBusy(true);
     try {
+      const warpJob = editorJobToSave(job, jobStart, existing ? id : null, getIndex());
       const clean = lines.filter((l) => l.yarn_id);
       // the list as it opened, on a fabric whose Sheet text disagrees with its rows: rows and Sheet text are left alone, so
       // the amber line on the fabric page still asks which one to keep (nothing settled silently, design section 4)
       const untouched = JSON.stringify(reeds) === JSON.stringify(reedStart);
       const keepAsIs = (unreadReed && !reeds.length) || (untouched && mismatch);
       const reedList = keepAsIs ? undefined : reeds.map((r) => ({ id: r.id || null, reed_count: String(r.reed_count ?? '').trim(), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: !!r.is_default }));
-      const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList, { draft: { f, lines, unitIds, beams, reeds } });
+      const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList, { warpJob, draft: { f, lines, unitIds, beams, reeds, job } });
       allowLeave();
       if (existing) back(`/fabric/${fid}`);
       else replace(`/fabric/${fid}`);
@@ -1756,6 +1770,7 @@ function FabricEditForm({ id, focus }) {
       <Section header={`Warp · ${preview.totalEnds ? `${fmt.int(preview.totalEnds)} ends` : 'ends'}`}>
         {lineBlock('warp')}
         <button type="button" class="add-row" onClick={() => addLine('warp')}><Icon.plus size={20} />Add warp yarn</button>
+        {canWarpJob() ? <WarpJobFields value={job} start={jobStart} onChange={setJob} calc={preview} /> : null}
       </Section>
 
       <Section header="Weft" footer="Pick share splits picks between weft yarns." guide="edit-fabric">
@@ -1804,7 +1819,7 @@ function FabricEditForm({ id, focus }) {
       <div class="result-bar" aria-live="polite">
         <div class="result-inner">
           <div><div class="r-label">GSM (RS)</div><div class="r-value">{fmt.n(preview.gsm, 1)}</div></div>
-          <div><div class="r-label">{rfd ? 'RFD cost' : 'RM cost'}</div><div class="r-value">{fmt.rs(rfd ? preview.rfdCost : preview.rmCost)}</div></div>
+          <div><div class="r-label">{rfd ? 'RFD cost' : preview.warpJob ? 'Total cost' : 'RM cost'}</div><div class="r-value">{fmt.rs(preview.costPerSaleM)}</div></div>
           <div><div class="r-label">₹/pick w/o</div><div class="r-value">{fmt.pick(preview.realisationPerPick)}</div></div>
           <div><div class="r-label">With VATAV</div><div class="r-value accent">{fmt.pick(preview.realisationNetPerPick)}</div></div>
         </div>

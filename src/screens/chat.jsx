@@ -4,12 +4,12 @@
 // Loaded only when the page is opened; an error inside it shows "Chat had a problem" and leaves the rest alone (I9).
 import { Component } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { askAi, aiMeta, canAsk, canChat, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, questionDeleted, questionLog, reviewDaysNow, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
+import { askAi, aiMeta, canAsk, canChat, canWarpJob, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, questionDeleted, questionLog, reviewDaysNow, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
 import { back, go } from '../router.js';
 import { askConfirm } from '../confirm.js';
 import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton } from '../ui.jsx';
 import { blobs, local } from '../storage.js';
-import { fmt, isTpm, num, tpmYarnName } from '../calc.js';
+import { fmt, isTpm, num, tpmYarnName, warpJobText } from '../calc.js';
 import { today } from '../schema.js';
 import { CLAIM_SAY, checkProposal, claimsAuthority, silentPick, whatIfAsk } from '../chat/keys.js';
 import { BASIC_SAY, GREETING_RE, GREETING_SAY, GREETING_SAY_OLD, OUTSIDE_PLAIN, LEFT_OUT, LEFT_OUT_LINK, MIXED_SAY, OFF_MENU_SAY, OFFLINE_SAY, OLD_BACKEND_SAY, PICTURE_SAY, QTYPES } from '../chat/questions/types.js';
@@ -18,7 +18,7 @@ import { historyFor } from '../chat/questions/history.js';
 import { masterIndex } from '../chat/questions/index.js';
 import { AnswerCard, QuestionSearch } from '../chat/questions/card.jsx';
 import { APP_VERSION } from './settings.jsx';
-import { readText } from '../chat/reader.js';
+import { readText, WARP_JOB_SAY, warpJobOnly, withWarpJobNote } from '../chat/reader.js';
 import { WEAVES, answerDraft, confirmValue, guardProposal, labelOf, newDraft, ratesCardKey, resolve, savePlan, tidy } from '../chat/resolver.js';
 import { allAmber, compareReadings, ocrWorker, preparePicture, readTablePicture } from '../chat/picture.js';
 import { HelpButton } from './guide.jsx';
@@ -104,7 +104,7 @@ function Chat() {
     if (listRef.current) window.scrollTo(0, document.body.scrollHeight);
   }, [msgs.length, draft && draft.answers, qdraft && qdraft.answers, busy]);
 
-  const ctx = { idx, aliases, owner: isOwner(), deletesOff: !ai.deletes, now: today(), todayIst, lastUnits: local.get('fm.chat.units.v1', []) || [] };
+  const ctx = { idx, aliases, owner: isOwner(), deletesOff: !ai.deletes, now: today(), todayIst, warpJobs: canWarpJob(), lastUnits: local.get('fm.chat.units.v1', []) || [] };
   const add = (m) => setMsgs((list) => [...list, { id: uid(), ...m }]);
   const say = (t, kind = 'say') => add({ role: 'assistant', text: t, kind });
 
@@ -187,11 +187,12 @@ function Chat() {
   }
 
   async function readMessage(message, pic, { basic = false } = {}) {
+    if (!pic && warpJobOnly(message)) { say(WARP_JOB_SAY, 'info'); return; }
     setBusy(basic ? 'reading' : 'ai');
     try {
       if (!assistant || basic) {
         if (pic) await readPictureWithoutAi(pic);
-        else handleProposal(readText(message), 'reader', null);
+        else handleProposal(withWarpJobNote(readText(message), message), 'reader', null);
       } else {
         // rule 5: his typed messages and the assistant's fixed say lines only, never a card (historyFor)
         const history = historyFor(msgs);
@@ -202,7 +203,7 @@ function Chat() {
           if (['off', 'limit', 'budget', 'nokey'].includes(e.code)) {
             say(`${e.message} Reading with the basic reader.`, 'info');
             if (pic) await readPictureWithoutAi(pic);
-            else handleProposal(readText(message), 'reader', null);
+            else handleProposal(withWarpJobNote(readText(message), message), 'reader', null);
             return;
           }
           setFailed({ message, pic, error: e.message });
@@ -210,7 +211,7 @@ function Chat() {
         }
         const checked = checkProposal(data.proposal);
         if (!checked.ok) { setFailed({ message, pic, error: 'The assistant answered in the wrong form.' }); return; }
-        await handleProposal(checked.proposal, 'ai', pic, message);
+        await handleProposal(withWarpJobNote(checked.proposal, message), 'ai', pic, message);
       }
     } finally {
       setBusy('');
@@ -337,6 +338,7 @@ function Chat() {
 
   function unsureKey(u) {
     const s = String(u).toLowerCase();
+    if (/warping|warp[ _]job/.test(s)) return 'warp_job';
     for (const k of ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm']) if (s.includes(k.replace('_', ' ')) || s.includes(k)) return k;
     if (/warp/.test(s)) return 'warp:0';
     if (/weft/.test(s)) return 'weft:0';
@@ -351,7 +353,9 @@ function Chat() {
     const answers = { ...draft.answers };
     for (const c of p.changes) {
       const v = c.value;
-      if (['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm'].includes(c.field)) { raw[c.field] = v; if (answers.gaps) answers.gaps = { ...answers.gaps, [c.field]: undefined }; }
+      if (c.field === 'warp_job') { raw.warp_job = v; delete raw._jobHow; delete answers.jobbasis; }
+      else if (c.field === 'warp_job_date') raw.warp_job_date = v;
+      else if (['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm'].includes(c.field)) { raw[c.field] = v; if (answers.gaps) answers.gaps = { ...answers.gaps, [c.field]: undefined }; }
       else if (c.field === 'warp_yarn') { raw.warp = [{ yarn: v, ends: raw.warp[0] ? raw.warp[0].ends : '' }]; for (const k of Object.keys(answers)) if (/^(yarn|newyarn|tpmkind|newbase):warp/.test(k)) delete answers[k]; }
       else if (c.field === 'weft_yarn') { raw.weft = c.side === 'weft' || !c.side ? [{ yarn: v, number: '' }] : raw.weft; for (const k of Object.keys(answers)) if (/^(yarn|newyarn|tpmkind|newbase):weft/.test(k)) delete answers[k]; }
       else if (c.field === 'ends') raw.warp = raw.warp.length ? raw.warp.map((l, i) => (i === 0 ? { ...l, ends: v } : l)) : [{ yarn: '', ends: v }];
@@ -390,7 +394,7 @@ function Chat() {
         }
       }
       // reed rows (1.43.0) go in the same write, made by fixed code from the reed text
-      const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, plan.beams, fresh.idx, chatReeds(plan.fabric, fresh.idx));
+      const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, plan.beams, fresh.idx, chatReeds(plan.fabric, fresh.idx), canWarpJob() ? plan.warpJob : undefined);
       ops.push(...f.ops);
       await chatCommit(ops, plan.expect);
       local.set('fm.chat.units.v1', plan.unitIds);
@@ -658,7 +662,7 @@ function rowFromForm(y, kind) {
 // V6: the full editor, prefilled from the card (the editor reads fm.chat.prefill.v1 once).
 function prefillFor(card) {
   const f = card.fields;
-  return { fabric: { name: f.name, weave: f.weave, reed: f.reed, ppi: f.pick, reed_space_in: f.rs, greige_width_in: f.greige_width ?? '', warp_shortage_pct: f.warp_shortage, weft_shortage_pct: f.weft_shortage, price: f.price ?? '', finish: f.finish, vatav_pct: f.vatav ?? '', loom_rpm: f.loom_rpm ?? '', loom_rpm_dp: f.loom_rpm_dp ?? '', design_note: f.design_note || '' }, lines: [...card.warp.filter((l) => !l.isNew).map((l) => ({ side: 'warp', yarn_id: l.yarnId, ends: l.ends ?? '' })), ...card.weft.filter((l) => !l.isNew).map((l) => ({ side: 'weft', yarn_id: l.yarnId, parts: l.share ?? 1, pattern: '' }))], units: f.units || [] };
+  return { fabric: { name: f.name, weave: f.weave, reed: f.reed, ppi: f.pick, reed_space_in: f.rs, greige_width_in: f.greige_width ?? '', warp_shortage_pct: f.warp_shortage, weft_shortage_pct: f.weft_shortage, price: f.price ?? '', finish: f.finish, vatav_pct: f.vatav ?? '', loom_rpm: f.loom_rpm ?? '', loom_rpm_dp: f.loom_rpm_dp ?? '', design_note: f.design_note || '' }, lines: [...card.warp.filter((l) => !l.isNew).map((l) => ({ side: 'warp', yarn_id: l.yarnId, ends: l.ends ?? '' })), ...card.weft.filter((l) => !l.isNew).map((l) => ({ side: 'weft', yarn_id: l.yarnId, parts: l.share ?? 1, pattern: '' }))], units: f.units || [], warpJob: f.warp_job && f.warp_job.basis !== 'in-house' ? f.warp_job : null };
 }
 
 // ---------- bubbles ----------
@@ -1043,7 +1047,7 @@ function ReviewCard(props) {
   // P4: every amber value gets its "It is right" button; the ones with no row of their own are listed at the end
   const shown = new Set();
   const amberOf = (k) => { if (!card.amber || !card.amber[k]) return null; shown.add(k); return <div class="chat-amber"><span>{card.amber[k]}</span><button type="button" class="link-btn" onClick={() => onConfirm(k)}>It is right</button></div>; };
-  const AMBER_LABEL = { name: 'Name', rs: 'RS', pick: 'Pick', reed: 'Reed', weave: 'Weave', finish: 'Finish', greige_width: 'Greige width', price: 'Selling price', loom_rpm: 'Loom RPM', ends: 'Ends', weight: 'Weight', border: 'Border' };
+  const AMBER_LABEL = { name: 'Name', rs: 'RS', pick: 'Pick', reed: 'Reed', weave: 'Weave', finish: 'Finish', greige_width: 'Greige width', price: 'Selling price', loom_rpm: 'Loom RPM', ends: 'Ends', weight: 'Weight', border: 'Border', warp_job: 'Outside warping' };
   const amberLabel = (k) => AMBER_LABEL[k] || k.replace(/^(warp|weft):(\d+)(?::(ends|number))?$/, (m, side, i, part) => `${side === 'warp' ? 'Warp' : 'Weft'} ${Number(i) + 1}${part === 'ends' ? ' ends' : part === 'number' ? ' number' : ' yarn'}`);
   const crop = (k) => (picture && picture.crops && picture.crops[k] ? <CropImg canvas={picture.crops[k]} /> : null);
   const unitNames = (f.units || []).map((u) => (ctx.idx.unitsById[u] || {}).name).filter(Boolean).join(', ');
@@ -1070,6 +1074,7 @@ function ReviewCard(props) {
           <Row label="Finish" value={f.finish} />{amberOf('finish')}
           {f.reed ? <><Row label="Reed" value={f.reed} />{amberOf('reed')}{crop('reed')}</> : null}
           <Row label="Shortage" value={`${f.warp_shortage}% warp · ${f.weft_shortage}% weft`} />
+          {f.warp_job && f.warp_job.basis !== 'in-house' ? <><Row label="Outside warping" value={warpJobText(f.warp_job)} valueSub={`from ${fmt.date(f.warp_job.date)}`} />{amberOf('warp_job')}</> : null}
           {f.price !== null ? <><Row label="Selling price" value={fmt.rs(f.price)} valueSub="sale date today" />{amberOf('price')}</> : null}
           {f.loom_rpm !== null ? <><Row label="Loom RPM" value={String(f.loom_rpm)} />{amberOf('loom_rpm')}</> : null}
           {f.loom_rpm_dp !== null ? <Row label="Loom RPM (double panna)" value={String(f.loom_rpm_dp)} /> : null}
@@ -1082,7 +1087,7 @@ function ReviewCard(props) {
         {card.warp.map((l, i) => <><Row label={`Warp: ${l.name}`} sub={l.text && tidy(l.text) !== tidy(l.name) ? `written "${l.text}"` : undefined} value={l.ends !== null && l.ends !== undefined ? `${l.ends} ends` : ''} valueSub={l.isNew ? 'new' : undefined} />{amberOf(l.key)}{amberOf(`${l.key}:ends`)}{crop(`warp:${i}`)}{i === 0 ? amberOf('ends') : null}</>)}
         {card.weft.map((l, i) => <><Row label={`Weft: ${l.name}`} sub={l.text && tidy(l.text) !== tidy(l.name) ? `written "${l.text}"` : undefined} value={l.share !== null && l.share !== undefined ? `${card.weftMode === 'percent' ? `${l.share}%` : card.weftMode === 'picks' ? `${l.share} picks` : `share ${l.share}`}` : ''} valueSub={l.isNew ? 'new' : undefined} />{amberOf(l.key)}{amberOf(`${l.key}:number`)}{crop(`weft:${i}`)}</>)}
       </div>
-      {amberKeys.filter((k) => !shown.has(k)).length ? <div class="group flush-card">{amberKeys.filter((k) => !shown.has(k)).map((k) => <><Row label={amberLabel(k)} value={String(k in f ? (f[k] ?? '') : '')} />{amberOf(k)}</>)}</div> : null}
+      {amberKeys.filter((k) => !shown.has(k)).length ? <div class="group flush-card">{amberKeys.filter((k) => !shown.has(k)).map((k) => <><Row label={amberLabel(k)} value={k === 'warp_job' ? warpJobText(f.warp_job) : String(k in f ? (f[k] ?? '') : '')} />{amberOf(k)}</>)}</div> : null}
       {card.sanity ? <p class="chat-text">{card.sanity}</p> : null}
       {card.notes.map((n) => <p class="chat-text">{n}</p>)}
       {card.notStored.length ? <p class="chat-text">Not stored: {card.notStored.join(' · ')}</p> : null}

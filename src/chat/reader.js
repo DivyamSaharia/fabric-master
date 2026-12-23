@@ -1,9 +1,11 @@
 // The basic reader (design section 7): construction texts and typed tables by fixed rules, used when the AI is not
 // available. It returns the same fixed form as the AI (A3, via checkProposal), so the resolver takes one shape.
-import { checkProposal } from './keys.js';
+import { WARP_JOB_CHAT, checkProposal, readWarpJob } from './keys.js';
 
 // T1: keys accepted at the start of a line, longest first, any case.
 const KEYS = [
+  // before Warp: "Outside warping: 30/kg" is a job charge, not a warp yarn (1.48.0)
+  ...(WARP_JOB_CHAT ? [['warp_job', ['outside warping charge', 'outside warping', 'job warping', 'warping job charge', 'warping job', 'warping charge', 'warping']]] : []),
   ['name', ['quality name', 'quality', 'qlty', 'sort', 'name', 'fabric', 'item']],
   ['warp', ['warp item', 'warp yarn', 'warp', 'tana']],
   ['ends', ['total ends', 'ends', 'end', 'tar']],
@@ -34,6 +36,8 @@ export function splitLine(line) {
     if (!m) continue;
     if (/^[a-z]/i.test(rest) && field !== 'rs') continue;
     const value = rest.slice(m[0].length).trim();
+    // "Warping: 75D FDY" or "Warping 6000 ends" is not a job charge: only one with its unit, or "in-house", is
+    if (word === 'warping' && !((readWarpJob(value) || {}).basis)) continue;
     return { field, value, key: word };
   }
   return null;
@@ -54,7 +58,7 @@ export function splitYarns(text, side) {
   });
 }
 
-const blankFabric = () => ({ name: '', rs: '', pick: '', reed: '', weave: '', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '', border: '', warp: [], weft: [], unplaced: [], _ends: '', _seen: {} });
+const blankFabric = () => ({ name: '', rs: '', pick: '', reed: '', weave: '', finish: '', greige_width: '', price: '', loom_rpm: '', weight: '', border: '', warp_job: '', warp: [], weft: [], unplaced: [], _ends: '', _seen: {} });
 
 // The whole text → the fixed form. Several qualities (T6) become several entries in fabrics.
 export function readText(text) {
@@ -153,4 +157,26 @@ export function weftMode(weftLines, pick) {
   if (Math.abs(sum - 100) <= 1) return 'percent';
   if (nums.every((n) => Number.isInteger(n) && n >= 1 && n <= 12)) return 'ratio';
   return 'ask';
+}
+
+// ---------- outside warping while the Chatbot does not take it (WARP_JOB_CHAT off, 1.48.0) ----------
+// Said by fixed code, without a call to the AI, so a charge typed in the Chatbot is never misread or dropped in silence.
+const WARP_JOB_RE = /\b(?:outside|job)\s+warping\b|\bwarping\s+(?:job|charges?)\b|\b(?:bahar|outside)\b.{0,30}\bwarping\b|\bwarping\b.{0,30}\b(?:bahar|outside|in-?\s?house)\b/i;
+// In a message "warping" alone is enough ("X warping rate 30 per kg", "warped outside at 30/kg", "warp bahar se 30/kg"), unless
+// it is about the shortage, the ends or the yarn, or asks what the word means.
+const WARP_JOB_MSG_RE = /\bwarping\b(?!\s+(?:shortage|ends|yarns?|tar)\b)|\bwarped\b.{0,40}\b(?:outside|bahar|in-?\s?house)\b|\b(?:outside|outsid|outsourced|bahar)\b.{0,30}\bwarp(?:ed)?\b|\bwarp\b.{0,15}\bbahar\b/i;
+// A construction line: "Outside warping: 30/kg", or a bare "Warping:" with a charge and its unit ("Warping: 75D FDY" is a yarn).
+const isWarpJobLine = (l) => WARP_JOB_RE.test(l) || (/^\W*warping\b/i.test(l) && !!(readWarpJob(String(l).replace(/^\W*warping\W*/i, '')) || {}).basis);
+export const WARP_JOB_SAY = "I can't take outside warping yet. Open the fabric, then Outside warping: its charge and history are there, and you can add or change it.";
+const isConstruction = (message) => readText(message).fabrics.some((f) => f.warp.length || f.weft.length);
+// true: answer with WARP_JOB_SAY and nothing else
+export const warpJobOnly = (message) => !WARP_JOB_CHAT && WARP_JOB_MSG_RE.test(String(message || '')) && !/\b(?:means?|meaning|matlab)\b/i.test(message) && !isConstruction(message);
+// a construction with such a line keeps its fabric; the line is listed under what was not placed
+export function withWarpJobNote(p, message) {
+  if (WARP_JOB_CHAT || !p || p.action !== 'fabric' || !p.fabrics.length) return p;
+  const line = String(message || '').split(/\n/).map((l) => l.trim()).find(isWarpJobLine);
+  if (!line) return p;
+  const text = `${line.length > 80 ? 'Outside warping' : line} (add it on the fabric page)`;
+  const fabrics = p.fabrics.map((f, i) => (i ? f : { ...f, unplaced: [...(f.unplaced || []).filter((u) => !isWarpJobLine(u)), text] }));
+  return { ...p, fabrics };
 }

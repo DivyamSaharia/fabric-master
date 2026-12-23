@@ -39,12 +39,13 @@ const LABEL_FIELD = {
   'VATAV %': 'vatav', 'Processing charge': 'processing_charge', 'Brokering %': 'brokering', 'TPM delta': 'tpm_delta', Reed: 'reed',
   Weave: 'weave', Finish: 'finish', Name: 'name',
 };
-export const H1_FIELDS = new Set([...Object.values(LABEL_FIELD), 'unit', 'beam_length', 'yarn_rate', 'tfo_speed', 'yarns']);
+export const H1_FIELDS = new Set([...Object.values(LABEL_FIELD), 'unit', 'beam_length', 'yarn_rate', 'tfo_speed', 'yarns', 'warp_job']);
 
 const labelOfDiff = (part) => LABELS.find((l) => part.startsWith(`${l} `)) || '';
 
 // Fixed starts of the parts describe_ writes (Code.gs), lower case. Order matters: longer starts first.
 const STARTS = [
+  ['outside warping', 'warp_job'], ['warped in-house', 'warp_job'],
   ['new sale rate ₹', 'sale_rate'], ['sale rate ₹', 'sale_rate'], ['sale rate from ', 'sale_rate'],
   ['new rate ₹', 'yarn_rate'], ['rate ₹', 'yarn_rate'], ['rate from ', 'yarn_rate'], ['check of rate ', 'yarn_rate'],
   ['added to ', 'unit'], ['removed from ', 'unit'], ['beam length on ', 'beam_length'],

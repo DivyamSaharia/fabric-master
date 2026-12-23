@@ -281,7 +281,7 @@ function C5(s, mi, x) {
       a1.length ? list(a1.map(item), { title: "On today's sale rate" }) : message('No fabric has a realisation on both dates.'),
       a2.length ? list(a2.map(item), { title: "On that date's sale rate as well" }) : null,
     ],
-    notes: [`Today's sale rate on the yarn rates of ${T.date(date)}, against today.`, noThen ? `${noThen} ${noThen === 1 ? 'fabric had' : 'fabrics had'} no sale rate on ${T.date(date)} and ${noThen === 1 ? 'is' : 'are'} left out of the second list.` : '', s.unit ? `Fabrics at ${s.unit.name}.` : '', manyOldNote(nOld)],
+    notes: [`Today's sale rate on the yarn rates${fabrics.some((f) => (mi.warpJobsByFabric[f.id] || []).length) ? ' and outside warping charges' : ''} of ${T.date(date)}, against today.`, noThen ? `${noThen} ${noThen === 1 ? 'fabric had' : 'fabrics had'} no sale rate on ${T.date(date)} and ${noThen === 1 ? 'is' : 'are'} left out of the second list.` : '', s.unit ? `Fabrics at ${s.unit.name}.` : '', manyOldNote(nOld)],
     links: [],
   });
 }

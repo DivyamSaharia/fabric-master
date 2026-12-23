@@ -69,7 +69,7 @@ export function saleSaveOps(old, f, rows) {
 // A past sale rate looked at on its own date: realisation at that rate with the yarn rates that applied then,
 // next to the rate in use at today's yarn rates. h = a saleHistory entry. Master figures only (temporary rates
 // on this device are left out). Everything else (construction, shortage, VATAV %, finishing, TPM deltas, unit
-// cost per pick) is as it stands today: only sale rates and yarn rates carry dates.
+// cost per pick) is as it stands today: only sale rates, yarn rates and outside warping charges (1.48.0) carry dates.
 // qualities: [{ side, yarn, name, gpm, thenRate, nowRate, thenCost, nowCost, changed }] per warp/weft line; their
 // costs add up to then.rmCost / now.rmCost (raw material per greige metre).
 // Returns { then, now, yarns: [{ yarn, tpm, thenRate, thenDate, nowRate, nowDate, changed, early, none }], changed, dated }.

@@ -3,6 +3,7 @@
 // Pure functions over the index; the screen is screens/calculator.jsx.
 import { fabricCalc, isTpm, num, priceForPick, stripRs, yarnDenier } from './calc.js';
 import { constructionLike, constructionOf, matchYarn, nameHits } from './chat/match.js';
+import { typedRate } from './warpJobs.js';
 
 export const CALC_KEY = 'fm.calc.v1';
 export const CALC_ID = 'calc';
@@ -18,6 +19,7 @@ export function defaultCalcState(idx) {
   return {
     price: '', rs: '', pick: '',
     sw: SHORTAGE_DEFAULT, sf: SHORTAGE_DEFAULT, vatav: VATAV_DEFAULT,
+    warpJob: '', warpJobBasis: 'kg', // outside warping charge, blank = in-house (1.48.0)
     finish: 'Greige', rfdShort: '', processing: '', transport: '', brokering: '',
     loomRpm: '', panna: 1,
     unitId: 'auto', // the first unit with a cost per pick, worked out when shown (the master may still be loading)
@@ -30,6 +32,9 @@ export function defaultUnitId(idx) {
   const u = Object.values((idx && idx.unitsById) || {}).find((x) => num(x.cost_per_pick) !== null);
   return u ? u.id : '';
 }
+
+// The typed outside warping charge, or null (blank or not a number above zero = warped in-house).
+export const calcJob = (s) => { const { rate } = typedRate(s.warpJob); return rate !== null ? { basis: s.warpJobBasis === 'metre' ? 'metre' : 'kg', rate } : null; };
 
 const typedId = (i) => `calc_y${i}`;
 
@@ -48,7 +53,7 @@ export function calcInputs(s, idx) {
       ? { id: `calc_l${i}`, fabric_id: CALC_ID, side: 'warp', yarn_id: yarnId || '', ends: l.ends, sort: i + 1 }
       : { id: `calc_l${i}`, fabric_id: CALC_ID, side: 'weft', yarn_id: yarnId || '', parts: l.parts, pattern: '', sort: i + 1 };
   }).filter((l) => l.yarn_id);
-  const x = { ...idx, yarnsById, ratesByYarn, linesByFabric: { ...idx.linesByFabric, [CALC_ID]: lines }, tempPrices: {}, tempRates: {} };
+  const x = { ...idx, yarnsById, ratesByYarn, linesByFabric: { ...idx.linesByFabric, [CALC_ID]: lines }, tempPrices: {}, tempRates: {}, tryWarpJobs: { [CALC_ID]: calcJob(s) } };
   const rfd = s.finish === 'RFD';
   const fabric = {
     id: CALC_ID, ppi: s.pick, reed_space_in: s.rs,
@@ -119,6 +124,7 @@ export function pushChecks(s, idx, form) {
   if (!s.lines.some((l) => l.side === 'warp')) blockers.push('Warp yarn');
   if (!s.lines.some((l) => l.side === 'weft')) blockers.push('Weft yarn');
   blockers.push(...lineGaps(s));
+  if (typedRate(s.warpJob).bad) blockers.push('Outside warping charge: a number above zero, or blank');
   if (!String(form.name || '').trim()) blockers.push('Fabric name');
   if (!form.weave) blockers.push('Weave');
   const allYarns = Object.values(idx.yarnsById);
@@ -160,7 +166,7 @@ export function pushChecks(s, idx, form) {
 }
 
 // The rows of one push: new yarns (base yarns, rate dated today) and the fabric with its lines and units.
-// opts: { name, weave, designNote, unitIds, savePrice, today }. Returns { yarns: [{ yarn, rate, rateDate }], fabric, lines, unitIds }.
+// opts: { name, weave, designNote, unitIds, savePrice, today }. Returns { yarns: [{ yarn, rate, rateDate }], fabric, lines, unitIds, warpJob? }.
 export function pushPlan(s, idx, opts, newId) {
   const ids = {};
   const yarns = [];
@@ -187,5 +193,6 @@ export function pushPlan(s, idx, opts, newId) {
     brokering_pct: rfd ? num(s.brokering) ?? '' : '', transport_charge: rfd ? num(s.transport) ?? '' : '',
     loom_rpm: '', loom_rpm_dp: '', loom_eff_pct: '', notes: '',
   };
-  return { yarns, fabric, lines, unitIds: opts.unitIds || [] };
+  const job = calcJob(s);
+  return { yarns, fabric, lines, unitIds: opts.unitIds || [], ...(job ? { warpJob: { ...job, date: opts.today } } : {}) };
 }

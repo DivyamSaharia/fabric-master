@@ -12,6 +12,7 @@ import { saleDeletePlan, saleSaveOps } from './saleRates.js';
 import { compressImage } from './photos.js';
 import { fabricsToReview, reviewList } from './rateReview.js';
 import { fabricKeyText } from './chat/keys.js';
+import { OLD_SCRIPT_WARP_JOB, copyWarpJob, warpJobSaveOps } from './warpJobs.js';
 import { reedListError, reedCount, reedText, reedsOf, textToReeds } from './reeds.js';
 
 const SETTINGS_KEY = 'fm.settings.v1';
@@ -671,6 +672,7 @@ export async function commit(ops, extra) {
       if (/Unknown table TfoBalance/.test(e.message || '')) throw new Error('The script in your Google Sheet is an older version. Update it to save TFO plans.');
       if (/Unknown table SaleRates/.test(e.message || '')) throw new Error('The script in your Google Sheet is an older version. Update it to save sale rate history.');
       if (/Unknown table (FabricReeds|ReedStock)/.test(e.message || '')) throw new Error('Update the script in your Google Sheet to save reeds.');
+      if (/Unknown table WarpJobs/.test(e.message || '')) throw new Error(OLD_SCRIPT_WARP_JOB);
       throw e;
     }
     confirmed = applyOps(confirmed, applied || ops);
@@ -942,7 +944,9 @@ export const people = {
 // reeds (1.43.0): optional [{ id?, reed_count, ends_per_dent, is_default }]. Given: the fabric's FabricReeds rows become
 // these and Fabrics.reed the default's text. Left out: the rows are not touched and the Sheet's reed text is written back
 // as it is (unless the caller changed fabric.reed itself, e.g. the Chatbot with a text that is not a reed count).
-export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex(), reeds) {
+// job (1.48.0): optional outside warping charge { basis, rate, date }: adds a dated WarpJobs row when it changes what applies
+// on that date. Left out = the charge and its history are not touched.
+export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex(), reeds, job) {
   const shown = fabric && fabric.id ? idx.fabricsById[fabric.id] : null;
   fabric = baseFabric(fabric);
   const isNew = !fabric.id || !idx.fabricsById[fabric.id];
@@ -1006,6 +1010,7 @@ export function fabricOps(fabric, lines, unitIds, beams, idx = getIndex(), reeds
     if (dropB.length) ops.push({ op: 'delete', table: 'FabricBeams', ids: dropB });
   }
   ops.push(...reedOps);
+  if (job !== undefined) ops.push(...warpJobSaveOps(f.id, job, idx));
   return { ops, id: f.id, isNew };
 }
 
@@ -1019,11 +1024,12 @@ export function chatReeds(fabric, idx = getIndex()) {
   return textToReeds(text, shown ? reedsOf(shown.id, idx) : []) || undefined;
 }
 
+// meta.warpJob (1.48.0): an outside warping charge to add with this save (see fabricOps).
 // meta (1.47.0): { label, reopen, draft, quiet } for an edit of a fabric already in the Sheet (queued); a new fabric waits.
 // draft: the editor's own state, so a refused save can open the editor again with the edits.
 export async function saveFabric(fabric, lines, unitIds, beams, reeds, meta = {}) {
   const idx = getIndex();
-  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams, idx, reeds);
+  const { ops, id, isNew } = fabricOps(fabric, lines, unitIds, beams, idx, reeds, canWarpJob() ? meta.warpJob : undefined);
   if (isNew) {
     await commit(ops);
     toast('Fabric added');
@@ -1061,7 +1067,7 @@ export async function duplicateFabric(fabricId) {
   const units = (idx.assignmentsByFabric[fabricId] || []).map((a) => a.unit_id);
   const beams = (idx.beamsByFabric[fabricId] || []).map((b) => ({ loom_group_id: b.loom_group_id, beam_length_m: b.beam_length_m }));
   const { id, created_at, updated_at, updated_by, created_by, ...rest } = src;
-  return saveFabric({ ...rest, base_name: undefined, name: copyName(src.base_name ?? src.name, src.reed_space_in, src.finish, Object.values(idx.fabricsById)) }, lines, units, beams, copyReeds(fabricId, idx));
+  return saveFabric({ ...rest, base_name: undefined, name: copyName(src.base_name ?? src.name, src.reed_space_in, src.finish, Object.values(idx.fabricsById)) }, lines, units, beams, copyReeds(fabricId, idx), { warpJob: copyWarpJob(fabricId, idx) });
 }
 
 // A copy's reeds (1.43.0): the source's reed rows as they are; a source with text and no rows gives a copy with text
@@ -1115,6 +1121,7 @@ export async function duplicateForRs(fabricId, newRs, price) {
     plan.units,
     plan.beams,
     plan.reeds,
+    { warpJob: copyWarpJob(fabricId, getIndex()) },
   );
 }
 
@@ -1134,6 +1141,7 @@ export async function deleteFabric(fabricId) {
     { op: 'delete', table: 'FabricBeams', ids: (idx.beamsByFabric[fabricId] || []).map((b) => b.id) },
     { op: 'delete', table: 'SaleRates', ids: (idx.saleRatesByFabric[fabricId] || []).map((r) => r.id) },
     { op: 'delete', table: 'FabricReeds', ids: ((idx.reedsByFabric || {})[fabricId] || []).map((r) => r.id) },
+    { op: 'delete', table: 'WarpJobs', ids: ((idx.warpJobsByFabric || {})[fabricId] || []).map((r) => r.id) },
     { op: 'delete', table: 'Fabrics', ids: [fabricId] },
   ].filter((o) => o.ids.length);
   await flushQueue();
@@ -1188,7 +1196,7 @@ export function calcPushOps(plan, idx = getIndex()) {
   const ops = [];
   const pendingNames = Object.fromEntries(plan.yarns.map((ny) => [ny.yarn.id, ny.yarn.name]));
   for (const ny of plan.yarns) ops.push(...yarnOps(ny.yarn, ny.rate, ny.rateDate, idx, pendingNames).ops);
-  const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, undefined, idx);
+  const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, undefined, idx, undefined, canWarpJob() ? plan.warpJob : undefined);
   ops.push(...f.ops);
   return { ops, id: f.id };
 }
@@ -1323,6 +1331,31 @@ export async function deleteSaleRates(fabricId, ids) {
   await commit(plan.ops);
   const n = plan.ops[0].ids.length;
   toast(n === 1 ? 'Sale rate deleted' : `${n} sale rates deleted`);
+}
+
+// ---------- outside warping (1.48.0, backend v21) ----------
+export const canWarpJob = () => backend.mode === 'demo' || backendVersion() >= 21;
+
+// Adds a dated charge ({ basis: 'kg' | 'metre' | 'in-house', rate, date }) to a fabric's history. An edit of a fabric
+// already in the Sheet, so it shows at once and goes through the queue. Returns false when nothing changes.
+export async function saveWarpJob(fabricId, job) {
+  if (!canWarpJob()) throw new Error(OLD_SCRIPT_WARP_JOB);
+  const idx = getIndex();
+  if (!idx.fabricsById[fabricId]) throw new Error('That fabric no longer exists.');
+  const ops = warpJobSaveOps(fabricId, job, idx);
+  if (!ops.length) return false;
+  await queueSave(ops, { label: `Outside warping of ${fabricName(fabricId, idx)}`, reopen: { path: `/fabric/${fabricId}` } });
+  savedToast('Outside warping saved');
+  return true;
+}
+
+// Deletes charges from the history. Deleting the one in use brings back the one before it (waits for the Sheet, as sale rates do).
+export async function deleteWarpJobs(fabricId, ids) {
+  const have = new Set(((getIndex().warpJobsByFabric || {})[fabricId] || []).map((r) => r.id));
+  const list = ids.filter((id) => have.has(id));
+  if (!list.length) return;
+  await commit([{ op: 'delete', table: 'WarpJobs', ids: list }]);
+  toast(list.length === 1 ? 'Outside warping charge deleted' : `${list.length} outside warping charges deleted`);
 }
 
 export async function deleteRates(ids) {
@@ -1708,6 +1741,7 @@ export async function chatDeleteItem({ kind, id, name, updatedAt, deleteId, from
         { op: 'delete', table: 'FabricBeams', ids: (idx.beamsByFabric[id] || []).map((b) => b.id) },
         { op: 'delete', table: 'SaleRates', ids: (idx.saleRatesByFabric[id] || []).map((x) => x.id) },
         { op: 'delete', table: 'FabricReeds', ids: ((idx.reedsByFabric || {})[id] || []).map((x) => x.id) },
+        { op: 'delete', table: 'WarpJobs', ids: ((idx.warpJobsByFabric || {})[id] || []).map((x) => x.id) },
         { op: 'delete', table: 'Photos', ids: (idx.photosByFabric[id] || []).map((p) => p.id) },
         { op: 'delete', table: 'Fabrics', ids: [id] },
       ]

@@ -4,7 +4,7 @@
 import { local, blobs } from './storage.js';
 import { sampleTables } from './sampleData.js';
 import { emptyTables, TABLE_NAMES } from './schema.js';
-import { checkProposal, fabricKeyText, yarnKey } from './chat/keys.js';
+import { WARP_JOB_CHAT, checkProposal, fabricKeyText, yarnKey } from './chat/keys.js';
 import { readText } from './chat/reader.js';
 
 const DEMO_KEY = 'fm.demo.v1';
@@ -13,7 +13,7 @@ const DEMO_REVIEW_KEY = 'fm.demo.reviewDays.v1';
 const DEMO_DELETED_KEY = 'fm.demo.deleted.v1';
 const DEMO_CHAT_NAMES_KEY = 'fm.demo.chatNames.v1';
 const DEMO_AI_KEY = 'fm.demo.ai.v1';
-export const BACKEND_VERSION = 17;
+export const BACKEND_VERSION = 17; // demo mode: features are switched by mode, not by this number
 
 // Same checks as backend v16 (Code.gs checkSave_ / reviewer_), so the demo behaves like the Sheet.
 function localDay(offset = 0) {
@@ -38,7 +38,7 @@ export function checkRateSave(tables, ops) {
 }
 
 // Same checks as backend v17 checkSave_ (B1, S9, S10), so the demo refuses what the Sheet refuses.
-const CHAT_TABLES = new Set(['Yarns', 'YarnRates', 'TfoSpeeds', 'Fabrics', 'FabricYarns', 'Assignments', 'SaleRates', 'FabricReeds']);
+const CHAT_TABLES = new Set(['Yarns', 'YarnRates', 'TfoSpeeds', 'Fabrics', 'FabricYarns', 'Assignments', 'SaleRates', 'FabricReeds', 'WarpJobs']);
 
 // Same reed checks as backend v18 checkReeds_ (1.43.0): whole reed counts 20–200, whole stock of 0 or more, one row per
 // fabric and reed count and per unit, width and reed count, judged on the tables as they will be after the request.
@@ -72,6 +72,24 @@ function checkReedSave(tables, up, del) {
     }
   }
 }
+// Same checks as backend v21 checkWarpJobs_ (1.48.0): a known basis, a rate above zero (none for in-house), a date that is
+// there and not after today, and a fabric that exists.
+function checkWarpJobSave(tables, up) {
+  const rows = up.WarpJobs || [];
+  if (!rows.length) return;
+  const limit = localDay(1);
+  const byId = new Map((tables.WarpJobs || []).map((r) => [String(r.id), r]));
+  const fabs = new Set([...(tables.Fabrics || []), ...(up.Fabrics || [])].map((f) => String(f.id)));
+  for (const r of rows) {
+    const m = { ...(byId.get(String(r.id)) || {}), ...r };
+    if (!['kg', 'metre', 'in-house'].includes(m.basis)) throw new Error('An outside warping charge is per kg, per metre or in-house.');
+    if (m.basis !== 'in-house' && !(Number(m.rate) > 0)) throw new Error('An outside warping charge is a number above zero.');
+    const d = String(m.effective_date || '').slice(0, 10);
+    if (!/^\d{4}-\d\d-\d\d$/.test(d)) throw new Error('An outside warping charge needs the date it starts from.');
+    if (d > limit) throw new Error(`An outside warping charge can't be dated after today (${d}).`);
+    if (!fabs.has(String(m.fabric_id || ''))) throw new Error('That fabric no longer exists.');
+  }
+}
 const fabricLabelDemo = (f) => {
   const rs = Number(f.reed_space_in);
   const head = String(f.name || '').trim();
@@ -91,6 +109,7 @@ export function checkSaveV17(tables, ops, { via, expect } = {}) {
   }
   if (via === 'chat') for (const t of Object.keys(del)) if (t !== 'FabricYarns' && t !== 'Assignments') throw new Error(`The chat can't remove rows from ${t}.`);
   checkReedSave(tables, up, del);
+  checkWarpJobSave(tables, up);
   const yarnById = Object.fromEntries((tables.Yarns || []).map((y) => [y.id, y]));
   const fabById = Object.fromEntries((tables.Fabrics || []).map((f) => [f.id, f]));
   for (const e of expect || []) {
@@ -234,6 +253,7 @@ export function demoQuestion(m) {
   if ((d = t.match(/^realisation of (.+)$/i))) return Q('F1', { fabrics: [d[1]] });
   if ((d = t.match(/^profit of (.+?)(?: at (.+))?$/i))) return Q('F2', { fabrics: [d[1]], unit: d[2] || '' });
   if ((d = t.match(/^gsm of (.+)$/i))) return Q('F16', { fabrics: [d[1]] });
+  if (WARP_JOB_CHAT && (d = t.match(/^outside warping of (.+)$/i))) return Q('F28', { fabrics: [d[1]] });
   if ((d = t.match(/^construction of (.+)$/i))) return Q('F15', { fabrics: [d[1]] });
   if ((d = t.match(/^what if (.+?) at (.+)$/i))) return Q('F7', { fabrics: [d[1]], numbers: { rate: d[2] } });
   if ((d = t.match(/^minimum price for (.+)$/i))) return Q('F11', { fabrics: [d[1]] });
@@ -260,6 +280,8 @@ export function demoProposal(message) {
   if ((d = low.match(/^(?:delete|remove)\s+(?:the\s+)?(?:(fabric|yarn)\s+)?(.+)$/))) return checkProposal({ action: d[1] === 'yarn' ? 'delete_yarn' : 'delete_fabric', delete: { kind: d[1] || '', item: d[2] }, say: 'I read this as a delete. Check the card.' }).proposal;
   if ((d = low.match(/^restore\s+(.+)$/))) return checkProposal({ action: 'restore', delete: { kind: '', item: d[1] }, say: 'I read this as a restore.' }).proposal;
   if ((d = m.match(/^(?:make|set|change)\s+(.+?)\s+(pick|ppi|rs|reed|price|weave)\s+(?:to\s+)?(.+)$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: d[2].toLowerCase() === 'ppi' ? 'pick' : d[2].toLowerCase(), how: 'set', value: d[3] }], say: 'I read this as a change to the open draft.' }).proposal;
+  // "<fabric> outside warping 30/kg from 1 Dec", "<fabric> outside warping in-house"
+  if (WARP_JOB_CHAT && (d = m.match(/^(.+?)\s+outside warping\s+(.+?)(?:\s+from\s+(.+))?$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: 'warp_job', how: 'set', value: d[2] }, ...(d[3] ? [{ item: d[1], field: 'warp_job_date', how: 'set', value: d[3] }] : [])], say: '' }).proposal;
   // a short "<fabric> price 62" / "… rpm 650" / "… vatav 3" is read as an edit, as the real assistant sometimes does
   if ((d = m.match(/^(.+?)\s+(price|rpm|vatav)\s+(?:₹\s*)?(\d+(?:\.\d+)?)\s*%?$/i))) return checkProposal({ action: 'draft', changes: [{ item: d[1], field: { price: 'price', rpm: 'loom_rpm', vatav: 'vatav' }[d[2].toLowerCase()], how: 'set', value: d[3] }], say: '' }).proposal;
   if ((d = m.match(/^([+-]\s*\d+(?:\.\d+)?)\s*%?\s+on\s+(.+)$/i))) return checkProposal({ action: 'rates', changes: [{ item: d[2], field: 'rate', how: /%/.test(d[1]) ? 'percent' : 'add', value: d[1].replace(/\s/g, '') }], say: 'I read this as a yarn rate change. Check the card.' }).proposal;
@@ -326,7 +348,7 @@ export function demoBackend() {
       }
       const rows = [];
       const take = (tab, pred) => { for (const r of t[tab] || []) if (pred(r)) rows.push({ tab, row: r }); };
-      if (kind === 'fabric') { take('FabricYarns', (r) => r.fabric_id === id); take('Assignments', (r) => r.fabric_id === id); take('FabricBeams', (r) => r.fabric_id === id); take('SaleRates', (r) => r.fabric_id === id); take('FabricReeds', (r) => r.fabric_id === id); take('Photos', (r) => r.fabric_id === id); }
+      if (kind === 'fabric') { take('FabricYarns', (r) => r.fabric_id === id); take('Assignments', (r) => r.fabric_id === id); take('FabricBeams', (r) => r.fabric_id === id); take('SaleRates', (r) => r.fabric_id === id); take('FabricReeds', (r) => r.fabric_id === id); take('WarpJobs', (r) => r.fabric_id === id); take('Photos', (r) => r.fabric_id === id); }
       else { take('YarnRates', (r) => r.yarn_id === id); take('TfoSpeeds', (r) => r.yarn_id === id); }
       rows.push({ tab: table, row: item });
       const counts = {};
@@ -358,7 +380,9 @@ export function demoBackend() {
         if (r.tab === 'FabricBeams' && !(t.LoomGroups || []).some((g) => g.id === r.row.loom_group_id)) { leftOut.push('beam length (loom group removed)'); return false; }
         return true;
       });
-      const ops = Object.entries(keep.reduce((m, r) => { (m[r.tab] ||= []).push({ ...r.row, updated_at: new Date().toISOString() }); return m; }, {})).map(([tab, rows]) => ({ op: 'upsert', table: tab, rows }));
+      // stamped in the order they were last saved, so the dated row that was in use stays in use (as the Sheet does)
+      const at = Date.now(), rank = [...keep].sort((x, y) => String(x.row.updated_at || '').localeCompare(String(y.row.updated_at || '')));
+      const ops = Object.entries(keep.reduce((m, r) => { (m[r.tab] ||= []).push({ ...r.row, updated_at: new Date(at + rank.indexOf(r)).toISOString() }); return m; }, {})).map(([tab, rows]) => ({ op: 'upsert', table: tab, rows }));
       local.set(DEMO_KEY, applyOps(t, ops));
       local.set(DEMO_DELETED_KEY, store.map((e) => (e.deleteId === deleteId ? { ...e, state: 'restored' } : e)));
       return { deleteId, restored: true, kind: entry.kind, label: entry.name, id: main.id, leftOut: [...new Set(leftOut)] };

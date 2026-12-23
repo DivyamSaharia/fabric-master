@@ -2,7 +2,7 @@
 // by fixed code. Anything unclear asks (a pick list, Did you mean, a search box or an info line); nothing is guessed and
 // nothing is learned or saved (questions never call saveChatNames). Pure: reads the master-only index and the answers.
 import { constructionText, dateFrom, findItem, itemLabel, labelOf, tidy } from '../resolver.js';
-import { QUESTION_SLOTS, readQty, silentPick } from '../keys.js';
+import { QUESTION_SLOTS, readQty, readWarpJob, silentPick } from '../keys.js';
 import { fabricCalc, fmt, num, truthy, unitHasTfo } from '../../calc.js';
 import { unitsOf } from '../../describe.js';
 import { cleanPlan, emptyPlan, linesToPlan, latestPlanRow, planSig, plannerUnits, tfoUnits } from '../../planner.js';
@@ -475,6 +475,17 @@ export function resolveSlots(qdraft, type, qctx) {
     const ans = a[`q:num:${k}`];
     if (ans !== undefined && num(ans) !== null) { s.num[k] = num(ans); continue; }
     if (!text) continue;
+    // an outside warping charge keeps its unit: "30/kg", "2.5 per metre" (F10, 1.48.0)
+    if (k === 'value' && type === 'F10' && s.field === 'warp_job') {
+      const j = readWarpJob(text);
+      if (!j || j.rate === null || j.basis === 'other') return info('q:num:value', `I could not read "${text}" as an outside warping charge.`, 'Ask again with it per kg of warp or per metre, like "₹30/kg".');
+      // no unit written: always asked, as for a change ("30" is not ₹30 per metre because the charge in use is per metre)
+      s.jobBasis = j.basis || (a['q:basis'] === 'kg' || a['q:basis'] === 'metre' ? a['q:basis'] : '');
+      if (!s.jobBasis) return choice('q:basis', `₹${j.rate}: per kg of warp or per metre?`, [{ value: 'kg', label: `₹${j.rate} per kg of warp` }, { value: 'metre', label: `₹${j.rate} per greige metre` }]);
+      s.text[k] = text;
+      s.num[k] = j.rate;
+      continue;
+    }
     const r = readNumber(text);
     if (!r) return info(`q:num:${k}`, `I could not read "${text}" as a number.`, 'Ask again with the number.');
     s.text[k] = text;

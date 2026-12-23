@@ -51,6 +51,8 @@ SHOTS = {
     "fabric.png": ("#/fabric/f_geo", "#sec-spindles"),
     "fabric-edit.png": ("#/fabric/f_crepe/edit", None),
     "temp-rates.png": ("#/fabric/f_crepe", "Yarn rates"),
+    # 1.48.0: two dated charges on Moss Crepe (added to the demo data before this shot only, removed after)
+    "outside-warping.png": ("#/fabric/f_moss", "#sec-warping"),
     "yarns.png": ("#/yarns", None),
     "review-rates.png": ("#/yarns/review", None),
     "units.png": ("#/unit/u_2", "Loom groups"),
@@ -93,7 +95,14 @@ def main():
             }""",
             [PLANNER],
         )
+        warp_jobs = '''([on]) => {
+          const d = JSON.parse(localStorage.getItem('fm.demo.v1'));
+          d.WarpJobs = on ? [{ id: 'wj1', fabric_id: 'f_moss', basis: 'kg', rate: 28, effective_date: '2026-11-10', updated_at: '2026-11-10T05:00:00Z' },
+            { id: 'wj2', fabric_id: 'f_moss', basis: 'kg', rate: 30, effective_date: '2026-12-01', updated_at: '2026-12-01T05:00:00Z' }] : [];
+          localStorage.setItem('fm.demo.v1', JSON.stringify(d));
+        }'''
         for name, (route, scroll_to) in SHOTS.items():
+            page.evaluate(warp_jobs, [name == "outside-warping.png"])
             page.goto(url + route)
             page.reload()
             page.wait_for_timeout(900)

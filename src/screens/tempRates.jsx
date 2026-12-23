@@ -599,7 +599,7 @@ export function TempPriceSection({ fabric, calc, master, unit, loom }) {
           <button type="button" class="chip" disabled={base === null} onClick={() => nudge(STEP)} aria-label="Raise by 25 paise">+₹0.25</button>
           <button type="button" class="chip" disabled={base === null} onClick={() => nudge(1)} aria-label="Raise by 1 rupee">+₹1</button>
           {breakEven !== null ? <button type="button" class="chip" onClick={() => setTo(breakEven)} title={`Profit per pick is zero at ${unit.name} (cost ${fmt.pick(k)} per pick)`}>No profit · {fmt.rs(Math.ceil(breakEven / STEP) * STEP)}</button> : null}
-          {noLoss !== null ? <button type="button" class="chip" onClick={() => setTo(noLoss)} title="Realisation with VATAV is zero: the sale rate only covers yarn and finishing costs">Covers cost · {fmt.rs(Math.ceil(noLoss / STEP) * STEP)}</button> : null}
+          {noLoss !== null ? <button type="button" class="chip" onClick={() => setTo(noLoss)} title="Realisation with VATAV is zero: the sale rate only covers yarn, outside warping and finishing costs">Covers cost · {fmt.rs(Math.ceil(noLoss / STEP) * STEP)}</button> : null}
         </div>
       </div>
       {cmp.map(([label, value, a, b, f]) => (

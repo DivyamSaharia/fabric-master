@@ -1,6 +1,6 @@
 // Chatbot questions (1.44.0, build spec 12 Dec, sections 2.6 and 5.3): the 86 question types, their titles and flags,
 // and the fixed replies for questions the app does not answer. Plain data; nothing here reads or writes the master.
-import { OUTSIDE_SAY_OLD as OLD, PICTURE_SAY as PIC, QUESTION_TYPES } from '../keys.js';
+import { OUTSIDE_SAY_OLD as OLD, PICTURE_SAY as PIC, QUESTION_TYPES, WARP_JOB_CHAT } from '../keys.js';
 
 export const OUTSIDE_SAY_OLD = OLD;
 export const PICTURE_SAY = PIC;
@@ -43,7 +43,7 @@ const LIST = [
   ['F14', 'Yarn rates used', 1], ['F15', 'Construction', 0], ['F16', 'Weight and GSM', 0], ['F17', 'Daily production per loom', 0],
   ['F18', 'Loom realisation', 1], ['F19', 'Yarn consumption', 0], ['F20', 'TFO per side', 0], ['F21', 'Spindle requirement', 0],
   ['F22', 'Spindle profitability', 1], ['F23', 'Looms it fits', 0], ['F24', 'Beam length', 0], ['F25', 'Units it is on', 0],
-  ['F26', 'Missing data', 0], ['F27', 'Greige vs RFD', 1],
+  ['F26', 'Missing data', 0], ['F27', 'Greige vs RFD', 1], ...(WARP_JOB_CHAT ? [['F28', 'Outside warping', 1]] : []),
   ['O1', 'Yarn for an order', 0], ['O2', 'Time and looms for an order', 0], ['O3', 'Metres from a yarn quantity', 0],
   ['O4', 'TFO for an order', 0], ['O5', 'Value of an order', 1],
   ['C1', 'Fabrics side by side', 1], ['C2', 'Spindles side by side', 1], ['C3', 'Top or bottom fabrics', 1], ['C4', 'Fabrics losing money', 1],
@@ -74,13 +74,13 @@ const REQUIRED = {
   Y1: ['yarn'], Y2: ['yarn'], Y3: ['yarn', 'date'], Y7: ['yarn'], Y8: ['yarn'], Y9: ['yarn'], Y10: ['words'],
   U1: ['unit'], U4: ['yarn'], U6: ['unit'], P8: ['fabric'], A1: ['words'], A2: ['words'],
 };
-for (let i = 1; i <= 27; i++) if (!REQUIRED[`F${i}`]) REQUIRED[`F${i}`] = ['fabric'];
+for (let i = 1; i <= 28; i++) if (!REQUIRED[`F${i}`]) REQUIRED[`F${i}`] = ['fabric'];
 
 // What to say when a required slot is missing (section 4.4). Examples use the demo master's names only.
 const ASK = {
   rate: 'Which sale rate? Ask again with the rate, like "Poly Crepe 60 at ₹48".',
   rpm: 'Which loom RPM? Ask again with the RPM, like "Poly Crepe 60 at 650 RPM".',
-  field: 'Which field? Ask again with it, like "at 12% shortage" or "at 3% VATAV".',
+  field: WARP_JOB_CHAT ? 'Which field? Ask again with it, like "at 12% shortage", "at 3% VATAV" or "at ₹30/kg outside warping".' : 'Which field? Ask again with it, like "at 12% shortage" or "at 3% VATAV".',
   value: 'Which value? Ask again with the number, like "at 12% shortage".',
   metres: 'How many metres? Ask again with the metres, like "50,000 m of Poly Crepe 60".',
   metres_per_day: 'How many metres a day? Ask again with them, like "5,000 m a day of Poly Crepe 60".',

@@ -312,7 +312,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
   const reed = String(fabric.reed ?? '').trim();
   const figs = [
     ...(m.realisation ? [{ label: 'Realisation with VATAV', value: `${fmt.pick(calc.realisationNetPerPick)} / pick`, sub: `${fmt.rs(calc.realisationNetPerM)} / ${rfd ? 'RFD m' : 'm'}`, accent: true }, { label: 'Without VATAV', value: `${fmt.pick(calc.realisationPerPick)} / pick`, sub: `${fmt.rs(calc.realisationPerM)} / ${rfd ? 'RFD m' : 'm'}` }] : []),
-    ...(m.costs ? [{ label: rfd ? 'RFD cost' : 'RM cost', value: `${fmt.rs(rfd ? calc.rfdCost : calc.rmCost)} / m`, sub: rfd ? `RM ${fmt.rs(calc.rmPerSaleM)} + finishing ${fmt.rs(calc.finishingCost)}` : 'shortage included' }] : []),
+    ...(m.costs ? [{ label: rfd ? 'RFD cost' : calc.warpJob ? 'Total cost' : 'RM cost', value: `${fmt.rs(calc.costPerSaleM)} / m`, sub: rfd ? `RM ${fmt.rs(calc.rmPerSaleM)}${calc.warpJob ? ` + warping ${fmt.rs(calc.warpJobPerSaleM)}` : ''} + finishing ${fmt.rs(calc.finishingCost)}` : calc.warpJob ? 'RM + outside warping' : 'shortage included' }] : []),
     ...(m.sale ? [{ label: 'Selling price', value: `${fmt.rs(calc.price)} / ${rfd ? 'RFD m' : 'm'}${calc.priceTemp ? ' (temporary)' : ''}`, sub: calc.vatavPct ? `VATAV ${calc.vatavPct}%` : 'No VATAV' }] : []),
     { label: g.label, value: g.value === null ? '—' : fmt.n(g.value, 1), sub: g.value === null ? 'needs reed space' : 'g per m² of reed space', accent: !m.realisation },
     { label: 'Weight per metre', value: `${fmt.n(calc.totalGpm, 1)} g/m`, sub: `${fmt.n(calc.kgPer100, 2)} kg per 100 m` },
@@ -379,6 +379,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
         ['costs', 'Transportation', num(fabric.transport_charge) === null ? '—' : `${fmt.rs(num(fabric.transport_charge))} / RFD m`],
         ['costs', 'Brokering', pctv(fabric.brokering_pct)],
         ['costs', 'RM cost per RFD m', fmt.rs(calc.rmPerSaleM)],
+        ...(calc.warpJob ? [['costs', 'Outside warping per RFD m', fmt.rs(calc.warpJobPerSaleM)]] : []),
         ['costs', 'Finishing cost', fmt.rs(calc.finishingCost)],
         ['costs', 'RFD cost', `${fmt.rs(calc.rfdCost)} / m`],
         ['realisation', 'Realisation without VATAV', `${fmt.rs(calc.realisationPerM)} / m · ${fmt.pick(calc.realisationPerPick)} / pick`],
@@ -389,6 +390,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
         ['sale', 'Selling price', `${fmt.rs(calc.price)} / m${calc.priceTemp ? ' (temporary)' : ''}`],
         ['sale', 'Sale date', fmt.date(fabric.sale_date) || '—'],
         ['costs', 'RM cost (shortage included)', `${fmt.rs(calc.rmCost)} / m`],
+        ...(calc.warpJob ? [['costs', 'Outside warping', `${fmt.rs(calc.warpJobPerM)} / m`]] : []),
         ['realisation', 'Realisation without VATAV', `${fmt.rs(calc.realisationPerM)} / m · ${fmt.pick(calc.realisationPerPick)} / pick`],
         ['sale', 'VATAV', calc.vatavPct ? `${calc.vatavPct}% · −${fmt.rs(calc.vatavAmount)} / m` : 'None'],
         ['realisation', 'Realisation with VATAV', `${fmt.rs(calc.realisationNetPerM)} / m · ${fmt.pick(calc.realisationNetPerPick)} / pick`],
@@ -396,7 +398,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
   // the RFD shortage row has no ₹, so an RFD sheet keeps it with every ₹ group off
   if (moneyOn && costRows.length) table(rfd ? 'Finishing · RFD' : 'Greige', null, costRows, { 0: { textColor: grey, cellWidth: 70 }, 1: { fontStyle: 'bold' } });
 
-  const note = [m.realisation ? 'Realisation per pick = (selling price − RM cost with shortage − finishing cost) / picks; with VATAV, the VATAV discount is also taken off. Figures use the latest yarn rates.' : '', g.value !== null ? 'GSM is worked out on reed space.' : '', tempRatesText(idx, m)].filter(Boolean).join(' ');
+  const note = [m.realisation ? `Realisation per pick = (selling price − RM cost with shortage${calc.warpJob ? ' − outside warping' : ''} − finishing cost) / picks; with VATAV, the VATAV discount is also taken off. Figures use the latest yarn rates.` : '', g.value !== null ? 'GSM is worked out on reed space.' : '', tempRatesText(idx, m)].filter(Boolean).join(' ');
   if (note) {
     const lines = doc.splitTextToSize(note, W);
     if (y + lines.length * 3.4 > 282) {
@@ -419,11 +421,12 @@ const r2 = (v, dp = 2) => (v === null || v === undefined ? '' : Math.round(v * 1
 // Excel fields of each ₹ group, left out when the group is off.
 const XL_GROUPS = {
   sale: ['Selling price ₹/m', 'Price basis', 'Sale date', 'VATAV %', 'VATAV ₹/m'],
-  costs: ['RM cost ₹/m', 'Processing ₹/m', 'Transportation ₹/m', 'Brokering %', 'RFD cost ₹/m'],
+  costs: ['RM cost ₹/m', 'Outside warping ₹/m', 'Processing ₹/m', 'Transportation ₹/m', 'Brokering %', 'RFD cost ₹/m'],
   realisation: ['Realisation ₹/m without VATAV', 'Realisation ₹/pick without VATAV', 'Realisation ₹/m with VATAV', 'Realisation ₹/pick with VATAV'],
 };
 
-function fabricRow(fabric, calc, idx, unit, money, basic = false) {
+// warpCol: the Outside warping column, on every row of a list when any fabric in it has a charge
+function fabricRow(fabric, calc, idx, unit, money, basic = false, warpCol = !!calc.warpJob) {
   const m = moneyOf(money);
   const row = {
     Quality: fabric.name,
@@ -447,6 +450,7 @@ function fabricRow(fabric, calc, idx, unit, money, basic = false) {
     'kg per 100 m': r2(calc.kgPer100, 3),
     'GSM (on reed space)': r2(calc.gsm, 1),
     'RM cost ₹/m': r2(calc.rmCost),
+    ...(warpCol ? { 'Outside warping ₹/m': calc.warpJob ? r2(calc.warpJobPerM) : '' } : {}),
     'Selling price ₹/m': calc.price ?? '',
     ...(calc.priceTemp ? { 'Price basis': `Temporary (master ${calc.masterPrice ?? '—'})` } : {}),
     'Sale date': String(fabric.sale_date || '').slice(0, 10),
@@ -521,7 +525,7 @@ export async function exportListXlsx(rows, idx, unit) {
   }
   const { XLSX } = await preloadExports();
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, rows.map((r) => fabricRow(r.fabric, r.calc, idx, unit))), 'Fabrics');
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, rows.map((r) => fabricRow(r.fabric, r.calc, idx, unit, undefined, false, rows.some((x) => x.calc.warpJob)))), 'Fabrics');
   if (tempRatesText(idx)) XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, [{ Note: tempRatesText(idx) }]), 'Note');
   await deliver(writeBook(XLSX, wb), fileName(unit ? `${unit.name} fabrics` : 'all fabrics', '', 'xlsx'), unit ? `${unit.name} fabrics` : 'All fabrics');
 }

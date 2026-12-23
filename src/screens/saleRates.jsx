@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { fmt, unitProfit } from '../calc.js';
+import { fmt, unitProfit, warpJobText } from '../calc.js';
 import { pastRateView } from '../saleRates.js';
 import { deleteSaleRates, getIndex, toast } from '../store.js';
 import { askConfirm } from '../confirm.js';
@@ -22,13 +22,18 @@ export function PastRateSheet({ fabric, h, inUse, rfd, onClose }) {
   const pn = unit ? unitProfit(n, unit) : null;
   const early = v.yarns.filter((y) => y.early);
   const none = v.yarns.filter((y) => y.none);
+  // outside warping is dated too (1.48.0): the charge in use on the rate's date, and today's
+  const warped = !!(t.warpJob || n.warpJob);
+  const thenJob = warpJobText(t.warpJob), nowJob = warpJobText(n.warpJob);
+  const jobMoved = v.dated && thenJob !== nowJob;
   const lines = [
     ['Sale rate', fmt.rs(t.price), fmt.rs(n.price), signed(n.price === null || t.price === null ? null : t.price - n.price, fmt.rs)],
     ['Realisation per pick, with VATAV', fmt.pick(t.realisationNetPerPick), fmt.pick(n.realisationNetPerPick), signed(t.realisationNetPerPick === null || n.realisationNetPerPick === null ? null : t.realisationNetPerPick - n.realisationNetPerPick, fmt.pick)],
     ['Realisation per pick, without VATAV', fmt.pick(t.realisationPerPick), fmt.pick(n.realisationPerPick), signed(t.realisationPerPick === null || n.realisationPerPick === null ? null : t.realisationPerPick - n.realisationPerPick, fmt.pick)],
     [`Realisation per ${per}, with VATAV`, fmt.rs(t.realisationNetPerM), fmt.rs(n.realisationNetPerM), signed(t.realisationNetPerM === null || n.realisationNetPerM === null ? null : t.realisationNetPerM - n.realisationNetPerM, fmt.rs)],
     [`Raw material cost per ${per}`, fmt.rs(t.rmPerSaleM), fmt.rs(n.rmPerSaleM), signed(t.rmPerSaleM === null || n.rmPerSaleM === null ? null : t.rmPerSaleM - n.rmPerSaleM, fmt.rs)],
-    ...(rfd ? [[`Total cost per ${per} (raw material + finishing)`, fmt.rs(t.rfdCost), fmt.rs(n.rfdCost), signed(t.rfdCost === null || n.rfdCost === null ? null : t.rfdCost - n.rfdCost, fmt.rs)]] : []),
+    ...(warped ? [[<>Outside warping per {per}<div class="row-sub">{thenJob} then · {nowJob} today</div></>, fmt.rs(t.warpJobPerSaleM), fmt.rs(n.warpJobPerSaleM), signed(t.warpJobPerSaleM === null || n.warpJobPerSaleM === null ? null : t.warpJobPerSaleM - n.warpJobPerSaleM, fmt.rs)]] : []),
+    ...(rfd || warped ? [[`Total cost per ${per} (raw material${warped ? ' + outside warping' : ''}${rfd ? ' + finishing' : ''})`, fmt.rs(t.costPerSaleM), fmt.rs(n.costPerSaleM), signed(t.costPerSaleM === null || n.costPerSaleM === null ? null : t.costPerSaleM - n.costPerSaleM, fmt.rs)]] : []),
     ...(unit ? [[`Profit per pick at ${unit.name}`, fmt.pick(pt.profitPerPick), fmt.pick(pn.profitPerPick), signed(pt.profitPerPick === null || pn.profitPerPick === null ? null : pt.profitPerPick - pn.profitPerPick, fmt.pick)]] : []),
   ];
   const thenHead = h.date ? fmt.date(h.date) : 'This rate';
@@ -48,13 +53,14 @@ export function PastRateSheet({ fabric, h, inUse, rfd, onClose }) {
             <div class="t-sub">per pick · {fmt.rs(t.realisationPerM)}/{per}</div>
           </div>
         </div>
-        <div class={`notice rates-note${v.dated && (v.changed || early.length) ? ' temp-note' : ''}`} data-past-note>
+        <div class={`notice rates-note${v.dated && (v.changed || early.length || jobMoved) ? ' temp-note' : ''}`} data-past-note>
           <span>
             {!v.dated
               ? 'This rate has no sale date, so today’s yarn rates are used.'
               : v.changed
                 ? `Yarn rates have changed since ${fmt.date(h.date)} (${v.changed} of ${v.yarns.length} ${v.yarns.length === 1 ? 'yarn' : 'yarns'}). These figures use the rates of that date.`
                 : `Yarn rates are the same today as on ${fmt.date(h.date)}.`}
+            {jobMoved ? ` Outside warping was ${thenJob === 'In-house' ? 'in-house' : thenJob} on that date and is ${nowJob === 'In-house' ? 'in-house' : nowJob} today.` : ''}
             {early.length ? ` No rate on or before that date for ${early.map((y) => y.yarn.name).join(', ')}: the earliest rate it has is used.` : ''}
             {none.length ? ` No rate at all for ${none.map((y) => y.yarn.name).join(', ')}, so cost figures are blank.` : ''}
           </span>
@@ -100,7 +106,7 @@ export function PastRateSheet({ fabric, h, inUse, rfd, onClose }) {
             ))}
           </tbody>
         </table>
-        <p class="past-foot">View only, nothing is saved. Only sale rates and yarn rates carry dates: construction, shortage, VATAV %, finishing charges, TPM deltas and the unit’s cost per pick are as they stand today. Temporary rates on this device are left out.</p>
+        <p class="past-foot">View only, nothing is saved. Only sale rates, yarn rates and outside warping charges carry dates: construction, shortage, VATAV %, finishing charges, TPM deltas and the unit’s cost per pick are as they stand today. Temporary rates on this device are left out.</p>
       </div>
     </Sheet>
   );

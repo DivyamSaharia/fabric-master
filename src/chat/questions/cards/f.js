@@ -3,9 +3,11 @@
 import {
   fabricCalc, fabricReview, fmt, isTpm, loomPerDay, loomRealisation, loomRealisationForUnit, num, priceForPick, productionForUnit,
   rateReview, rateSources, reviewText, spindleProfit, spindleRequirement, compareStart, compareWidths, tfoPerSide, tpmDelta, unitProfit,
-  yarnConsumption, yarnRate, daysBetween, WIDE_LOOM_CM, unitHasTfo,
+  yarnConsumption, yarnRate, daysBetween, WIDE_LOOM_CM, unitHasTfo, warpJobText,
 } from '../../../calc.js';
 import { saleHistory, pastRateView } from '../../../saleRates.js';
+import { WARP_JOB_CHAT } from '../../keys.js';
+import { warpJobHistory } from '../../../warpJobs.js';
 import { unitsOf } from '../../../describe.js';
 import { beamRowsOf, groupLabel, slotLabelIn } from '../../../machines.js';
 import { reedsOf, reedText, reedMismatch, unitWidths } from '../../../reeds.js';
@@ -126,6 +128,13 @@ function yarnThenNow(v) {
   return { ...table(['Yarn', 'Then', 'Now'], rows, { align: ['l', 'r', 'r'] }), tones };
 }
 
+// outside warping then and now, only when the fabric has or had a charge (1.48.0)
+const warpRow = (v) => (v.then.warpJob || v.now.warpJob ? [{ label: 'Outside warping / greige m', values: [T.rs(v.then.warpJobPerM), T.rs(v.now.warpJobPerM)] }] : []);
+const warpMoved = (v) => {
+  const a = warpJobText(v.then.warpJob), b = warpJobText(v.now.warpJob);
+  return a === b ? '' : `Outside warping then: ${a}. Now: ${b}.`;
+};
+
 function F5(s, mi, x) {
   const f = s.fabric;
   const rate = s.num.rate;
@@ -154,12 +163,12 @@ function F5(s, mi, x) {
     title: `Realisation at a past sale rate · ${labelOf(f)}`,
     blocks: [
       side(['', `At ${T.rs(h.rate)} · ${T.date(h.date) || 'no date'}`, 'In use today'], [
-        r('Sale rate', 'price', T.rs), r('RM cost / greige m', 'rmCost', T.rs), r('Realisation with VATAV / pick', 'realisationNetPerPick', T.pick),
+        r('Sale rate', 'price', T.rs), r('RM cost / greige m', 'rmCost', T.rs), ...warpRow(v), r('Realisation with VATAV / pick', 'realisationNetPerPick', T.pick),
         r('Without VATAV / pick', 'realisationPerPick', T.pick), r(`Realisation with VATAV / ${per(c)}`, 'realisationNetPerM', T.rs),
       ]),
       v.yarns.length ? yarnThenNow(v) : null,
     ],
-    notes: [...notes, v.changed ? `${v.changed} yarn ${v.changed === 1 ? 'rate has' : 'rates have'} changed since.` : 'Yarn rates are the same as then.', reviewNote(c, mi, x)],
+    notes: [...notes, v.changed ? `${v.changed} yarn ${v.changed === 1 ? 'rate has' : 'rates have'} changed since.` : 'Yarn rates are the same as then.', warpMoved(v), reviewNote(c, mi, x)],
     links: [fabricLink(f)],
   });
 }
@@ -176,11 +185,11 @@ function F6(s, mi, x) {
       noPrice ? message('No sale rate, so no realisation; RM cost is shown.') : null,
       side(['', `Yarn rates of ${T.date(s.date)}`, "Today's yarn rates"], [
         ...(noPrice ? [] : [r('Realisation with VATAV / pick', 'realisationNetPerPick', T.pick), r('Without VATAV / pick', 'realisationPerPick', T.pick)]),
-        r('RM cost / greige m', 'rmCost', T.rs),
+        r('RM cost / greige m', 'rmCost', T.rs), ...warpRow(v),
       ]),
       v.yarns.length ? yarnThenNow(v) : null,
     ],
-    notes: ["Today's sale rate in both columns.", reviewNote(c, mi, x)],
+    notes: ["Today's sale rate in both columns.", warpMoved(v), reviewNote(c, mi, x)],
     links: [fabricLink(f)],
   });
 }
@@ -299,17 +308,34 @@ function F9(s, mi, x) {
 }
 
 const F10_COL = { warp_shortage: 'warp_shortage_pct', weft_shortage: 'weft_shortage_pct', vatav: 'vatav_pct', processing_charge: 'processing_charge', brokering: 'brokering_pct' };
-const F10_NAME = { warp_shortage: 'Warp shortage', weft_shortage: 'Weft shortage', vatav: 'VATAV', processing_charge: 'Processing charge', brokering: 'Brokering', tpm_delta: 'TPM delta' };
+const F10_NAME = { warp_shortage: 'Warp shortage', weft_shortage: 'Weft shortage', vatav: 'VATAV', processing_charge: 'Processing charge', brokering: 'Brokering', tpm_delta: 'TPM delta', warp_job: 'Outside warping' };
 const PCT_FIELDS = ['warp_shortage', 'weft_shortage', 'vatav', 'brokering'];
 
 function F10(s, mi, x) {
   const f = s.fabric;
   const field = s.field;
-  if (!F10_COL[field] && field !== 'tpm_delta') return ask('q:field', 'That field has no what-if. Try one of: shortage, VATAV, processing charge, brokering, TPM delta.');
+  if (!F10_COL[field] && field !== 'tpm_delta' && field !== 'warp_job') return ask('q:field', 'That field has no what-if. Try one of: shortage, VATAV, processing charge, brokering, TPM delta' + (WARP_JOB_CHAT ? ', outside warping.' : '.'));
   // 2 decimals, as the store keeps a tried delta (and as the page would save a field)
-  const value = s.num.value === null ? null : Math.round(s.num.value * 100) / 100;
+  const dp = field === 'warp_job' ? 1000 : 100; // "12.5 paise a metre" keeps its third decimal, as it is saved
+  const value = s.num.value === null ? null : Math.round(s.num.value * dp) / dp;
   const c = fabricCalc(f, mi);
   const title = `What-if on a costing field · ${labelOf(f)}`;
+  if (field === 'warp_job') {
+    if (!(value > 0)) return card('F10', { title, blocks: [message('The outside warping charge must be above zero.')], links: [fabricLink(f)] });
+    const job = { basis: s.jobBasis === 'metre' ? 'metre' : 'kg', rate: value };
+    const j = fabricCalc(f, { ...mi, tryWarpJobs: { [f.id]: job } });
+    return card('F10', {
+      title,
+      blocks: [side(['', `Master: ${warpJobText(c.warpJob)}`, `At ${warpJobText(job)}`], [
+        { label: 'Outside warping / greige m', values: [T.rs(c.warpJobPerM), T.rs(j.warpJobPerM)] },
+        { label: 'Outside warping / pick', values: [T.pick(c.warpJobPerPick), T.pick(j.warpJobPerPick)] },
+        { label: 'Realisation with VATAV / pick', values: [T.pick(c.realisationNetPerPick), T.pick(j.realisationNetPerPick)] },
+        { label: 'Without VATAV / pick', values: [T.pick(c.realisationPerPick), T.pick(j.realisationPerPick)] },
+      ])],
+      notes: [job.basis === 'kg' ? 'Charged on the warp weight, shortage included.' : 'Charged on each greige metre.', reviewNote(c, mi, x)],
+      links: [fabricLink(f)],
+    });
+  }
   const shown = (v) => (v === null || v === undefined ? 'not set' : PCT_FIELDS.includes(field) ? `${fmt.n(v, v % 1 ? 2 : 0)}%` : T.rate(v));
   let t;
   let masterV;
@@ -403,6 +429,7 @@ function F12(s, mi, x) {
     blocks: [
       table(['Yarn', 'Side', 'Rate', 'g/m', '₹ / m'], rows, { align: ['l', 'l', 'r', 'r', 'r'], total: ['RM cost', '', '', T.n1(c.totalGpm), T.rs(c.rmCost)] }),
       c.finish === 'RFD' ? kv([{ label: 'RM per RFD m', value: T.rs(c.rmPerSaleM) }]) : null,
+      c.warpJob ? kv([{ label: 'Outside warping / greige m', value: T.rs(c.warpJobPerM), sub: warpJobText(c.warpJob) }, { label: 'RM + outside warping / greige m', value: T.rs(c.greigeCost) }]) : null,
     ],
     notes: ['Per greige metre, shortage included.', reviewNote(c, mi, x)],
     links: [fabricLink(f)],
@@ -413,7 +440,7 @@ function F13(s, mi, x) {
   const f = s.fabric;
   const c = fabricCalc(f, mi);
   const title = `RFD cost breakdown · ${labelOf(f)}`;
-  if (c.finish !== 'RFD') return card('F13', { title, blocks: [message(`${labelOf(f)} is greige: its cost is the raw material cost, ${T.rs(c.rmCost)} per metre.`)], links: [{ label: 'Open its costing', to: `/fabric/${f.id}` }] });
+  if (c.finish !== 'RFD') return card('F13', { title, blocks: [message(`${labelOf(f)} is greige: its cost is the raw material cost, ${T.rs(c.rmCost)} per metre${c.warpJob ? `, plus outside warping ${T.rs(c.warpJobPerM)} per metre: ${T.rs(c.greigeCost)} in all` : ''}.`)], links: [{ label: 'Open its costing', to: `/fabric/${f.id}` }] });
   const b = num(f.brokering_pct) ?? 0;
   const pc = num(f.processing_charge) ?? 0;
   // no RFD shortage: the gain is not known, so nothing that uses it is shown (fabricCalc would take it as 0%)
@@ -427,6 +454,7 @@ function F13(s, mi, x) {
       { label: 'Gain (greige m per RFD m)', value: g === null ? '—' : fmt.n(g, 4) },
       { label: 'RM cost per greige m', value: T.rs(c.rmCost) },
       { label: 'RM per RFD m', value: ifG(c.rmPerSaleM, T.rs) },
+      ...(c.warpJob ? [{ label: 'Outside warping × gain', value: ifG(c.warpJobPerSaleM, T.rs), sub: warpJobText(c.warpJob) }] : []),
       { label: 'Processing × gain', value: g === null ? '—' : T.rs(pc * g) },
       { label: 'Transportation', value: `${T.rs(c.transport)} / RFD m` },
       { label: 'Brokering', value: c.price === null ? '—' : T.rs((b / 100) * c.price), sub: `${fmt.n(b, b % 1 ? 2 : 0)}% of the sale rate` },
@@ -769,7 +797,7 @@ function F27(s, mi, x) {
     title,
     blocks: [side(['', labelOf(gF), labelOf(rF)], [
       { label: 'Sale rate', values: [w(g.price, T.rs, ' / m'), w(r.price, T.rs, ' / RFD m')] },
-      { label: 'Cost per sale metre', values: [T.rs(g.rmCost), T.rs(r.rfdCost)] },
+      { label: 'Cost per sale metre', values: [T.rs(g.costPerSaleM), T.rs(r.costPerSaleM)] },
       { label: 'Realisation with VATAV / pick', values: [T.pick(g.realisationNetPerPick), T.pick(r.realisationNetPerPick)] },
       { label: 'Without VATAV / pick', values: [T.pick(g.realisationPerPick), T.pick(r.realisationPerPick)] },
       { label: 'Realisation with VATAV / sale m', values: [T.rs(g.realisationNetPerM), T.rs(r.realisationNetPerM)] },
@@ -779,4 +807,30 @@ function F27(s, mi, x) {
   });
 }
 
-export const BUILDERS = { F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27 };
+// ---------- F28: outside warping (1.48.0) ----------
+function F28(s, mi, x) {
+  const f = s.fabric;
+  const c = fabricCalc(f, mi);
+  const hist = warpJobHistory(f.id, mi);
+  const title = `Outside warping · ${labelOf(f)}`;
+  const inHouse = c.warpJob && c.realisationNetPerPick !== null ? c.realisationNetPerPick + c.warpJobPerPick : null;
+  const past = hist.length ? list(hist.map((h) => ({ label: h.text, sub: `from ${T.date(h.date) || 'no date'}${h.saved ? ` · ${h.saved}` : ''}`, value: h.inUse ? 'In use' : undefined }))) : null;
+  if (!c.warpJob) return card('F28', { title, blocks: [message(`${labelOf(f)} is warped in-house: no outside warping charge${hist.length ? ` since ${T.date(hist[0].date)}` : ''}.`), past], links: [fabricLink(f)] });
+  return card('F28', {
+    title,
+    blocks: [
+      kv([
+        { label: 'Charge in use', value: warpJobText(c.warpJob), sub: c.warpJob.date ? `from ${T.date(c.warpJob.date)}` : undefined },
+        { label: `Per ${c.finish === 'RFD' ? 'greige m' : 'm'}`, value: T.rs(c.warpJobPerM) },
+        { label: 'Per pick', value: T.pick(c.warpJobPerPick) },
+        { label: 'Realisation with VATAV / pick', value: T.pick(c.realisationNetPerPick) },
+        { label: 'If warped in-house', value: T.pick(inHouse), sub: 'with VATAV / pick' },
+      ]),
+      hist.length > 1 ? past : null,
+    ],
+    notes: [reviewNote(c, mi, x)],
+    links: [fabricLink(f)],
+  });
+}
+
+export const BUILDERS = { F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27, F28 };

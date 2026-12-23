@@ -38,11 +38,11 @@ beforeEach(() => {
 });
 
 describe('v19 versions and limits (A13)', () => {
-  it('backend 19, form chat-2, schema 16, answer cap 2,000, worst case 12,000 in and 2,000 out', () => {
+  it('backend 21, form chat-2, schema 17, answer cap 2,000, worst case 12,000 in and 2,000 out', () => {
     seedAll();
-    expect(gas.post({ action: 'ping', key }).backend).toBe(20);
+    expect(gas.post({ action: 'ping', key }).backend).toBe(21);
     expect(gas.ctx.AI_PROMPT_VERSION).toBe('chat-2');
-    expect(gas.ctx.SCHEMA_VERSION).toBe('16');
+    expect(gas.ctx.SCHEMA_VERSION).toBe('17');
     expect(gas.ctx.AI_MAX_OUT_TOKENS).toBe(2000);
     const s = gas.ctx.aiSettings_();
     expect(gas.ctx.worstCost_('claude-haiku-5-5', s, false)).toBeCloseTo((12000 * 0.1 + 2000 * 0.5) / 1e6, 12);
@@ -257,7 +257,7 @@ describe('v19 read only on the server (2.7, I10)', () => {
     for (const action of ['saveSheetNames', 'deletePhoto', 'setReviewDays', 'addPerson', 'removePerson', 'renamePerson', 'saveExport', 'ai', 'people', 'aiStatus', 'chatNames', 'photo', 'perf']) expect(q({ action }).code, action).toBe('readonly');
     expect(JSON.stringify(tables())).toBe(before);
     expect(rowsOf('Change log').length).toBe(logBefore);
-    expect(q({ action: 'ping' }).backend).toBe(20);
+    expect(q({ action: 'ping' }).backend).toBe(21);
     expect(gas.ctx.REQ_.via).toBe('question');
     expect(q({ action: 'version' }).ok).toBe(true);
     expect(q({ action: 'bootstrap' }).tables.Fabrics.length).toBe(5);

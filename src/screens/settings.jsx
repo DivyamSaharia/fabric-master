@@ -8,7 +8,7 @@ import { HelpButton } from './guide.jsx';
 import { exportListXlsx, openWhatsAppText } from '../export/exports.js';
 import { computeRows } from './fabrics.jsx';
 
-export const APP_VERSION = '1.47.0';
+export const APP_VERSION = '1.48.0';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -408,7 +408,7 @@ export function Settings() {
         ) : null}
       </Section>
 
-      <Section header="About" footer="Realisation per pick = (selling price − RM cost with shortage − finishing cost) ÷ picks. With VATAV, the VATAV discount is also taken off the price. Profit per pick = realisation with VATAV − the unit's cost per pick.">
+      <Section header="About" footer="Realisation per pick = (selling price − RM cost with shortage − outside warping − finishing cost) ÷ picks. With VATAV, the VATAV discount is also taken off the price. Profit per pick = realisation with VATAV − the unit's cost per pick.">
         <Row label="Version" value={APP_VERSION} />
         {wide ? (
           <Row label="Install on this laptop" sub="In Chrome or Edge, click the install icon at the right of the address bar. The app then opens in its own window." />

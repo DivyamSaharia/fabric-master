@@ -83,7 +83,7 @@ describe('guide screens', () => {
     cleanup();
     await open('#/guide/find');
     fireEvent.click(await screen.findByRole('button', { name: 'realisation' }));
-    expect(await screen.findByText(/What a fabric earns after yarn and finishing costs/)).toBeTruthy();
+    expect(await screen.findByText(/What a fabric earns after yarn, outside warping and finishing costs/)).toBeTruthy();
   });
 
   it('shows the first-visit card once, and Settings links to the Guide', async () => {

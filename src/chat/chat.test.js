@@ -171,7 +171,7 @@ describe('the AI form check (test 12, AI-6) and I2', () => {
       expect(typeof p.say).toBe('string');
       expect(p.say.length).toBeLessThanOrEqual(200);
       expect(['fabric', 'yarn', 'rates', 'draft', 'delete_fabric', 'delete_yarn', 'restore', 'outside', 'unclear']).toContain(p.action);
-      for (const f of p.fabrics) { expect(Object.keys(f).sort()).toEqual(['border', 'finish', 'greige_width', 'loom_rpm', 'name', 'pick', 'price', 'reed', 'rs', 'unplaced', 'warp', 'weave', 'weft', 'weight']); for (const l of f.warp) expect(Object.keys(l).sort()).toEqual(['ends', 'yarn']); }
+      for (const f of p.fabrics) { expect(Object.keys(f).sort()).toEqual(['border', 'finish', 'greige_width', 'loom_rpm', 'name', 'pick', 'price', 'reed', 'rs', 'unplaced', 'warp', 'warp_job', 'weave', 'weft', 'weight']); for (const l of f.warp) expect(Object.keys(l).sort()).toEqual(['ends', 'yarn']); }
       for (const c of p.changes) expect(['set', 'add', 'percent']).toContain(c.how);
       expect(['', 'fabric', 'yarn']).toContain(p['delete'].kind);
       expect(JSON.stringify(p)).not.toContain('injected');

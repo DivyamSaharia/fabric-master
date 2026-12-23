@@ -5,6 +5,8 @@
 // public/guide, taken by scripts/guide-shots.py), steps, tips ("Good to know"), how (optional maths), related.
 // Update the matching topic and WHATS_NEW in every release.
 
+import { WARP_JOB_CHAT } from '../chat/keys.js';
+
 export const TOPICS = [
   {
     id: 'start',
@@ -85,14 +87,14 @@ export const TOPICS = [
       'Delete a sale rate with its delete button. Delete the one in use and the next older rate comes back as the selling price.',
     ],
     how: [
-      'Realisation per pick = (selling price − yarn cost with shortage − finishing cost) ÷ picks.',
+      'Realisation per pick = (selling price − yarn cost with shortage − outside warping − finishing cost) ÷ picks.',
       'Profit per pick = realisation per pick − the unit\'s cost per pick. It uses realisation with VATAV.',
       'Metres per loom per day = RPM × 1,440 × the unit\'s loom efficiency ÷ (PPI × 39.37) × panna. Double panna is used where two reed spaces fit the loom\'s reed width.',
       'A 280 cm loom uses the fabric\'s double panna RPM (the 280 cm RPM), even when it weaves a single panna. A 190 or 210 cm loom uses the single panna RPM. If the 280 cm RPM is blank, the 280 cm figures stay blank until it is set.',
       'Warp and weft kg per loom per day include shortage. The Production centre shows them per loom group; Spindle requirement shows the spindles for units with TFO.',
       'Loom realisation = realisation per pick with VATAV × metres per loom per day × PPI.',
     ],
-    related: ['edit-fabric', 'temp-sale-rate', 'temp-rates', 'share'],
+    related: ['edit-fabric', 'temp-sale-rate', 'temp-rates', 'outside-warping', 'share'],
   },
   {
     id: 'edit-fabric',
@@ -115,6 +117,7 @@ export const TOPICS = [
       'For the same quality at a new RS, open it and tap **Duplicate for new RS**.',
       'Changing the price sets the sale date to today.',
       'Every new price is kept in the fabric\'s **Sale rate history**.',
+      'If the warping is done outside, type its job charge in **Outside warping charge** under the warp yarns.',
       '[[Shortage]] starts at 10% on warp and weft unless you change it.',
       'Pick share splits picks between weft yarns, for example 1 and 1 for alternate picks. One weft yarn takes all picks. A blank share counts as 1, on the fabric page and in the Planner.',
       'VATAV is the discount off the selling price. Leave it blank if there is none.',
@@ -168,7 +171,7 @@ export const TOPICS = [
       'Warp and weft shortage sit under their yarns.',
       'Add a loom RPM and pick single or double panna for loom realisation per day.',
       'The bar at the bottom shows ₹ per pick, RM cost and loom realisation.',
-      'RFD finishing is under **More details**.',
+      'RFD finishing and an outside warping charge are under **More details**.',
       'To keep it, tap **Push to master**, name the fabric and pick its weave.',
     ],
     tips: [
@@ -221,6 +224,34 @@ export const TOPICS = [
       'An amber strip at the top reminds you while one is on.',
     ],
     related: ['fabric', 'temp-sale-rate'],
+  },
+  {
+    id: 'outside-warping',
+    title: 'Outside warping charge',
+    purpose: 'Add the job charge a fabric carries when its warping is done outside.',
+    shot: 'outside-warping.webp',
+    steps: [
+      'Open a fabric and scroll to **Outside warping**.',
+      'Tap **Add outside warping charge**.',
+      'Pick **Per kg** (of warp) or **Per metre**, and type the charge.',
+      'Pick the date it starts from, then tap **Save**.',
+      'When the warping is done in-house again, tap **Change charge**, then **In-house**.',
+    ],
+    tips: [
+      'The charge is a cost, so it lowers realisation and profit per pick everywhere in the app.',
+      'The page also shows the realisation if the same fabric is warped in-house.',
+      'Every change is its own dated row. The newest date is in use.',
+      'Delete the one in use and the one before it applies again, for everyone.',
+      'A past sale rate uses the charge of its own date. Before the first date the fabric counts as in-house.',
+      'The box is also in **Edit**, under the warp yarns. Leave it blank for in-house.',
+      WARP_JOB_CHAT ? 'You can type it in the Chatbot: "Gajji Silk 64 outside warping ₹30/kg from 1 Dec".' : 'The Chatbot does not take it yet. Add it on the fabric page.',
+    ],
+    how: [
+      'Per kg of warp: warp kg in one greige metre, shortage included, × the charge. Per metre: the charge itself.',
+      'Greige cost = raw material + outside warping. RFD cost = (raw material + outside warping) × greige metres per RFD metre + finishing.',
+      'The unit\'s cost per pick stays as it is.',
+    ],
+    related: ['fabric', 'edit-fabric', 'calculator'],
   },
   {
     id: 'search',
@@ -327,6 +358,7 @@ export const TOPICS = [
       'Read the card. It shows exactly what will be written. Tap **Save**.',
       'For a change, type it in words: "make Gajji Silk 64 pick 78".',
       'For a rate: "30s viscose is 190 from 5 Dec".',
+      ...(WARP_JOB_CHAT ? ['For outside warping: "Gajji Silk 64 outside warping ₹30/kg from 1 Dec".'] : []),
       'Ask a question in words, like "realisation of Gajji Silk 64".',
       'If a name matches more than one, pick it from the list.',
       'Tap a Try link to try the rate on the fabric page.',
@@ -568,6 +600,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.48.0', 'Outside warping charge: when warping is done outside, add its job charge on the fabric page or in Edit, per kg of warp or per metre, with the date it starts. It lowers realisation and profit per pick everywhere, and the page shows the figure without it too. Every change is kept with its date. The Quick calculator takes it as well; the Chatbot does not take it yet.'],
   ['1.47.0', 'Faster saving: an edit to a fabric, yarn, unit, rate or plan shows at once and saves in the background. Saving… and Saved show under the top bar. With no signal, edits wait on your phone and go by themselves, even after you close the app. If the Sheet refuses one, a Not saved strip opens your edits again. New fabrics, new yarns, deletes and the Chatbot still wait for the Sheet.'],
   ['1.46.1', 'Quick calculator: a bar at the bottom with ₹ per pick, RM cost and loom realisation per day. Add a loom RPM and single or double panna. VATAV sits with the sale rate, and shortage with each yarn. Profit is gone.'],
   ['1.46.0', 'Quick calculator on the Fabrics tab: work out ₹ per pick without adding the fabric. Type a target ₹ per pick and the sale rate fills in. Push to master adds the fabric and any typed yarns in one go. Try a sale rate on a fabric also takes a target ₹ per pick. Greige width is gone: GSM is now worked out on reed space everywhere.'],
@@ -624,10 +657,11 @@ export const WORDS = [
   ['TFO', 'Two-for-one twister. The machine that twists yarn. Each machine has 2 sides.'],
   ['TFO side', 'One half of a TFO machine. Each side twists one yarn at a time.'],
   ['Shortage', 'Yarn lost in weaving, as a percentage. It is added on top of the yarn used.'],
+  ['Outside warping', 'Warping done by someone else for a job charge, per kg of warp or per metre. It is added to the fabric\'s cost.'],
   ['Greige', 'Fabric straight off the loom, before dyeing or finishing.'],
   ['RFD', 'Ready for dyeing. Greige fabric after finishing, sold at a higher price.'],
   ['VATAV', 'The discount given to buyers on the selling price.'],
-  ['Realisation', 'What a fabric earns after yarn and finishing costs, per pick.'],
+  ['Realisation', 'What a fabric earns after yarn, outside warping and finishing costs, per pick.'],
   ['Profit per pick', 'Realisation per pick minus the unit\'s cost per pick.'],
   ['Cost per pick', 'What one pick costs to weave in a unit: power, wages and other running costs.'],
   ['RPM', 'Turns per minute. For a loom, picks per minute. For a TFO, spindle speed.'],

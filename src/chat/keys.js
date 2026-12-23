@@ -97,8 +97,12 @@ var ChatKeys = (function () {
   // checkProposal(raw) → { ok: true, proposal } with exactly the fields of the form (anything else dropped, every scalar
   // a string, every list capped), or { ok: false, why }. Used by the backend after the API answers and again by the app.
   var ACTIONS = ['fabric', 'yarn', 'rates', 'draft', 'delete_fabric', 'delete_yarn', 'restore', 'question', 'outside', 'unclear'];
-  var FIELDS = ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'loom_rpm_dp', 'vatav', 'design_note', 'ends', 'warp_yarn', 'weft_yarn', 'pick_share', 'count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'rate', 'rate_date', 'notes', 'units'];
-  var FABRIC_FIELDS = ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'weight', 'border'];
+  // The outside warping charge in the Chatbot (fields warp_job and warp_job_date, question F28, F10 on it). Off: the AI test
+  // of 23 Dec 2026 did not pass its gate, so form chat-3 is not in use. Set it to true here and in Code.gs (WARP_JOB_CHAT)
+  // only after a run passes; the tests switch it on with an environment variable.
+  var WARP_JOB_CHAT = typeof process !== 'undefined' && !!process.env && process.env.WARP_JOB_CHAT === 'on';
+  var FIELDS = ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'loom_rpm_dp', 'vatav', 'design_note', 'ends', 'warp_yarn', 'weft_yarn', 'pick_share', 'count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'rate', 'rate_date', 'notes', 'units'].concat(WARP_JOB_CHAT ? ['warp_job', 'warp_job_date'] : []);
+  var FABRIC_FIELDS = ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'weight', 'border', 'warp_job'];
   var YARN_FIELDS = ['name', 'count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'rate', 'rate_date'];
   var OUTSIDE_SAY = "I can add, edit or delete fabrics and yarns, and answer questions on the app's data. I can't do that.";
   // the 1.43.x text: what an app older than 1.44.0 is told (it does not know questions), and the app's reply on a backend < 19
@@ -170,10 +174,10 @@ var ChatKeys = (function () {
     return { ok: true, proposal: out };
   }
 
-  // ---------- questions (v19, catalogue of 86 types) ----------
+  // ---------- questions (v19, catalogue of 86 types; v21 adds F28) ----------
   var QUESTION_TYPES = [];
   (function () {
-    var groups = [['F', 27], ['O', 5], ['C', 7], ['L', 11], ['Y', 10], ['U', 7], ['P', 9], ['H', 6], ['A', 4]];
+    var groups = [['F', WARP_JOB_CHAT ? 28 : 27], ['O', 5], ['C', 7], ['L', 11], ['Y', 10], ['U', 7], ['P', 9], ['H', 6], ['A', 4]];
     for (var g = 0; g < groups.length; g++) for (var i = 1; i <= groups[g][1]; i++) QUESTION_TYPES.push(groups[g][0] + i);
   })();
   // Allowed slots per type; '#x' = numbers.x. A slot not listed for the returned type is cleared (I2).
@@ -183,7 +187,7 @@ var ChatKeys = (function () {
     F11: 'fabrics target unit #value', F12: 'fabrics', F13: 'fabrics', F14: 'fabrics', F15: 'fabrics', F16: 'fabrics',
     F17: 'fabrics unit width', F18: 'fabrics unit width', F19: 'fabrics yarn #looms unit width', F20: 'fabrics unit',
     F21: 'fabrics unit width tfo_type #looms', F22: 'fabrics unit', F23: 'fabrics unit width panna', F24: 'fabrics',
-    F25: 'fabrics', F26: 'fabrics', F27: 'fabrics',
+    F25: 'fabrics', F26: 'fabrics', F27: 'fabrics', F28: 'fabrics',
     O1: 'fabrics #metres', O2: 'fabrics #metres #looms #days unit width', O3: 'fabrics yarn #kg',
     O4: 'fabrics #metres_per_day unit tfo_type', O5: 'fabrics #metres #rate unit',
     C1: 'fabrics unit figures width', C2: 'fabrics unit width tfo_type #looms', C3: '#n order figures unit width filters ranges yarn',
@@ -199,11 +203,12 @@ var ChatKeys = (function () {
     H1: 'fabrics yarn unit field', H2: 'person period', H3: 'fabrics yarn', H4: 'period', H5: 'which', H6: 'unit',
     A1: 'words', A2: 'words', A3: '', A4: ''
   };
+  if (!WARP_JOB_CHAT) delete QUESTION_SLOTS.F28;
   var Q_ENUMS = {
     outside: ['', 'not_in_app', 'other_app', 'cost_build', 'judgement', 'forecast', 'market', 'optimise', 'free_calc', 'people_settings', 'hidden'],
     shedding: ['', 'plain', 'dobby'],
     panna: ['', 'single', 'double'],
-    field: ['', 'sale_rate', 'sale_date', 'rpm_190', 'rpm_280', 'greige_width', 'warp_shortage', 'weft_shortage', 'rfd_shortage', 'vatav', 'processing_charge', 'brokering', 'tpm_delta', 'unit', 'reed', 'beam_length', 'yarn_rate', 'tfo_speed', 'pick', 'rs', 'ends', 'weave', 'finish', 'name', 'yarns'],
+    field: ['', 'sale_rate', 'sale_date', 'rpm_190', 'rpm_280', 'greige_width', 'warp_shortage', 'weft_shortage', 'rfd_shortage', 'vatav', 'processing_charge', 'brokering', 'tpm_delta', 'unit', 'reed', 'beam_length', 'yarn_rate', 'tfo_speed', 'pick', 'rs', 'ends', 'weave', 'finish', 'name', 'yarns'].concat(WARP_JOB_CHAT ? ['warp_job'] : []),
     figure: ['realisation', 'realisation_no_vatav', 'profit', 'rm_cost', 'gsm', 'metres_per_day', 'loom_realisation', 'spindle_profit', 'sale_rate'],
     order: ['', 'top', 'bottom'],
     side: ['', 'warp', 'weft'],
@@ -353,6 +358,35 @@ var ChatKeys = (function () {
     if (v === null) return null;
     return { value: sign === '-' ? -v : v, signed: !!sign };
   }
+  // readWarpJob("₹30/kg") → { basis: 'kg', rate: 30 }; "2.5 per metre" → { basis: 'metre', rate: 2.5 }; "30" → { basis: '', rate: 30 }
+  // (the app asks per kg or per metre); "in-house", "none", "0" → { basis: 'in-house', rate: null }; "50 paise a metre" → 0.5;
+  // a charge per something else ("per beam") → { basis: 'other', rate }; anything else → null (v21). A date written into the
+  // value ("₹30/kg from 1 Dec") comes back as date, else ''.
+  function readWarpJob(text) {
+    if (text === null || text === undefined || typeof text === 'object') return null;
+    var s = String(text).toLowerCase().replace(/\u2212/g, '-').replace(/\s+/g, ' ').trim();
+    if (!s) return null;
+    var date = '';
+    var dm = s.match(/^(.*\S)\s+(?:from|since|wef|w\.e\.f\.?|with effect from)\s+(\S.*)$/);
+    if (dm) { s = dm[1]; date = String(text).replace(/\s+/g, ' ').trim().slice(-dm[2].length); }
+    var out = function (b, r) { return { basis: b, rate: r, date: date }; };
+    // "Rs.30/kg": the dot belongs to Rs, not to the number
+    s = s.replace(/(^|[^a-z])(?:rs|re|inr)\.?\s*(?=[\d.])/g, '$1');
+    if (/\b(no change|not|same|unchanged)\b/.test(s)) return null;
+    var nums = s.match(/\d[\d,]*(?:\.\d+)?|\.\d+/g) || [];
+    if (!nums.length) return /\b(in[\s-]?house|none|nil|no|zero|blank|remove|removed|stop|stopped|band|khud|ghar|andar|own)\b/.test(s) ? out('in-house', null) : null;
+    if (nums.length > 1 || /(^|[\s₹(])-\s*[\d.]/.test(s)) return null;
+    if (nums[0].indexOf(',') !== -1 && !/^\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d+)?$/.test(nums[0])) return null; // "2,5" is not 25
+    var v = parseFloat(nums[0].replace(/,/g, ''));
+    if (!isFinite(v)) return null;
+    if (v === 0) return out('in-house', null);
+    if (/\b(paise|paisa|paisas)\b|\dp\b/.test(s)) v = Math.round(v * 100) / 10000;
+    var rest = s.replace(nums[0], ' ');
+    var kg = /(^|[^a-z])(kg|kgs|kilo|kilos|kilogram|kilograms)([^a-z]|$)/.test(rest);
+    var m = /(^|[^a-z])(m|mtr|mtrs|mt|metre|metres|meter|meters)([^a-z]|$)/.test(rest);
+    if (/\b(beam|beams|day|loom|piece|taka|warp\s+set|lot|pick)\b/.test(rest) && !kg && !m) return out('other', v);
+    return out(kg && !m ? 'kg' : m && !kg ? 'metre' : '', v);
+  }
   // qtysIn(message) → every quantity readQty would read in a message: [{ value, signed }] (the judge's "values of the message")
   function qtysIn(text) {
     var out = [];
@@ -469,8 +503,9 @@ var ChatKeys = (function () {
   // "Change it, or see what happens?" instead of opening the Changes card; nothing is written either way until Save.
   var WHATIF_FIELD = { price: ['F7', 'rate'], sale_rate: ['F7', 'rate'], loom_rpm: ['F9', 'rpm', '190'], loom_rpm_dp: ['F9', 'rpm', '280'],
     vatav: ['F10', 'vatav'], warp_shortage: ['F10', 'warp_shortage'], weft_shortage: ['F10', 'weft_shortage'],
-    processing_charge: ['F10', 'processing_charge'], brokering: ['F10', 'brokering'], tpm_delta: ['F10', 'tpm_delta'] };
+    processing_charge: ['F10', 'processing_charge'], brokering: ['F10', 'brokering'], tpm_delta: ['F10', 'tpm_delta'], warp_job: ['F10', 'warp_job'] };
   var CHANGE_WORDS = /(^|[^a-z])(set|make|change|update|put|save|edit|correct|fix|increase|decrease|raise|lower|reduce|up|down|now|from|should|kar|karo|kardo|karna|badal|badlo|badla|rakh|rakho|rakhna|daal|daalo|dal|dalo|badha|badhao|ghata|ghatao|naya|new)(?![a-z])/i;
+  var JOB_WORDS = /(^|[^a-z])(add|karwaya|karvaya|karwai|karvai|lagao|remove)(?![a-z])/i; // an outside warping charge: "add 32 per kg", "bahar se karwaya"
   var DIFF_VALUE = /(^|[\s(:=])[+−–-]\s*\d/;
   function whatIfAsk(p, message) {
     if (!p || typeof p !== 'object') return null;
@@ -481,12 +516,15 @@ var ChatKeys = (function () {
     var map = WHATIF_FIELD[c.field];
     var item = String(c.item || '').replace(/\s+/g, ' ').trim();
     if (!map || !item || (c.how && c.how !== 'set') || (c.side && c.side !== '')) return null;
-    var q = readQty(c.value);
+    // an outside warping charge is read with its unit ("30 per kg of warp")
+    var wj = c.field === 'warp_job' ? readWarpJob(c.value) : null;
+    var q = c.field === 'warp_job' ? (wj && wj.rate !== null && wj.basis !== 'other' ? { value: wj.rate, signed: false } : null) : readQty(c.value);
     if (!q || q.signed || !(q.value > 0 || (c.field === 'tpm_delta' && q.value === 0))) return null;
     // the fabric's own name may hold a change word ("New Silk 48"): it is taken out before looking
     var msg = String(message || '').replace(/\s+/g, ' ');
     var at = msg.toLowerCase().indexOf(item.toLowerCase());
     if (at !== -1) msg = msg.slice(0, at) + ' ' + msg.slice(at + item.length);
+    if (wj && JOB_WORDS.test(msg)) return null;
     if (CHANGE_WORDS.test(msg) || DIFF_VALUE.test(msg) || /\bkar\s+do\b/i.test(msg)) return null;
     return { type: map[0], fabric: item, field: map[0] === 'F10' ? map[1] : '', value: String(c.value), width: map[2] || '' };
   }
@@ -551,7 +589,7 @@ var ChatKeys = (function () {
     return out;
   }
 
-  return { whatIfAsk: whatIfAsk, soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
+  return { WARP_JOB_CHAT: WARP_JOB_CHAT, whatIfAsk: whatIfAsk, readWarpJob: readWarpJob, soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
     OUTSIDE_SAY_OLD: OUTSIDE_SAY_OLD, QUESTION_TYPES: QUESTION_TYPES, QUESTION_SLOTS: QUESTION_SLOTS, Q_ENUMS: Q_ENUMS, emptyQuestion: emptyQuestion, checkQuestion: checkQuestion,
     guardPicture: guardPicture, PICTURE_SAY: PICTURE_SAY, Q_SLOT_NAMES: Q_SLOT_NAMES, readQty: readQty, qtysIn: qtysIn, silentPick: silentPick, fabricLabelOf: fabricLabelOf };
 })();
@@ -583,3 +621,5 @@ export const Q_SLOT_NAMES = ChatKeys.Q_SLOT_NAMES;
 export const qtysIn = ChatKeys.qtysIn;
 export const silentPick = ChatKeys.silentPick;
 export const whatIfAsk = ChatKeys.whatIfAsk;
+export const readWarpJob = ChatKeys.readWarpJob;
+export const WARP_JOB_CHAT = ChatKeys.WARP_JOB_CHAT;

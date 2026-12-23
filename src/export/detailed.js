@@ -3,7 +3,7 @@
 // Cells are plain strings, or { t, v }: t is the text the PDF prints, v the value Excel stores (numbers as numbers).
 import {
   fmt, isTpm, loomRealisationForUnit, num, productionForUnit, rateReview, reviewDays, reviewText, spindleProfit, spindlesForUnit, tfoPerSide,
-  tpmDelta, unitHasTfo, unitProfit, yarnRate,
+  tpmDelta, unitHasTfo, unitProfit, yarnRate, warpJobText,
 } from '../calc.js';
 import { getState } from '../store.js';
 import { unitsOf } from '../describe.js';
@@ -103,6 +103,9 @@ export function detailedModel(fabric, calc, idx, money) {
   const allUnits = unitsOf(fabric.id, idx);
   const units = m.units ? allUnits : [];
   const sections = [];
+  // outside warping (1.48.0): shown only when the fabric has a charge; it goes with Costs
+  const wj = calc.warpJob;
+  const costName = rfd ? 'RFD cost' : wj ? 'Total cost' : 'RM cost';
   const pctTxt = (v) => (num(v) === null ? '—' : `${num(v)}%`);
 
   // key figures (first unit with a cost per pick for profit; first loom width for loom realisation)
@@ -114,7 +117,7 @@ export function detailedModel(fabric, calc, idx, money) {
     ...(m.realisation ? [{ label: 'Realisation with VATAV', value: `${fmt.pick(calc.realisationNetPerPick)} / pick`, v: round(calc.realisationNetPerPick, 4), u: '₹ / pick', sub: `${fmt.rs(calc.realisationNetPerM)} / ${per}`, accent: true },
       { label: 'Without VATAV', value: `${fmt.pick(calc.realisationPerPick)} / pick`, v: round(calc.realisationPerPick, 4), u: '₹ / pick', sub: `${fmt.rs(calc.realisationPerM)} / ${per}` }] : []),
     ...(m.sale ? [{ label: 'Sale rate', value: `${fmt.rs(calc.price)} / ${per}`, v: round(calc.price, 2), u: `₹ / ${per}`, sub: calc.priceTemp ? `temporary · master ${calc.masterPrice === null ? 'not set' : fmt.rs(calc.masterPrice)}` : fmt.date(fabric.sale_date) ? `sale date ${fmt.date(fabric.sale_date)}` : 'no sale date' }] : []),
-    ...(m.costs ? [{ label: rfd ? 'RFD cost' : 'RM cost', value: `${fmt.rs(rfd ? calc.rfdCost : calc.rmCost)} / ${per}`, v: round(rfd ? calc.rfdCost : calc.rmCost, 2), u: `₹ / ${per}`, sub: rfd ? `RM ${fmt.rs(calc.rmPerSaleM)} + finishing ${fmt.rs(calc.finishingCost)}` : 'shortage included' }] : []),
+    ...(m.costs ? [{ label: costName, value: `${fmt.rs(calc.costPerSaleM)} / ${per}`, v: round(calc.costPerSaleM, 2), u: `₹ / ${per}`, sub: rfd ? `RM ${fmt.rs(calc.rmPerSaleM)}${wj ? ` + warping ${fmt.rs(calc.warpJobPerSaleM)}` : ''} + finishing ${fmt.rs(calc.finishingCost)}` : wj ? `RM ${fmt.rs(calc.rmCost)} + outside warping ${fmt.rs(calc.warpJobPerM)}` : 'shortage included' }] : []),
     // profit per pick goes with Realisation; the unit's cost per pick under it with Costs
     ...(profit && m.realisation ? [{ label: `Profit · ${costUnit.name}`, value: `${fmt.signedPick(profit.profitPerPick)} / pick`, v: round(profit.profitPerPick, 4), u: '₹ / pick', sub: m.costs ? `cost ${fmt.pick(profit.costPerPick)} / pick` : 'realisation with VATAV − unit cost' }] : []),
     ...(firstLoom && m.loom ? [{ label: `Loom realisation · ${fmt.int(firstLoom.width)} cm`, value: `${fmt.rs(firstLoom.value, 0)} / day`, v: round(firstLoom.value, 0), u: '₹ / loom / day', sub: `${loomUnit.name} · ${firstLoom.panna === 2 ? 'double' : 'single'} panna` }] : []),
@@ -201,6 +204,7 @@ export function detailedModel(fabric, calc, idx, money) {
   });
 
   const g = calc.g;
+  const jobNote = !wj ? '' : wj.basis === 'kg' ? `${warpJobText(wj)} × ${fmt.n(calc.warpGpm / 1000, 5)} kg per greige m` : warpJobText(wj);
   const brokering = rfd ? (num(fabric.brokering_pct) ?? 0) : 0;
   if (m.costs) sections.push({
     title: rfd ? 'Cost breakdown · RFD' : 'Cost breakdown · greige',
@@ -212,13 +216,18 @@ export function detailedModel(fabric, calc, idx, money) {
           ['RFD shortage', PCT(fabric.rfd_shortage_pct)],
           ['Greige m per RFD m', N(g, 4), '1 ÷ (1 − RFD shortage)'],
           ['RM cost per RFD m', R(calc.rmPerSaleM, 2, ' / RFD m'), 'RM cost × greige m per RFD m'],
+          ...(wj ? [['Outside warping', R(calc.warpJobPerSaleM, 2, ' / RFD m'), `${jobNote} × ${fmt.n(g, 4)}`]] : []),
           ['Processing', R(g !== null ? (num(fabric.processing_charge) ?? 0) * g : null, 2, ' / RFD m'), `${fmt.rs(num(fabric.processing_charge) ?? 0)} per greige m × ${fmt.n(g, 4)}`],
           ['Transportation', R(calc.transport, 2, ' / RFD m'), 'per RFD m, as is'],
           ['Brokering', R(calc.price !== null ? (brokering / 100) * calc.price : null, 2, ' / RFD m'), `${brokering}% of the sale rate`],
           ['Finishing cost', R(calc.finishingCost, 2, ' / RFD m'), 'processing + transportation + brokering'],
-          { total: true, cells: ['RFD cost', R(calc.rfdCost, 2, ' / RFD m'), 'RM per RFD m + finishing'] },
+          { total: true, cells: ['RFD cost', R(calc.rfdCost, 2, ' / RFD m'), wj ? 'RM per RFD m + outside warping + finishing' : 'RM per RFD m + finishing'] },
         ]
-      : [
+      : wj ? [
+          ['RM cost (shortage included)', R(calc.rmCost, 2, ' / m')],
+          ['Outside warping', R(calc.warpJobPerM, 2, ' / m'), jobNote],
+          { total: true, cells: ['Total cost', R(calc.greigeCost, 2, ' / m'), 'RM cost + outside warping'] },
+        ] : [
           { total: true, cells: ['RM cost (shortage included)', R(calc.rmCost, 2, ' / m'), 'the whole cost for greige'] },
         ],
   });
@@ -237,7 +246,7 @@ export function detailedModel(fabric, calc, idx, money) {
   const saleRows = [
       ['sale', ['Sale rate', R(calc.price, 2, ` / ${per}`), calc.priceTemp ? `temporary on this device · master ${calc.masterPrice === null ? 'not set' : fmt.rs(calc.masterPrice)}` : '']],
       ['sale', ['Sale date', fmt.date(fabric.sale_date) || '—']],
-      ['costs', [rfd ? 'RFD cost' : 'RM cost', R(rfd ? calc.rfdCost : calc.rmCost, 2, ` / ${per}`)]],
+      ['costs', [costName, R(calc.costPerSaleM, 2, ` / ${per}`)]],
       ['realisation', ['Realisation without VATAV', R(calc.realisationPerM, 2, ` / ${per}`), 'sale rate − cost']],
       ['realisation', ['Realisation per pick without VATAV', PK(calc.realisationPerPick)]],
       ['sale', ['VATAV', calc.vatavPct ? cell(`${fmt.n(calc.vatavPct, calc.vatavPct % 1 ? 1 : 0)}% · −${fmt.rs(calc.vatavAmount)} / ${per}`, round(calc.vatavAmount, 2), `₹ / ${per} (VATAV ${fmt.n(calc.vatavPct, calc.vatavPct % 1 ? 1 : 0)}%)`) : cell('None', 0), calc.vatavPct ? '₹ off the sale rate' : '']],
@@ -383,7 +392,7 @@ export function detailedModel(fabric, calc, idx, money) {
     `Consumption: warp g/m = ends × denier ÷ 9000 × (1 + warp shortage); weft g/m = PPI × reed space × pick share × denier ÷ 9000 × (1 + weft shortage). Shortage here: warp ${pctTxt(fabric.warp_shortage_pct)}, weft ${pctTxt(fabric.weft_shortage_pct)}.`,
     ...(shareGsm(calc).value !== null ? ['GSM is worked out on reed space: g/m ÷ reed space in metres.'] : []),
     ...(m.yarn ? ['A TPM yarn costs its base yarn rate plus its delta; a temporary base rate or delta, where typed, is used in their place.'] : []),
-    ...(m.realisation ? [`Realisation per pick = (sale rate − ${rfd ? 'RFD cost' : 'RM cost'}) ÷ picks per sale metre (${rfd ? 'PPI × greige m per RFD m' : 'the PPI'}); with VATAV, the VATAV amount is also taken off.${rfd && m.costs ? ' RFD cost = RM cost × greige m per RFD m + processing × greige m per RFD m + transportation + brokering % × sale rate.' : ''}`] : []),
+    ...(m.realisation ? [`Realisation per pick = (sale rate − ${rfd ? 'RFD cost' : !calc.warpJob ? 'RM cost' : m.costs ? 'RM cost − outside warping' : 'total cost'}) ÷ picks per sale metre (${rfd ? 'PPI × greige m per RFD m' : 'the PPI'}); with VATAV, the VATAV amount is also taken off.${rfd && m.costs ? ` RFD cost = ${calc.warpJob ? '(RM cost + outside warping)' : 'RM cost'} × greige m per RFD m + processing × greige m per RFD m + transportation + brokering % × sale rate.` : ''}`] : []),
     ...(m.units ? ['Loom metres per day = RPM × 1440 × loom efficiency ÷ (PPI × 39.37) × panna. Looms narrower than 250 cm use the fabric\'s single panna RPM; 280 cm looms use its double panna RPM (the 280 cm RPM), single or double panna, and single panna is not doubled. Loom efficiency is the unit\'s. Double panna where two reed spaces fit the loom\'s reed width (÷ 2.54, + 0.5″).'] : []),
     ...(profitNote ? [profitNote] : []),
     ...(m.units && calc.tpmLines.length ? [`TFO kg per spindle per day = TFO RPM ÷ TPM × 1440 × TFO efficiency × denier ÷ 9,000,000; the RPM is stored already × 2. kg per side = per spindle × spindles per side (252). Spindles per loom = TPM kg a loom uses per day ÷ kg per spindle per day.${m.realisation ? ' Spindle profitability = profit per pick ÷ spindles a single panna loom needs on the old TFO machines.' : ''}`] : []),

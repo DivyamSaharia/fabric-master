@@ -1,6 +1,6 @@
 // Question cards O1–O5: one fabric and a quantity (build spec 5.4). Typed metres are sale metres (RFD metres for an RFD
 // fabric), turned into greige metres by the RFD shortage. Nothing here is a plan; nothing is saved.
-import { fabricCalc, fmt, isTpm, num, productionForUnit, tfoPerSide, unitProfit, yarnConsumption, loomPerDay, unitHasTfo } from '../../../calc.js';
+import { fabricCalc, fmt, isTpm, num, productionForUnit, tfoPerSide, unitProfit, yarnConsumption, loomPerDay, unitHasTfo, warpJobText } from '../../../calc.js';
 import { labelOf } from '../../resolver.js';
 import { card, kv, table, message, T, toneOf } from '../model.js';
 import { costUnits, loomUnits, tfoUnitsFor } from '../slots.js';
@@ -140,6 +140,7 @@ function O5(s, mi, x) {
     orderRow(t, metres, greigeM(t, metres)),
     { label: 'Sale value', value: T.rs0(tot(t.price)) },
     { label: 'RM cost', value: T.rs0(tot(rfd ? t.rmPerSaleM : t.rmCost)) },
+    t.warpJob ? { label: 'Outside warping', value: T.rs0(tot(t.warpJobPerSaleM)), sub: warpJobText(t.warpJob) } : null,
     rfd ? { label: 'Finishing cost', value: T.rs0(tot(t.finishingCost)) } : null,
     { label: 'Realisation with VATAV', value: T.rs0(tot(t.realisationNetPerM)), tone: toneOf(t.realisationNetPerM) === 'bad' ? 'bad' : '' },
     { label: 'Without VATAV', value: T.rs0(tot(t.realisationPerM)) },

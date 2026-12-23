@@ -6,9 +6,10 @@
 // so answering is just recording a value and running resolve() again. resolve() returns the first open question, or
 // the review card when there is none.
 import { nameLike, matchYarn, parseMaster, constructionLike, constructionOf } from './match.js';
-import { fabricKey, guardClaim, parseYarn, weaveOf, yarnKey } from './keys.js';
+import { fabricKey, guardClaim, parseYarn, readWarpJob, weaveOf, yarnKey } from './keys.js';
 import { parseNumber, readText, rsFrom, weftMode, weightKgPer100 } from './reader.js';
-import { DEFAULT_TPM_DELTA, NE_TO_DENIER, fabricLabel, isTpm, num, rsText, stripRfd, yarnDenier } from '../calc.js';
+import { DEFAULT_TPM_DELTA, NE_TO_DENIER, fabricLabel, fmt, isTpm, num, rsText, stripRfd, warpJobOf, warpJobText, yarnDenier } from '../calc.js';
+import { FUTURE_WARP_JOB, OLD_SCRIPT_WARP_JOB, copyWarpJob, sameJob, warpJobHistory } from '../warpJobs.js';
 import { newId, today } from '../schema.js';
 
 export const WEAVES = ['Plain', 'Cam', 'Dobby'];
@@ -343,6 +344,12 @@ function resolveFabric(draft, ctx) {
     units: g.units || (ctx.lastUnits || []),
     warp_shortage: 10, weft_shortage: 10,
   };
+  // --- outside warping charge (1.48.0): as written with its unit; a missing unit is asked, an unreadable one is not stored ---
+  const wj = resolveJob(raw, a, target, ctx);
+  if (wj && wj.question) return wj.question;
+  if (wj && wj.unread) st.notes.unplaced.push(`Outside warping ${wj.unread}`);
+  // a copy of a fabric in the master carries its charge, as Duplicate does, unless the message gives one
+  f.warp_job = wj && wj.job ? wj.job : st.copyOf ? copyWarpJob(st.copyOf.id, ctx.idx) || null : null;
   for (const l of lines.warp) if (g[`ends:${l.key}`] !== undefined) l.ends = String(g[`ends:${l.key}`]);
   for (const l of lines.weft) if (g[`share:${l.key}`] !== undefined) l.number = String(g[`share:${l.key}`]);
   const missing = [];
@@ -369,6 +376,40 @@ function resolveFabric(draft, ctx) {
   if (g.yarn_weft) lines.weft.push({ side: 'weft', i: lines.weft.length, text: '', number: String(g['share:weft:new'] || ''), yarnId: g.yarn_weft, how: 'picked', master: ctx.idx.yarnsById[g.yarn_weft], key: 'weft:new' });
   // --- the review card (section 11), checks (K1–K7), amber (P4) ---
   return { type: 'review', card: buildCard(draft, ctx, { f, lines, wm, mode, target, st, raw, finish: f.finish }) };
+}
+
+// The outside warping charge a construction or an edit gives: { job: { basis, rate, date } }, { question }, { unread } (text
+// that can't be used) or null (none given). raw.warp_job is the text as written; raw.warp_job_date its date, blank = today;
+// raw._jobHow 'add' / 'percent' works on the charge in use.
+function resolveJob(raw, a, target, ctx) {
+  const text = String(raw.warp_job ?? '').trim();
+  if (!text) return null;
+  const now = ctx.now || today();
+  const cur = target ? warpJobOf(target.id, { warpJobsByFabric: ctx.idx.warpJobsByFabric || {} }) : null;
+  if (ctx.warpJobs === false) return { question: question({ id: 'info', kind: 'info', title: OLD_SCRIPT_WARP_JOB, text: 'Nothing was saved. Send it again without the outside warping charge, or after the update.' }) };
+  const moves = raw._jobHow === 'add' || raw._jobHow === 'percent';
+  const j = readWarpJob(moves ? text.replace(/^[+-]\s*/, '') : text);
+  if (!j) return raw._jobHow ? { question: question({ id: 'info', kind: 'info', title: `I could not read "${text}" as an outside warping charge.`, text: 'Give it per kg of warp or per metre, like "₹30/kg", or say "in-house".' }) } : { unread: text };
+  if (j.basis === 'other') return { question: question({ id: 'info', kind: 'info', title: `"${text}" can't be used as an outside warping charge.`, text: 'Give it per kg of warp or per metre, like "₹30/kg".' }) };
+  const dText = String(raw.warp_job_date || j.date || '').trim();
+  const date = dateFrom(dText, now);
+  if (dText && date === now && dateFrom(dText, '2099-06-15') === '2099-06-15' && dateFrom(dText, '2098-03-14') === '2098-03-14' && !/^(today|aaj|now|abhi|ab)$/i.test(dText)) return { question: question({ id: 'info', kind: 'info', title: `I could not read "${dText}" as a date.`, text: 'Send it again with a date like 1 Dec.' }) };
+  if (date > now) return { question: question({ id: 'info', kind: 'info', title: FUTURE_WARP_JOB, text: `${dText} is in the future.` }) };
+  // a date without a year that comes up in the next three months is that one: on 23 Dec, "25 Dec" and "1 Jan" are not last year's
+  const noYear = dateFrom(dText, '2099-06-15').slice(0, 4) !== dateFrom(dText, '2095-06-15').slice(0, 4);
+  if (dText && noYear && Date.parse(now) - Date.parse(date) > 273 * 864e5) return { question: question({ id: 'info', kind: 'info', title: FUTURE_WARP_JOB, text: `${dText} is in the future. If you mean ${fmt.date(date)}, send it again with the year.` }) };
+  if (j.basis === 'in-house') return { job: { basis: 'in-house', rate: '', date } };
+  let basis = j.basis || a.jobbasis || '';
+  let rate = j.rate;
+  if (moves) {
+    if (!cur) return { question: question({ id: 'info', kind: 'info', title: `${target ? labelOf(target) : 'This fabric'} has no outside warping charge yet, so "${text}" can't be worked out.`, text: 'Give the charge itself, like "₹30/kg".' }) };
+    const sign = /^-/.test(text) ? -1 : 1;
+    basis = cur.basis;
+    rate = Math.round((raw._jobHow === 'add' ? cur.rate + sign * j.rate : cur.rate * (1 + (sign * j.rate) / 100)) * 1000) / 1000;
+    if (!(rate > 0)) return { question: question({ id: 'info', kind: 'info', title: `That makes the outside warping charge ₹${rate}.`, text: 'Say "in-house" if the warping is no longer done outside.' }) };
+  }
+  if (!basis) return { question: question({ id: 'jobbasis', kind: 'choice', title: `Outside warping ₹${rate}: per kg of warp or per metre?`, options: [{ value: 'kg', label: `₹${rate} per kg of warp` }, { value: 'metre', label: `₹${rate} per greige metre` }] }) };
+  return { job: { basis, rate, date } };
 }
 
 function moreFields(f) {
@@ -451,6 +492,11 @@ export function buildCard(draft, ctx, s) {
   const noRate = lines.warp.concat(lines.weft).filter((l) => l.master && !isTpm(l.master) && !(idx.ratesByYarn[l.master.id] || []).length).map((l) => l.master.name);
   const notes = [...st.notes.lines];
   if (noRate.length) notes.push(`No rate yet: ${[...new Set(noRate)].join(', ')}`);
+  // an older-dated charge goes into the history only
+  if (target && f.warp_job) {
+    const newest = warpJobHistory(target.id, idx)[0];
+    if (newest && newest.date > f.warp_job.date) notes.push(`${newest.text} from ${fmt.date(newest.date)} is newer, so it stays in use.`);
+  }
   const notStored = [];
   if (raw.weight) notStored.push(`Weight ${raw.weight}`);
   if (raw.border) notStored.push(`Border ${raw.border}`);
@@ -468,7 +514,7 @@ export function buildCard(draft, ctx, s) {
   const yarnLines = (side) => lines[side].filter((l) => l.how !== 'blank').map((l) => ({ key: l.key, side, text: l.text, name: l.master ? l.master.name : l.newYarn ? l.newYarn.name : l.text, isNew: l.how === 'new', yarnId: l.yarnId, ends: side === 'warp' ? parseNumber(l.ends).value : undefined, share: side === 'weft' ? shareOf(l, wm) : undefined, number: l.number, newYarn: l.newYarn, newBase: l.newBase || null }));
   const card = {
     mode, target, title: mode === 'edit' ? `Changes to ${labelOf(target)}` : `New fabric: ${fabricLabel({ name: f.name, reed_space_in: f.rs, finish: f.finish })}`,
-    fields: { name: f.name, rs: f.rs, pick: f.pick, reed: f.reed, weave: f.weave, finish: f.finish, greige_width: f.greige_width, price: f.price, loom_rpm: f.loom_rpm, loom_rpm_dp: f.loom_rpm_dp, vatav: f.vatav, design_note: f.design_note, units: f.units, warp_shortage: f.warp_shortage, weft_shortage: f.weft_shortage },
+    fields: { name: f.name, rs: f.rs, pick: f.pick, reed: f.reed, weave: f.weave, finish: f.finish, greige_width: f.greige_width, price: f.price, loom_rpm: f.loom_rpm, loom_rpm_dp: f.loom_rpm_dp, vatav: f.vatav, design_note: f.design_note, units: f.units, warp_shortage: f.warp_shortage, weft_shortage: f.weft_shortage, warp_job: f.warp_job || null },
     warp: yarnLines('warp'), weft: yarnLines('weft'), weftMode: wm,
     warnings, amber, notes, notStored, sanity, learn: st.learn, copyOf: st.copyOf || null,
     changes: [],
@@ -512,6 +558,12 @@ function editChanges(card, ctx, draft) {
   if (card.fields.loom_rpm_dp !== null && num(t.loom_rpm_dp) !== card.fields.loom_rpm_dp) add('loom_rpm_dp', 'Loom RPM (double panna)', num(t.loom_rpm_dp), card.fields.loom_rpm_dp);
   if (card.fields.vatav !== null && num(t.vatav_pct) !== card.fields.vatav) add('vatav', 'VATAV %', num(t.vatav_pct), card.fields.vatav);
   if (card.fields.design_note && card.fields.design_note !== String(t.design_note || '')) add('design_note', 'Design note', t.design_note || '', card.fields.design_note);
+  // outside warping: a dated row of its own; compared with what applies on that date
+  if (card.fields.warp_job) {
+    const j = card.fields.warp_job;
+    const on = warpJobOf(t.id, { warpJobsByFabric: idx.warpJobsByFabric || {} }, j.date);
+    if (!sameJob(on, j)) add('warp_job', `Outside warping from ${fmt.date(j.date)}`, warpJobText(on), warpJobText(j));
+  }
   // sides listed in the message are that side in full (E3)
   for (const side of ['warp', 'weft']) {
     const mine = card[side];
@@ -574,7 +626,7 @@ export function savePlan(draft, card, ctx) {
     }
     const ordered = [...lines.filter((l) => l.side === 'warp'), ...lines.filter((l) => l.side === 'weft')];
     const unitIds = (idx.assignmentsByFabric[t.id] || []).map((x) => x.unit_id);
-    return { fabric, lines: ordered, unitIds, beams: undefined, newYarns, expect: [{ table: 'Fabrics', id: t.id, updated_at: t.updated_at || '' }], learn: card.learn, isNew: false };
+    return { fabric, lines: ordered, unitIds, beams: undefined, newYarns, expect: [{ table: 'Fabrics', id: t.id, updated_at: t.updated_at || '' }], learn: card.learn, isNew: false, ...(on.warp_job ? { warpJob: card.fields.warp_job } : {}) };
   }
   const f = card.fields;
   const fabric = { id: ids.fabric, name: f.name, weave: f.weave, design_note: f.design_note || '', end_use: '', reed: f.reed || '', ppi: f.pick, reed_space_in: f.rs, greige_width_in: f.greige_width ?? '', warp_shortage_pct: f.warp_shortage, weft_shortage_pct: f.weft_shortage, price: f.price ?? '', sale_date: f.price !== null && f.price !== undefined ? (ctx.todayIst ? ctx.todayIst() : today()) : '', vatav_pct: f.vatav ?? '', finish: f.finish, rfd_shortage_pct: '', processing_charge: '', brokering_pct: '', transport_charge: '', loom_rpm: f.loom_rpm ?? '', loom_rpm_dp: f.loom_rpm_dp ?? '', loom_eff_pct: '', notes: '' };
@@ -588,7 +640,8 @@ export function savePlan(draft, card, ctx) {
     ...card.warp.map((l, i) => ({ id: ids.lines[`warp:${i}`] || (ids.lines[`warp:${i}`] = newId('l')), fabric_id: ids.fabric, side: 'warp', yarn_id: l.yarnId, ends: l.ends ?? '', parts: '', pattern: '' })),
     ...card.weft.map((l, i) => ({ id: ids.lines[`weft:${i}`] || (ids.lines[`weft:${i}`] = newId('l')), fabric_id: ids.fabric, side: 'weft', yarn_id: l.yarnId, ends: '', parts: card.weftMode === 'none' || l.share === null || l.share === undefined ? (card.weft.length > 1 ? 1 : 1) : l.share, pattern: '' })),
   ];
-  return { fabric, lines, unitIds: f.units || [], beams: undefined, newYarns, expect: [], learn: card.learn, isNew: true };
+  const warpJob = f.warp_job && f.warp_job.basis !== 'in-house' ? f.warp_job : undefined;
+  return { fabric, lines, unitIds: f.units || [], beams: undefined, newYarns, expect: [], learn: card.learn, isNew: true, ...(warpJob ? { warpJob } : {}) };
 }
 
 function stripShown(f) {
@@ -605,7 +658,7 @@ function tpmRow(y) {
 }
 
 // ---------- plain-word edits (E8–E11), yarn rates, a new or edited yarn ----------
-const FIELD_LABEL = { name: 'Name', rs: 'RS', pick: 'Pick', reed: 'Reed', weave: 'Weave', finish: 'Finish', greige_width: 'Greige width', price: 'Selling price', loom_rpm: 'Loom RPM', loom_rpm_dp: 'Loom RPM (double panna)', vatav: 'VATAV %', design_note: 'Design note', ends: 'Ends', warp_yarn: 'Warp yarn', weft_yarn: 'Weft yarn', pick_share: 'Pick share', count: 'Count', unit: 'Count unit', filaments: 'Filaments', material: 'Material', lustre: 'Lustre', tpm: 'TPM', twist: 'Twist', base: 'Base yarn', rate: 'Rate per kg', rate_date: 'Rate from', notes: 'Notes', units: 'Units' };
+const FIELD_LABEL = { name: 'Name', rs: 'RS', pick: 'Pick', reed: 'Reed', weave: 'Weave', finish: 'Finish', greige_width: 'Greige width', price: 'Selling price', loom_rpm: 'Loom RPM', loom_rpm_dp: 'Loom RPM (double panna)', vatav: 'VATAV %', design_note: 'Design note', ends: 'Ends', warp_yarn: 'Warp yarn', weft_yarn: 'Weft yarn', pick_share: 'Pick share', count: 'Count', unit: 'Count unit', filaments: 'Filaments', material: 'Material', lustre: 'Lustre', tpm: 'TPM', twist: 'Twist', base: 'Base yarn', rate: 'Rate per kg', rate_date: 'Rate from', notes: 'Notes', units: 'Units', warp_job: 'Outside warping', warp_job_date: 'Outside warping from' };
 const FABRIC_COL = { rs: 'reed_space_in', pick: 'ppi', reed: 'reed', weave: 'weave', finish: 'finish', greige_width: 'greige_width_in', price: 'price', loom_rpm: 'loom_rpm', loom_rpm_dp: 'loom_rpm_dp', vatav: 'vatav_pct', design_note: 'design_note', name: 'name' };
 const YARN_COL = { count: 'count', unit: 'count_unit', filaments: 'filaments', material: 'material', lustre: 'lustre', tpm: 'tpm', twist: 'twist', base: 'base_yarn_id', notes: 'notes', name: 'name' };
 
@@ -785,7 +838,7 @@ function resolveChanges(draft, ctx) {
   if (!changes.length) return question({ id: 'info', kind: 'info', title: 'Greige width is no longer used.', text: 'The app works only on reed space now, so there is nothing to change.' });
   const first = changes[0];
   const yarnOnly = changes.every((c) => ['count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'notes'].includes(c.field));
-  const fabricOnly = changes.every((c) => ['rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'loom_rpm_dp', 'vatav', 'design_note', 'ends', 'warp_yarn', 'weft_yarn', 'pick_share', 'units'].includes(c.field));
+  const fabricOnly = changes.every((c) => ['rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'loom_rpm_dp', 'vatav', 'design_note', 'ends', 'warp_yarn', 'weft_yarn', 'pick_share', 'units', 'warp_job', 'warp_job_date'].includes(c.field));
   const picked = pickItem(draft, first.item, ctx, 'item', yarnOnly ? ['yarn'] : fabricOnly ? ['fabric'] : ['fabric', 'yarn']);
   if (picked.question) return picked.question;
   if (picked.kind === 'yarn') return yarnChangesCard(draft, ctx, picked.item, changes);
@@ -800,7 +853,12 @@ function resolveChanges(draft, ctx) {
     return String(c.how === 'add' ? cur + v : Math.round(cur * (1 + v / 100) * 100) / 100);
   };
   const extra = { changes: [] };
+  // a date for the outside warping charge with no charge in the message is not silently dropped
+  const jobDate = changes.find((c) => c.field === 'warp_job_date');
+  if (jobDate && !changes.some((c) => c.field === 'warp_job')) return question({ id: 'info', kind: 'info', title: `The date "${jobDate.value}" is for outside warping, but no charge is given.`, text: 'Give the charge and its date together, like "₹30/kg from 1 Dec".' });
   for (const c of changes) {
+    if (c.field === 'warp_job') { f.warp_job = c.value; f._jobHow = c.how; f.warp_job_date = jobDate ? jobDate.value : ''; ticked.warp_job = true; continue; }
+    if (c.field === 'warp_job_date') continue;
     const col = FABRIC_COL[c.field];
     if (c.field === 'name') { f.name = c.value; f._given.name = true; ticked.name = true; continue; }
     if (col && c.field === 'weave') {
@@ -949,7 +1007,7 @@ function resolveDelete(draft, ctx) {
   const planNames = [...new Set(plans)].map((id) => ((idx.tables.TfoBalancePlans || []).find((p) => p.id === id) || {}).name).filter(Boolean);
   const card = {
     kind: 'delete', what: 'fabric', item: f, label: labelOf(f), sub: `${f.weave || ''}${f.created_by ? ` · added by ${f.created_by}` : ''}${f.created_at ? ` ${String(f.created_at).slice(0, 10)}` : ''}`,
-    rows: { 'Yarn lines': (idx.linesByFabric[f.id] || []).length, 'Unit links': (idx.assignmentsByFabric[f.id] || []).length, 'Beam lengths': (idx.beamsByFabric[f.id] || []).length, 'Sale rate history': (idx.saleRatesByFabric[f.id] || []).length, Reeds: ((idx.reedsByFabric || {})[f.id] || []).length, Photos: (idx.photosByFabric[f.id] || []).length },
+    rows: { 'Yarn lines': (idx.linesByFabric[f.id] || []).length, 'Unit links': (idx.assignmentsByFabric[f.id] || []).length, 'Beam lengths': (idx.beamsByFabric[f.id] || []).length, 'Sale rate history': (idx.saleRatesByFabric[f.id] || []).length, 'Outside warping charges': ((idx.warpJobsByFabric || {})[f.id] || []).length, Reeds: ((idx.reedsByFabric || {})[f.id] || []).length, Photos: (idx.photosByFabric[f.id] || []).length },
     twin: twin ? labelOf(twin) : null, plans: planNames, updatedAt: f.updated_at || '', deleteId: draft.ids.deleteId || (draft.ids.deleteId = newId('d')),
   };
   return { type: 'review', card };

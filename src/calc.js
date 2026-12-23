@@ -5,6 +5,8 @@
 // - cost per pick = Rs per metre per pick of PPI (conversion/m = k x PPI)
 // - RFD: g = 1 / (1 - f) greige metres per RFD metre; price is per RFD metre
 // - RFD finishing = processing x g + transportation (per RFD m) + brokering % of price
+// - outside warping (1.48.0): a job charge per greige metre on top of raw material; greige cost = RM + warping,
+//   RFD cost = (RM + warping) x g + finishing. rmCost itself stays yarn only.
 
 export const NE_TO_DENIER = 5315;
 const IN_PER_M = 39.37;
@@ -55,6 +57,8 @@ export function buildIndex(tables, tempRates, tempPrices, extra = {}) {
   for (const k of Object.keys(reedsByFabric)) {
     reedsByFabric[k].sort((a, b) => Number(truthy(b.is_default)) - Number(truthy(a.is_default)) || (num(a.sort) ?? 0) - (num(b.sort) ?? 0) || (num(a.reed_count) ?? 0) - (num(b.reed_count) ?? 0));
   }
+  const warpJobsByFabric = group(t.WarpJobs || [], 'fabric_id');
+  for (const k of Object.keys(warpJobsByFabric)) warpJobsByFabric[k].sort(newestJob);
   const reedOf = (f) => {
     const rows = reedsByFabric[f.id];
     if (!rows || !rows.length) return f.reed;
@@ -85,6 +89,7 @@ export function buildIndex(tables, tempRates, tempPrices, extra = {}) {
     assignmentsByFabric: group(t.Assignments, 'fabric_id'),
     beamsByFabric: group(t.FabricBeams || [], 'fabric_id'),
     saleRatesByFabric: group(t.SaleRates || [], 'fabric_id'),
+    warpJobsByFabric,
     reedsByFabric,
     reedStockByUnit: group(t.ReedStock || [], 'unit_id'),
     assignmentsByUnit: group(t.Assignments, 'unit_id'),
@@ -231,6 +236,32 @@ function yarnMasterRate(yarn, idx, asOf, picks) {
   return null;
 }
 
+// ---------- outside warping (1.48.0) ----------
+// WarpJobs rows of a fabric, newest date first; two on one date: the one saved last first.
+function newestJob(a, b) {
+  return String(b.effective_date || '').slice(0, 10).localeCompare(String(a.effective_date || '').slice(0, 10)) || String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+}
+export const WARP_BASES = ['kg', 'metre', 'in-house'];
+// A row that can be used: a charge (kg or metre) with a rate above zero, or "in-house".
+export const warpJobOk = (r) => !!r && (r.basis === 'in-house' || ((r.basis === 'kg' || r.basis === 'metre') && (num(r.rate) ?? 0) > 0));
+
+// The row in use on a date (asOf 'yyyy-mm-dd'; blank = now), or null when the fabric has none by then.
+export function warpJobRow(fabricId, idx, asOf) {
+  const rows = ((idx && idx.warpJobsByFabric) || {})[fabricId] || [];
+  return rows.find((r) => warpJobOk(r) && (!asOf || String(r.effective_date || '').slice(0, 10) <= asOf)) || null;
+}
+
+// The outside warping charge that applies: { basis: 'kg' | 'metre', rate, date }, or null when warped in-house.
+// idx.tryWarpJobs: { fabricId: { basis, rate } | null } stands in for the rows (editor preview, calculator, what-ifs);
+// it is never stored.
+export function warpJobOf(fabricId, idx, asOf) {
+  const t = idx && idx.tryWarpJobs;
+  const r = t && Object.prototype.hasOwnProperty.call(t, fabricId) ? t[fabricId] : warpJobRow(fabricId, idx, asOf);
+  if (!r || !warpJobOk(r) || r.basis === 'in-house') return null;
+  return { basis: r.basis, rate: num(r.rate), date: String(r.effective_date || '').slice(0, 10) };
+}
+export const warpJobText = (j) => (!j || j.basis === 'in-house' ? 'In-house' : `₹${num(j.rate).toLocaleString('en-IN', { minimumFractionDigits: num(j.rate) % 1 ? 2 : 0, maximumFractionDigits: 3 })}${j.basis === 'kg' ? '/kg of warp' : '/greige m'}`);
+
 // ---------- yarn rate review (1.36.0) ----------
 // A base yarn's master rate needs review when nobody has entered or checked it for more than `days` days.
 // Checked date = the later of the rate's "Rate from" date and its reviewed_on. Days are calendar days.
@@ -354,6 +385,10 @@ export function fabricCalc(fabric, idx, asOf, picks) {
   const gsmReed = null;
   const rmCost = totalGpm !== null ? sum([...warp, ...weft], 'costPerM') : null;
   if (totalGpm !== null && rmCost === null) missing.push('yarn rate');
+  // Outside warping: the charge in use on asOf (picks move yarn rates only). Per greige metre, on the whole warp.
+  const warpJob = warpJobOf(fabric.id, idx, asOf);
+  const warpJobPerM = !warpJob ? 0 : warpJob.basis === 'metre' ? warpJob.rate : warpGpm !== null ? (warpGpm / 1000) * warpJob.rate : null;
+  const greigeCost = rmCost !== null && warpJobPerM !== null ? rmCost + warpJobPerM : null;
 
   const warpTpm = warp.some((w) => isTpm(w.yarn));
   const weftTpm = weft.some((w) => isTpm(w.yarn));
@@ -380,10 +415,11 @@ export function fabricCalc(fabric, idx, asOf, picks) {
     // Transportation: Rs per RFD metre, added as is (not grossed up by shrinkage).
     transport = num(fabric.transport_charge) ?? 0;
     finishingCost = g !== null && price !== null ? c * g + transport + b * price : null;
-    rfdCost = rmCost !== null && finishingCost !== null ? rmCost * g + finishingCost : null;
+    rfdCost = greigeCost !== null && finishingCost !== null ? greigeCost * g + finishingCost : null;
   }
   const rmPerSaleM = rmCost !== null && g !== null ? rmCost * g : null;
-  const costPerSaleM = finish === 'RFD' ? rfdCost : rmCost;
+  const warpJobPerSaleM = warpJobPerM !== null && g !== null ? warpJobPerM * g : null;
+  const costPerSaleM = finish === 'RFD' ? rfdCost : greigeCost;
   const realisationPerM = price !== null && costPerSaleM !== null ? price - costPerSaleM : null;
   const picksPerSaleM = ppi && g !== null ? ppi * g : null;
   const realisationPerPick = realisationPerM !== null && picksPerSaleM ? realisationPerM / picksPerSaleM : null;
@@ -393,6 +429,7 @@ export function fabricCalc(fabric, idx, asOf, picks) {
   const netPrice = price !== null ? price - vatavAmount : null;
   const realisationNetPerM = realisationPerM !== null ? realisationPerM - vatavAmount : null;
   const realisationNetPerPick = realisationNetPerM !== null && picksPerSaleM ? realisationNetPerM / picksPerSaleM : null;
+  const warpJobPerPick = warpJobPerSaleM !== null && picksPerSaleM ? warpJobPerSaleM / picksPerSaleM : null;
 
   // Loom RPM: a temporary one (this device only) beats the master's. The Planner keeps its own RPM rule.
   const tRpm = tempRpmOf(idx, fabric.id);
@@ -411,6 +448,7 @@ export function fabricCalc(fabric, idx, asOf, picks) {
     finish, price, priceTemp: tempPrice !== null, masterPrice, g, finishingCost: finish === 'RFD' ? finishingCost : null, transport, rfdCost, rmPerSaleM,
     realisationPerM, realisationPerPick, vatavPct, vatavAmount, netPrice, realisationNetPerM, realisationNetPerPick,
     picksPerSaleM, loomMPerDay, missing,
+    warpJob, warpJobPerM, warpJobPerSaleM, warpJobPerPick, greigeCost, costPerSaleM,
     fabricId: fabric.id, rpmSp, rpmDp, rpmTempSp, rpmTempDp, rpmTemp: rpmTempSp || rpmTempDp, masterRpmSp, masterRpmDp,
   };
 }
@@ -422,13 +460,16 @@ export function priceForPick(calc, fabric, target = 0) {
   const v = (calc.vatavPct || 0) / 100;
   let fixed;
   let b = 0;
+  // outside warping is part of the cost, per sale metre
+  const wj = calc.warpJob ? calc.warpJobPerSaleM : 0;
+  if (wj === null) return null;
   if (calc.finish === 'RFD') {
     if (calc.rmPerSaleM === null || calc.g === null) return null;
     b = pct(fabric.brokering_pct);
-    fixed = calc.rmPerSaleM + (num(fabric.processing_charge) ?? 0) * calc.g + (calc.transport ?? 0);
+    fixed = calc.rmPerSaleM + wj + (num(fabric.processing_charge) ?? 0) * calc.g + (calc.transport ?? 0);
   } else {
     if (calc.rmCost === null) return null;
-    fixed = calc.rmCost;
+    fixed = calc.rmCost + wj;
   }
   const d = 1 - v - b;
   return d > 0 ? (fixed + (target || 0) * calc.picksPerSaleM) / d : null;

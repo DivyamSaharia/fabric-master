@@ -22,6 +22,9 @@ export const TABLES = {
   // Fabrics.reed stays the default reed's text. ReedStock: every usable reed a unit owns, per loom width and reed count.
   FabricReeds: ['id', 'fabric_id', 'reed_count', 'ends_per_dent', 'is_default', 'sort', 'updated_at', 'updated_by'],
   ReedStock: ['id', 'unit_id', 'width_cm', 'reed_count', 'qty', 'updated_at', 'updated_by'],
+  // Outside warping charge per fabric (backend v21), one row per change. basis: 'kg' (₹ per kg of warp), 'metre' (₹ per
+  // greige metre) or 'in-house' (outside warping stopped; rate blank). The newest effective_date is in use; no row = in-house.
+  WarpJobs: ['id', 'fabric_id', 'basis', 'rate', 'effective_date', 'updated_at', 'updated_by'],
 };
 
 export const TABLE_NAMES = Object.keys(TABLES);
