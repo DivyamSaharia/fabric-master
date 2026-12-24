@@ -537,7 +537,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     expect(gas.triggers.length).toBe(0);
     expect(gas.props.AI_TEST_STATE).toBeUndefined();
     const log = gas.ss.getSheetByName('AiTest').data.slice(1).map((r) => r.join('|'));
-    expect(log[0]).toMatch(/\|run\|start\|started\|\d+ cases, form chat-2/);
+    expect(log[0]).toMatch(/\|run\|start\|started\|\d+ cases, form chat-5/);
     expect(log[log.length - 1]).toMatch(/\|run\|end\|FAIL\|.*"blockers":[1-9]/);
     expect(log.some((l) => /\|text\|.*\|miss\|name "Mull Kanderi 48"/.test(l))).toBe(true);
     expect(log.some((l) => l.includes('|outside|'))).toBe(true);
@@ -556,7 +556,7 @@ describe('v17 ai action (B8, A13, A14, I8, I11) and learned names', () => {
     expect(lines).toContain('Model claude-haiku-5-5 valid: yes');
     expect(lines).toContain('Small call to claude-sonnet-5-5: yes');
     expect(lines.join('\n')).not.toContain('sk-ant');
-    expect(gas.props.AI_PROMPT_VERSION).toBe('chat-2');
+    expect(gas.props.AI_PROMPT_VERSION).toBe('chat-5');
   });
 });
 

@@ -6,9 +6,9 @@ import { ORDER, QTYPES, TITLE } from './types.js';
 import { BUILDERS } from './answer.js';
 
 describe('question types', () => {
-  it('ORDER equals ChatKeys.QUESTION_TYPES (86 ids)', () => {
+  it('ORDER equals ChatKeys.QUESTION_TYPES (87 ids)', () => {
     expect(ORDER).toEqual(QUESTION_TYPES);
-    expect(ORDER).toHaveLength(86);
+    expect(ORDER).toHaveLength(87);
   });
   it('every type has a title and flags; only H4 is owner only', () => {
     for (const id of ORDER) {

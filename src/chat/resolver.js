@@ -891,7 +891,29 @@ function resolveChanges(draft, ctx) {
   return res.type === 'review' ? { ...res, draft: sub } : res;
 }
 
-function yarnChangesCard(draft, ctx, y, changes) {
+// 1.48.1: "+5", "reduce by 4" or "3%" on a yarn's count, filaments or TPM is worked out from the master value, never stored
+// as the value itself; as such a message nearly always means the rate, the app asks which one first.
+const YARN_NUMS = ['count', 'filaments', 'tpm'];
+function relativeYarnChange(draft, y, changes) {
+  const c = changes.find((x) => YARN_NUMS.includes(x.field) && (x.how === 'add' || x.how === 'percent'));
+  if (!c) return { changes };
+  const word = { count: 'count', filaments: 'filaments', tpm: 'TPM' }[c.field];
+  const v = parseNumber(c.value).value, cur = Number(y[YARN_COL[c.field]]);
+  const by = v === null ? '' : `${v > 0 ? '+' : '−'}${Math.abs(v)}${c.how === 'percent' ? '%' : ''}`;
+  const to = v === null || !(cur > 0) ? null : Math.round((c.how === 'add' ? cur + v : cur * (1 + v / 100)) * 100) / 100;
+  if (!v) return { ask: question({ id: 'info', kind: 'info', title: `By how much should ${y.name} change?`, text: 'Send the yarn, what to change and the new value.' }) };
+  const ans = draft.answers.relfield;
+  if (ans === 'rate') return { changes: changes.map((x) => (x === c ? { ...c, field: 'rate' } : x)) };
+  if (ans === 'field' && to > 0) return relativeYarnChange(draft, y, changes.map((x) => (x === c ? { ...c, how: 'set', value: String(to) } : x)));
+  const options = [{ value: 'rate', label: `Its rate: ${by}` }];
+  if (to > 0) options.push({ value: 'field', label: `Its ${word}: ${cur} → ${to}` });
+  return { ask: question({ id: 'relfield', kind: 'choice', title: `What should change by ${by} on ${y.name}?`, options }) };
+}
+
+function yarnChangesCard(draft, ctx, y, given) {
+  const rel = relativeYarnChange(draft, y, given);
+  if (rel.ask) return rel.ask;
+  const changes = rel.changes;
   const rows = [];
   const uses = new Set((ctx.idx.tables.FabricYarns || []).filter((l) => l.yarn_id === y.id && ctx.idx.fabricsById[l.fabric_id]).map((l) => l.fabric_id)).size;
   for (const c of changes) {

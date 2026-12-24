@@ -10,11 +10,11 @@ const q = (over) => ({ ...emptyQuestion(), ...over });
 const base = (over = {}) => ({ action: 'question', fabrics: [], yarn: {}, rates: [], changes: [], delete: { kind: '', item: '' }, unsure: [], maybe: [], say: '', ...over });
 
 describe('question types and slots', () => {
-  it('86 ids in catalogue order; every id has a slot list of known slots', () => {
-    expect(QUESTION_TYPES).toHaveLength(86);
+  it('87 ids in catalogue order; every id has a slot list of known slots', () => {
+    expect(QUESTION_TYPES).toHaveLength(87);
     expect(QUESTION_TYPES.slice(0, 3)).toEqual(['F1', 'F2', 'F3']);
     expect(QUESTION_TYPES.slice(-4)).toEqual(['A1', 'A2', 'A3', 'A4']);
-    expect(new Set(QUESTION_TYPES).size).toBe(86);
+    expect(new Set(QUESTION_TYPES).size).toBe(87);
     const known = new Set(Object.keys(emptyQuestion()).filter((k) => !['type', 'mixed', 'outside', 'numbers'].includes(k)).concat(Object.keys(emptyQuestion().numbers).map((k) => `#${k}`)));
     for (const id of QUESTION_TYPES) {
       expect(typeof QUESTION_SLOTS[id], id).toBe('string');

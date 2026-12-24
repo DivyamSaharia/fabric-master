@@ -7,9 +7,9 @@ import crypto from 'node:crypto';
 import { loadCodeGs } from './mockGas.js';
 import { sampleTables } from '../src/sampleData.js';
 
-// The Chatbot part ships off until an AI test run passes; it is switched on here, except in "as released".
-const shipped = fs.readFileSync('backend/Code.gs', 'utf8');
-const switched = shipped.replace('var WARP_JOB_CHAT = false;', 'var WARP_JOB_CHAT = true;').replace(/var WARP_JOB_CHAT = typeof process[^;]*;/, 'var WARP_JOB_CHAT = true;');
+// The Chatbot part is on (1.48.1); "switched off" holds the state it goes back to.
+const switched = fs.readFileSync('backend/Code.gs', 'utf8');
+const off = switched.replace(/var WARP_JOB_CHAT = [^;]*;/g, 'var WARP_JOB_CHAT = false;');
 
 let gas;
 let key;
@@ -177,9 +177,9 @@ describe('v21 AI form and test set', () => {
   });
 });
 
-describe('as released: the Chatbot part is off', () => {
+describe('switched off', () => {
   it('the AI gets the instructions and form of chat-2, letter for letter as tested on 12 Dec; no outside warping case or question', () => {
-    const g = loadCodeGs({ sheetsApi: !!globalThis.FM_SHEETS_API });
+    const g = loadCodeGs({ sheetsApi: !!globalThis.FM_SHEETS_API, source: off });
     g.ctx.setup();
     const { ChatKeys } = g.ctx;
     expect([g.ctx.WARP_JOB_CHAT, ChatKeys.WARP_JOB_CHAT, g.ctx.AI_PROMPT_VERSION]).toEqual([false, false, 'chat-2']);
@@ -187,6 +187,67 @@ describe('as released: the Chatbot part is off', () => {
     expect(h(g.ctx.AI_INSTRUCTIONS)).toBe('1fa49c479c6f35b6');
     expect(h(JSON.stringify(g.ctx.aiSchema_()))).toBe('37ea61f989199a67');
     expect(ChatKeys.QUESTION_TYPES).not.toContain('F28');
-    expect([gas.ctx.WARP_JOB_CHAT, gas.ctx.ChatKeys.WARP_JOB_CHAT, gas.ctx.AI_PROMPT_VERSION]).toEqual([true, true, 'chat-3']);
+    expect([gas.ctx.WARP_JOB_CHAT, gas.ctx.ChatKeys.WARP_JOB_CHAT, gas.ctx.AI_PROMPT_VERSION]).toEqual([true, true, 'chat-5']);
+  });
+});
+
+describe('1.48.1: instructions of chat-5 and the pre-check', () => {
+  it('no example charge anywhere in the instructions; the new rules are there', () => {
+    const t = gas.ctx.AI_INSTRUCTIONS;
+    expect(t).not.toMatch(/₹30|2\.5 per metre/);
+    expect(t).toContain('is a question (F28), never an edit');
+    expect(t).toContain('A type fits only when its line answers the question as asked');
+    expect(t).toContain('not even as an example');
+  });
+  it('aiCall_ keeps a typed name as typed and turns a yarn what-if into F8', () => {
+    seedAll();
+    gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
+    const reply = (p) => { gas.fetch.reply = { status: 200, body: { content: [{ type: 'text', text: JSON.stringify(p) }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: 'end_turn' } }; };
+    const ask = (message) => gas.post({ action: 'ai', key, message, questions: 1 }).proposal;
+    reply({ action: 'fabric', fabrics: [{ name: 'Qlty - AB (58)', rs: '63', warp: [{ yarn: '75D', ends: '' }], weft: [] }] });
+    expect(ask('Qlty - AB (58) 63\nR.S. - 63').fabrics[0].name).toBe('AB (58) 63');
+    reply({ action: 'fabric', fabrics: [{ name: 'Moss 65', warp: [{ yarn: '75D FDY', ends: '' }], weft: [] }] });
+    expect(ask('Moss 65 with 75D FDY at ₹240').question.type).toBe('F8');
+  });
+  it('aiTestPre runs only its cases, writes pre- rows and leaves the full run as it was', () => {
+    seedAll();
+    gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
+    gas.fetch.reply = { status: 200, body: { content: [{ type: 'text', text: JSON.stringify({ action: 'outside' }) }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: 'end_turn' } };
+    gas.ctx.REQ_ = { user: { id: 'test', name: 'test', role: 'owner' }, events: [], names: {}, gone: {}, via: '' };
+    const all = gas.ctx.aiTestCases_().length;
+    gas.props.AI_TEST_STATE = '{}';
+    expect(gas.ctx.aiTestPre()).toBe('busy');
+    expect(gas.props.AI_TEST_PRE).toBeUndefined();
+    delete gas.props.AI_TEST_STATE;
+    expect(gas.ctx.aiTestPre()).toMatch(/^PRE-/);
+    const rows = gas.ss.getSheetByName('AiTest').data.slice(1).filter((r) => r[1] === 'run');
+    expect(rows.map((r) => r[2])).toEqual(['pre-start', 'pre-end']);
+    const n = Number(rows[0][4].match(/^(\d+) cases/)[1]);
+    expect(n).toBeGreaterThan(80);
+    expect(n).toBeLessThan(all);
+    expect(gas.props.AI_TEST_PRE).toBeUndefined();
+    expect(gas.ctx.aiTestRejudge()).toBe('none');
+  });
+  it('a batch that dies leaves the backup timer, and the next one goes on from the saved state', () => {
+    seedAll();
+    gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
+    const made = [];
+    const orig = gas.ctx.aiTestTimer_;
+    gas.ctx.aiTestTimer_ = (on, m) => { made.push([on, m]); return orig(on, m); };
+    const one = gas.ctx.aiTestOne_;
+    gas.ctx.aiTestOne_ = () => { throw new Error('server error'); };
+    expect(() => gas.ctx.aiTestRun()).toThrow('server error');
+    expect(made).toEqual([[true, 10]]);
+    expect(gas.props.AI_TEST_RUNNING).toBeUndefined();
+    gas.ctx.aiTestOne_ = one;
+    gas.fetch.reply = { status: 200, body: { content: [{ type: 'text', text: JSON.stringify({ action: 'outside' }) }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: 'end_turn' } };
+    gas.ctx.aiTestRun();
+    expect(made.at(-1)).toEqual([false, undefined]); // finished: no timer left
+  });
+  it('aiTestRejudge: a name the fixed code now reads right is a pass, any other wrong name stays a blocker', () => {
+    expect(gas.ctx.aiTestNameLeft_('name "Moss." ≠ "Moss"')).toBe('');
+    expect(gas.ctx.aiTestNameLeft_('name "Moss." ≠ "Moss"; ends "" ≠ "3800"')).toBe('ends "" ≠ "3800"');
+    expect(gas.ctx.aiTestNameLeft_('name "Moss 6" ≠ "Moss"')).toBe('name "Moss 6" ≠ "Moss"');
+    expect(gas.ctx.aiTestNameLeft_('rs "6" ≠ "64"')).toBe('rs "6" ≠ "64"');
   });
 });

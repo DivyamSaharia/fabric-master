@@ -31,7 +31,7 @@ const SLOTS = {
   F7: { ...F('Poly Crepe'), numbers: { rate: '50' } }, F8: { ...F('Poly Crepe'), yarn: '75D Polyester FDY', numbers: { change: '+10' } }, F9: { ...F('Poly Crepe'), numbers: { rpm: '650' } },
   F10: { ...F('Poly Crepe'), field: 'tpm_delta', numbers: { value: '60' } }, F11: { ...F('Poly Crepe'), unit: 'Unit 2' }, F12: F('Poly Crepe'), F13: F('Poly Crepe'), F14: F('Poly Crepe'),
   F15: F('Moss Crepe'), F16: F('PV Plain'), F17: F('Poly Crepe'), F18: F('Poly Crepe'), F19: { ...F('Poly Crepe'), numbers: { looms: '20' } }, F20: F('Poly Crepe'), F21: F('Georgette'),
-  F22: F('Poly Crepe'), F23: F('Viscose Nylon Dobby'), F24: F('Georgette'), F25: F('Poly Crepe'), F26: F('PV Plain'), F27: F('Poly Crepe'),
+  F22: F('Poly Crepe'), F23: F('Viscose Nylon Dobby'), F24: F('Georgette'), F25: F('Poly Crepe'), F26: F('PV Plain'), F27: F('Poly Crepe'), F28: F('Poly Crepe'),
   O1: { ...F('Poly Crepe'), numbers: { metres: '50000' } }, O2: { ...F('Moss Crepe'), numbers: { metres: '30000', looms: '10' } }, O3: { ...F('PV Plain'), yarn: '30s PV', numbers: { kg: '2000' } },
   O4: { ...F('Georgette'), numbers: { metres_per_day: '5000' } }, O5: { ...F('Poly Crepe'), numbers: { metres: '20000', rate: '50' } },
   C1: { fabrics: ['Poly Crepe', 'Moss Crepe'], unit: 'Unit 2' }, C2: { fabrics: ['Poly Crepe', 'Georgette'] }, C3: { numbers: { n: '5' } }, C4: {}, C5: { date: '1 Sep' },
@@ -57,7 +57,7 @@ describe('questions write nothing (I3, I10)', () => {
   it('every type has a sample slot set here', () => {
     expect(ORDER.filter((id) => !SLOTS[id])).toEqual([]);
   });
-  it('all 86 types answer or ask without one write', () => {
+  it('all 87 types answer or ask without one write', () => {
     const set = vi.spyOn(local, 'set');
     const tables = tablesB();
     const before = JSON.stringify(tables);

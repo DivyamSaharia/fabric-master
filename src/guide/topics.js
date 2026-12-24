@@ -600,6 +600,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.48.1', 'The Chatbot takes the outside warping charge: "Gajji Silk 64 outside warping ₹30/kg from 1 Dec", or "Gajji Silk 64 warping is in-house now" to stop it. A charge with no unit is asked about. Ask "outside warping of Gajji Silk 64" for the charge and its history, or what a fabric makes at another charge. A line "Outside warping: ₹30/kg" in a construction is read too.'],
   ['1.48.0', 'Outside warping charge: when warping is done outside, add its job charge on the fabric page or in Edit, per kg of warp or per metre, with the date it starts. It lowers realisation and profit per pick everywhere, and the page shows the figure without it too. Every change is kept with its date. The Quick calculator takes it as well; the Chatbot does not take it yet.'],
   ['1.47.0', 'Faster saving: an edit to a fabric, yarn, unit, rate or plan shows at once and saves in the background. Saving… and Saved show under the top bar. With no signal, edits wait on your phone and go by themselves, even after you close the app. If the Sheet refuses one, a Not saved strip opens your edits again. New fabrics, new yarns, deletes and the Chatbot still wait for the Sheet.'],
   ['1.46.1', 'Quick calculator: a bar at the bottom with ₹ per pick, RM cost and loom realisation per day. Add a loom RPM and single or double panna. VATAV sits with the sale rate, and shortage with each yarn. Profit is gone.'],

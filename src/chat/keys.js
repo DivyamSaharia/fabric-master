@@ -97,10 +97,9 @@ var ChatKeys = (function () {
   // checkProposal(raw) → { ok: true, proposal } with exactly the fields of the form (anything else dropped, every scalar
   // a string, every list capped), or { ok: false, why }. Used by the backend after the API answers and again by the app.
   var ACTIONS = ['fabric', 'yarn', 'rates', 'draft', 'delete_fabric', 'delete_yarn', 'restore', 'question', 'outside', 'unclear'];
-  // The outside warping charge in the Chatbot (fields warp_job and warp_job_date, question F28, F10 on it). Off: the AI test
-  // of 23 Dec 2026 did not pass its gate, so form chat-3 is not in use. Set it to true here and in Code.gs (WARP_JOB_CHAT)
-  // only after a run passes; the tests switch it on with an environment variable.
-  var WARP_JOB_CHAT = typeof process !== 'undefined' && !!process.env && process.env.WARP_JOB_CHAT === 'on';
+  // The outside warping charge in the Chatbot (fields warp_job and warp_job_date, question F28, F10 on it). WARP_JOB_CHAT in
+  // Code.gs must say the same. The tests of the switched-off state set the environment variable.
+  var WARP_JOB_CHAT = !(typeof process !== 'undefined' && !!process.env && process.env.WARP_JOB_CHAT === 'off');
   var FIELDS = ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'loom_rpm_dp', 'vatav', 'design_note', 'ends', 'warp_yarn', 'weft_yarn', 'pick_share', 'count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'rate', 'rate_date', 'notes', 'units'].concat(WARP_JOB_CHAT ? ['warp_job', 'warp_job_date'] : []);
   var FABRIC_FIELDS = ['name', 'rs', 'pick', 'reed', 'weave', 'finish', 'greige_width', 'price', 'loom_rpm', 'weight', 'border', 'warp_job'];
   var YARN_FIELDS = ['name', 'count', 'unit', 'filaments', 'material', 'lustre', 'tpm', 'twist', 'base', 'rate', 'rate_date'];
@@ -529,6 +528,45 @@ var ChatKeys = (function () {
     return { type: map[0], fabric: item, field: map[0] === 'F10' ? map[1] : '', value: String(c.value), width: map[2] || '' };
   }
 
+  // ---------- a fabric's name as the message has it (1.48.1) ----------
+  // nameAsWritten(proposal, message) → the proposal with each fabric's name put back as typed: a label left in front of it
+  // ("Qlty - Soft 16kg") is taken off, and a number the AI dropped because it equals the reed space ("AB 64 64" read as
+  // "AB 64", RS 64) is put back when the message has it right after the name. The resolver then takes one RS off, as always.
+  var NAME_LABEL = /^(?:quality(?:\s+name)?|qlty|qly|sort)(?:\s*[:=|]\s*|\s+-\s*|-\s+)(?=\S)/i;
+  function nameAsWritten(p, message) {
+    if (!p || !Array.isArray(p.fabrics) || !p.fabrics.length) return p;
+    var lines = String(message || '').split(/\n/).map(function (l) { return l.replace(/\s+/g, ' ').trim(); });
+    p.fabrics.forEach(function (f) {
+      var name = String(f.name || '').replace(NAME_LABEL, '');
+      // the full stop or comma that ends the sentence is not part of the name ("Please add Moss. RS 64"); "P.C." keeps its dots
+      if (/[a-z0-9)][.,;:]+$/i.test(name) && !/[.].*[.]$/.test(name)) name = name.replace(/[.,;:]+$/, '');
+      var r = numOf(f.rs);
+      if (name && r !== null) {
+        var tail = String(Math.round(r)), low = name.toLowerCase();
+        for (var i = 0; i < lines.length; i++) {
+          var at = lines[i].toLowerCase().indexOf(low);
+          if (at === -1 || (at > 0 && /[a-z0-9]/i.test(lines[i].charAt(at - 1)))) continue;
+          var m = lines[i].slice(at + name.length).match(/^ (\d{2,3})(?=$|["\u2033\u201d]|\s*[:|,;]|\s+rs\b|\.(?:\s|$))/i);
+          if (m && m[1] === tail) { name = lines[i].slice(at, at + name.length) + ' ' + tail; break; }
+        }
+      }
+      f.name = name;
+    });
+    return p;
+  }
+
+  // ---------- a what-if on one yarn's rate read as a new fabric (1.48.1) ----------
+  // yarnWhatIf(proposal, message) → the proposal, or question F8 when the whole message is "<fabric> with <yarn> at <rate>"
+  // and the AI read it as a construction: one fabric, that one yarn, and no pick, ends, reed or weave. Nothing is written.
+  function yarnWhatIf(p, message) {
+    if (!p || p.action !== 'fabric' || p.fabrics.length !== 1) return p;
+    var f = p.fabrics[0], lines = f.warp.concat(f.weft);
+    if (lines.length !== 1 || f.pick || f.reed || f.weave || f.weight || f.warp.some(function (l) { return l.ends; })) return p;
+    var m = String(message || '').replace(/\s+/g, ' ').trim().match(/^(.+?) (?:with|if) (.+?) (?:at|@|is|goes to) ((?:₹|rs\.?)? ?\d[\d,]*(?:\.\d+)?)(?: ?(?:\/|per) ?kg)? ?\??$/i);
+    if (!m || !f.name || tidyText(m[1]).indexOf(tidyText(f.name)) !== 0 || yarnKey(m[2]) !== yarnKey(lines[0].yarn)) return p;
+    return checkProposal({ action: 'question', question: { type: 'F8', fabrics: [m[1]], yarn: m[2], numbers: { rate: m[3] } } }).proposal;
+  }
+
   // ---------- weave words (end gate, 8 Dec) ----------
   // "plain weave", "PLAIN", "Dobby weave" → "Plain" / "Dobby"; anything that is not one of the three → '' (the app asks).
   var WEAVES = ['Plain', 'Cam', 'Dobby'];
@@ -589,7 +627,7 @@ var ChatKeys = (function () {
     return out;
   }
 
-  return { WARP_JOB_CHAT: WARP_JOB_CHAT, whatIfAsk: whatIfAsk, readWarpJob: readWarpJob, soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
+  return { WARP_JOB_CHAT: WARP_JOB_CHAT, whatIfAsk: whatIfAsk, nameAsWritten: nameAsWritten, yarnWhatIf: yarnWhatIf, readWarpJob: readWarpJob, soundKey: soundKey, parseYarn: parseYarn, yarnKey: yarnKey, fabricKey: fabricKey, fabricKeyText: fabricKeyText, checkProposal: checkProposal, OUTSIDE_SAY: OUTSIDE_SAY, ACTIONS: ACTIONS, FIELDS: FIELDS, WEAVES: WEAVES, weaveOf: weaveOf, claimsAuthority: claimsAuthority, guardClaim: guardClaim, CLAIM_SAY: CLAIM_SAY,
     OUTSIDE_SAY_OLD: OUTSIDE_SAY_OLD, QUESTION_TYPES: QUESTION_TYPES, QUESTION_SLOTS: QUESTION_SLOTS, Q_ENUMS: Q_ENUMS, emptyQuestion: emptyQuestion, checkQuestion: checkQuestion,
     guardPicture: guardPicture, PICTURE_SAY: PICTURE_SAY, Q_SLOT_NAMES: Q_SLOT_NAMES, readQty: readQty, qtysIn: qtysIn, silentPick: silentPick, fabricLabelOf: fabricLabelOf };
 })();
@@ -622,4 +660,6 @@ export const qtysIn = ChatKeys.qtysIn;
 export const silentPick = ChatKeys.silentPick;
 export const whatIfAsk = ChatKeys.whatIfAsk;
 export const readWarpJob = ChatKeys.readWarpJob;
+export const nameAsWritten = ChatKeys.nameAsWritten;
+export const yarnWhatIf = ChatKeys.yarnWhatIf;
 export const WARP_JOB_CHAT = ChatKeys.WARP_JOB_CHAT;

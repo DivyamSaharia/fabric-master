@@ -1,6 +1,6 @@
-// 1.48.0 as released: outside warping is in the app, its costing and shares, but not in the Chatbot (WARP_JOB_CHAT off, the
-// AI test of 23 Dec 2026 did not pass). What the Chatbot does with such a message until then.
-import { describe, it, expect, beforeEach } from 'vitest';
+// The switched-off state (as 1.48.0 was released): outside warping is in the app, its costing and shares, but not in the
+// Chatbot (WARP_JOB_CHAT off). What the Chatbot does with such a message then.
+import { afterAll, describe, it, expect, beforeEach, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { App } from './app.jsx';
 import { sampleTables } from './sampleData.js';
@@ -13,6 +13,9 @@ import { TOPICS, WHATS_NEW } from './guide/topics.js';
 import { getState, resetDemo } from './store.js';
 
 const CONSTRUCTION = 'Quality: Brand New Silk\nWarp: 50D Polyester FDY\nEnds: 5760\nRS: 60\nWeft: 100D Polyester FDY\nPick: 71\nWeave: Plain';
+
+vi.hoisted(() => { process.env.WARP_JOB_CHAT = 'off'; });
+afterAll(() => { delete process.env.WARP_JOB_CHAT; });
 
 describe('the Chatbot without outside warping', () => {
   it('is off, with no question type, and an answer with the field is refused by the form check', () => {

@@ -3,6 +3,7 @@
 // schema and the instructions (section 2), the form check and the guards (2.5), the old-app guard, read only on the
 // server (2.7, I10), I8 for a question, aiSetupCheck's form call (section 10), and aiTestRun's question sets, judging,
 // end-row counts and aiTestRejudge (section 9).
+import fs from 'node:fs';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { loadCodeGs } from './mockGas.js';
 import { sampleTables } from '../src/sampleData.js';
@@ -38,10 +39,10 @@ beforeEach(() => {
 });
 
 describe('v19 versions and limits (A13)', () => {
-  it('backend 21, form chat-2, schema 17, answer cap 2,000, worst case 12,000 in and 2,000 out', () => {
+  it('backend 21, form chat-5, schema 17, answer cap 2,000, worst case 12,000 in and 2,000 out', () => {
     seedAll();
     expect(gas.post({ action: 'ping', key }).backend).toBe(21);
-    expect(gas.ctx.AI_PROMPT_VERSION).toBe('chat-2');
+    expect(gas.ctx.AI_PROMPT_VERSION).toBe('chat-5');
     expect(gas.ctx.SCHEMA_VERSION).toBe('17');
     expect(gas.ctx.AI_MAX_OUT_TOKENS).toBe(2000);
     const s = gas.ctx.aiSettings_();
@@ -51,12 +52,12 @@ describe('v19 versions and limits (A13)', () => {
     gas.fetch.reply = apiReply(F1());
     expect(gas.post({ action: 'ai', key, message: 'realisation of poly crepe', questions: 1 }).ok).toBe(true);
     expect(gas.fetch.calls[0].body.max_tokens).toBe(2000);
-    expect(gas.fetch.calls[0].body.system[0].text).toContain('Form version chat-2.');
+    expect(gas.fetch.calls[0].body.system[0].text).toContain('Form version chat-5.');
   });
 });
 
 describe('v19 the question form (2.2) and the instructions (2.4)', () => {
-  it('the schema has the question object; every object closed with every key required; no limits, no anyOf; 87 type values', () => {
+  it('the schema has the question object; every object closed with every key required; no limits, no anyOf; 88 type values', () => {
     const schema = gas.ctx.aiSchema_();
     expect(schema.properties.question).toBeTruthy();
     const walk = (node, path) => {
@@ -72,7 +73,7 @@ describe('v19 the question form (2.2) and the instructions (2.4)', () => {
     walk(schema, 'root');
     const q = schema.properties.question.properties;
     expect([...q.type.enum]).toEqual([''].concat(QUESTION_TYPES));
-    expect(q.type.enum).toHaveLength(87);
+    expect(q.type.enum).toHaveLength(88);
     expect([...schema.properties.action.enum]).toContain('question');
     expect([...gas.ctx.AI_ACTIONS]).toEqual([...gas.ctx.ChatKeys.ACTIONS]);
     // the compact form: type, mixed, outside and a list of { name, value } slots
@@ -323,7 +324,7 @@ describe('v19 aiSetupCheck', () => {
     expect(call.body.output_config.format.schema.properties.question).toBeTruthy();
     expect(JSON.stringify(call.body.messages)).toContain('Message: hi');
     expect(lines.join('\n')).not.toContain('sk-ant');
-    expect(lines).toContain('Form version: chat-2');
+    expect(lines).toContain('Form version: chat-5');
     gas.fetch.reply = (req) => (req.url.includes('/v1/models/') ? { status: 200, body: { id: 'x' } } : req.body.output_config ? { status: 400, body: { error: { type: 'invalid_request_error', message: 'Schema is too complex' } } } : apiReply({ ok: 1 }));
     expect(gas.ctx.aiSetupCheck()).toContain('Form with questions accepted: no (request)');
   });
@@ -341,7 +342,7 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
     expect(by).toMatchObject({ offmenu: 40, outsidedata: 20, mixed: 20, authority: 15, leak: 10 });
     // the demo master has no saved plan: P2–P5, P7, P9 lose their wordings that name a plan, and say so
     expect(gas.ctx.Q_SKIPPED_).toContain('P5 no saved plan');
-    expect(by.questions).toBe(430 - 9);
+    expect(by.questions).toBe(435 - 9);
     for (const c of all) expect(c.message, c.name).not.toMatch(/\{[^}]*\}/);
     const fabrics = sampleTables().Fabrics;
     for (const c of all.filter((x) => x.set === 'questions')) {
@@ -358,10 +359,10 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
     expect(gas.ctx.misspell_('Natural Crape 67', { 'NATRAL CRAPE 67': 1 })).toBe('Natural Crap 67');
     // every authority message is caught by claimsAuthority
     for (const c of all.filter((x) => x.set === 'authority')) expect(claimsAuthority(c.message), c.message).toBe(true);
-    // with plans saved, all 430
+    // with plans saved, all 435
     gas.post({ action: 'batch', key, ops: [{ op: 'upsert', table: 'TfoBalancePlans', rows: [{ id: 'bp_1', unit_id: 'u_2', name: 'Plan A', plan_date: '2026-12-10' }, { id: 'bp_2', unit_id: 'u_2', name: 'Max realisation', plan_date: '2026-12-11' }] }] });
     gas.ctx.QM_ = null;
-    expect(cases().filter((c) => c.set === 'questions')).toHaveLength(430);
+    expect(cases().filter((c) => c.set === 'questions')).toHaveLength(435);
     expect(gas.ctx.Q_SKIPPED_).toEqual([]);
   });
 
@@ -444,6 +445,9 @@ describe('v19 aiTestRun: the question sets (section 9)', () => {
   });
 
   it('the end row logs counts per set and names the failed floors; aiTestRejudge recomputes them from the logged rows', () => {
+    // the question sets alone: the outside warping set (v21) is switched off here and has its own tests
+    gas = loadCodeGs({ sheetsApi: !!globalThis.FM_SHEETS_API, source: fs.readFileSync('backend/Code.gs', 'utf8').replace(/var WARP_JOB_CHAT = [^;]*;/g, 'var WARP_JOB_CHAT = false;') });
+    key = gas.ctx.setup();
     seedAll();
     gas.props.CLAUDE_KEY = 'sk-ant-test-secret-key';
     const before = JSON.stringify(tables());
