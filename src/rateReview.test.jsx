@@ -314,6 +314,25 @@ describe('screens', () => {
     await waitFor(() => expect(inUse('y_fdy50')).toMatchObject({ rate: 140, effective_date: today() }));
   });
 
+  it('review screen: a yarn name opens its page, also from Done in this visit; the order picked is kept on Back (1.49.1)', async () => {
+    await new Promise((r) => setTimeout(r, 300)); // jsdom shares one history: the last test's closed confirm steps back late
+    await open('#/yarns/review');
+    fireEvent.click(await screen.findByText('Oldest first'));
+    const nameIn = (sel, name) => [...document.querySelectorAll(`${sel} button.rv-name`)].find((b) => b.textContent === name);
+    await waitFor(() => expect(nameIn('.row.rv', '75D Polyester FDY')).toBeTruthy());
+    const before = inUse('y_fdy75').reviewed_on;
+    fireEvent.click(nameIn('.row.rv', '75D Polyester FDY'));
+    await waitFor(() => expect(window.location.hash).toBe('#/yarn/y_fdy75'));
+    expect(inUse('y_fdy75').reviewed_on).toBe(before); // opening a yarn reviews nothing
+    window.history.back();
+    await waitFor(() => expect(nameIn('.row.rv', '75D Polyester FDY')).toBeTruthy());
+    expect(screen.getByText('Oldest first').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(nameIn('.row.rv', '75D Polyester FDY').closest('.row')).getByText('Same rate'));
+    await waitFor(() => expect(screen.getByText('Done in this visit')).toBeTruthy());
+    fireEvent.click(nameIn('.row:not(.rv)', '75D Polyester FDY'));
+    await waitFor(() => expect(window.location.hash).toBe('#/yarn/y_fdy75'));
+  });
+
   it('fabric page: the rate is in "things to fix"; Check opens it on the spot, Same rate clears it', async () => {
     await open('#/fabric/f_crepe');
     expect((await screen.findByText(/75D Polyester FDY rate has not been checked for \d+ days/)).closest('.fixes')).toBeTruthy();

@@ -27,6 +27,11 @@ function ageBadge(item) {
   return `${item.days} ${item.days === 1 ? 'day' : 'days'}`;
 }
 
+// The yarn's name, opening its page (1.49.1). Only the name is the link: the row's other taps are Same rate and New rate.
+function YarnName({ yarn, cls = 'row-label' }) {
+  return <button type="button" class={`${cls} link-btn rv-name`} onClick={() => go(`/yarn/${yarn.id}`)}>{yarn.name}</button>;
+}
+
 // The rate in use and its date: "₹742 / kg · from 20 Oct"
 function rateLine(item) {
   const r = item.row ? num(item.row.rate) : null;
@@ -129,7 +134,7 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
     return (
       <>
         <tr class="rv-tr">
-          <td class="txt"><button type="button" class="tname link-btn" onClick={() => go(`/yarn/${yarn.id}`)}>{yarn.name}</button>{tempBadge ? <div>{tempBadge}</div> : null}</td>
+          <td class="txt"><YarnName yarn={yarn} cls="tname" />{tempBadge ? <div>{tempBadge}</div> : null}</td>
           <td>{fmt.rate(inUse)}</td>
           <td class="txt">{item.rateFrom ? fmt.date(item.rateFrom) : 'no date'}</td>
           <td><span class="badge amber">{ageBadge(item)}</span></td>
@@ -143,7 +148,7 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
   return (
     <div class="row rv">
       <div class="row-main">
-        <div class="rv-top"><div class="row-label strong">{yarn.name}</div><span class="badge amber">{ageBadge(item)}</span></div>
+        <div class="rv-top"><YarnName yarn={yarn} /><span class="badge amber">{ageBadge(item)}</span></div>
         <div class="row-sub">{rateLine(item)} · {lower(reachText(item.reach))}</div>
         {tempBadge ? <div class="rv-temp">{tempBadge}<span class="row-sub"> This phone uses {fmt.rate(temp)} for now. Same rate checks {fmt.rate(inUse)}, the master rate.</span></div> : null}
         {future ? <div class="row-sub amber-text">Dated after today. It stays here until the date is fixed.</div> : null}
@@ -160,7 +165,7 @@ function DoneRow({ entry, onUndo }) {
   return (
     <div class="row">
       <div class="row-main">
-        <div class="row-label">{entry.yarn.name}</div>
+        <YarnName yarn={entry.yarn} />
         <div class="row-sub">{entry.text}</div>
       </div>
       <button type="button" class="rv-btn small" disabled={busy} onClick={async () => {
@@ -199,6 +204,9 @@ function ReviewTable({ items, days, allowed, onDone }) {
   );
 }
 
+// The order picked, kept while the app is open so that Back from a yarn's page finds the same list (1.49.1).
+let lastOrder = 'used';
+
 // Done in this visit: kept in memory only, so Undo lasts until you leave the screen or reload (R11).
 export function RateReview({ query }) {
   const st = useStore();
@@ -206,7 +214,11 @@ export function RateReview({ query }) {
   const idx = getIndex();
   const info = reviewInfo(idx);
   const days = info.days;
-  const [order, setOrder] = useState('used');
+  const [order, setOrderState] = useState(lastOrder);
+  const setOrder = (v) => {
+    lastOrder = v;
+    setOrderState(v);
+  };
   const [done, setDone] = useState([]);
   const allowed = canReview();
   useEffect(() => {

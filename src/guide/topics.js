@@ -344,6 +344,7 @@ export const TOPICS = [
     tips: [
       'On a fabric page, **things to fix** lists its old rates. Tap **Check** to fix one there.',
       'Most used yarns come first. Switch to **Oldest first** to see the oldest rates first.',
+      'Tap a yarn\'s name to open its page.',
       'Tap **Other date** if you checked the rate on an earlier day.',
       'Same rate keeps the rate and its date. It adds nothing to the rate history.',
       'A new rate dated before today counts as checked today.',
@@ -618,6 +619,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.49.1', 'Yarn rates to check: tap a yarn\'s name to open its page. Back brings you to the same place in the list.'],
   ['1.49.0', 'A new look, made for finding the answer fast. The result sits in one deep green panel on every screen. A fabric page has four tabs: Overview, Costing, Construction and Production. The Planner has four parts: Looms, Reeds, TFO and Yarn. When you try a rate, a green bar names it and shows the change against master. What is missing is listed once, under things to fix, with a button that fixes it there. The sale rate shows beside ₹ per pick everywhere. Ranking is now the Rank view on Fabrics, and the Chatbot has its own tab. A copied picture can be pasted into the Chatbot. Outside warping can be typed as a ready warp rate: yarn and warping together. A yarn opens on a page to read, with count and denier first. Every figure is worked out as before. The video guide is new too.'],
   ['1.48.1', 'The Chatbot takes the outside warping charge: "Gajji Silk 64 outside warping ₹30/kg from 1 Dec", or "Gajji Silk 64 warping is in-house now" to stop it. A charge with no unit is asked about. Ask "outside warping of Gajji Silk 64" for the charge and its history, or what a fabric makes at another charge. A line "Outside warping: ₹30/kg" in a construction is read too.'],
   ['1.48.0', 'Outside warping charge: when warping is done outside, add its job charge on the fabric page or in Edit, per kg of warp or per metre, with the date it starts. It lowers realisation and profit per pick everywhere, and the page shows the figure without it too. Every change is kept with its date. The Quick calculator takes it as well; the Chatbot does not take it yet.'],
