@@ -5,22 +5,23 @@ import { TOPICS, topicText } from './guide/topics.js';
 import { isTpm, yarnCountLabel } from './calc.js';
 import { local } from './storage.js';
 
-// Sections of the fabric page, in page order. The first six are also the jump buttons.
+// Sections of the fabric page, each with the tab it is on (1.49.0).
 export const FABRIC_SECTIONS = [
-  ['sec-summary', 'Summary'], ['sec-rates', 'Rates'], ['sec-construction', 'Construction'], ['sec-costing', 'Costing'],
-  ['sec-units', 'Units'], ['sec-spindles', 'Spindle requirement'], ['sec-production', 'Production'], ['sec-rpm', 'Try a loom RPM'], ['sec-beam', 'Beam length'],
-  ['sec-sale-rates', 'Sale rate history'], ['sec-warping', 'Outside warping'],
+  ['sec-units', 'What each unit earns', ''], ['sec-rates', 'Try a sale rate', 'costing'], ['sec-yarn-rates', 'Try a yarn rate', 'costing'], ['sec-costing', 'Cost of one metre', 'costing'],
+  ['sec-warping', 'Outside warping', 'costing'], ['sec-sale-rates', 'Sale rate history', 'costing'], ['sec-construction', 'Construction', 'construction'], ['sec-beam', 'Beam length', 'construction'],
+  ['sec-production', 'Production and loom RPM', 'production'], ['sec-spindles', 'Spindles for one loom', 'production'],
 ];
 
 export const TAB_PLACES = [
-  ['fabrics', 'Fabrics'], ['yarns', 'Yarns'], ['units', 'Units'], ['ranking', 'Ranking'], ['planner', 'Planner'],
+  ['fabrics', 'Fabrics'], ['yarns', 'Yarns'], ['units', 'Units'], ['planner', 'Planner'], ['chat', 'Chatbot'],
 ];
 const OTHER_PLACES = [
-  ['/guide', 'Guide', 'Help for every screen'], ['/settings', 'Settings', 'Connection, people, what’s new'],
+  ['/ranking', 'Ranking', 'Fabrics best first, by ₹ per pick or by profit at a unit'],
+  ['/calc', 'Quick calculator', '₹ per pick of a construction that is not in master'],
+  ['/fabrics/compare', 'Compare spindles', 'TPM fabrics side by side: spindles, ₹ per pick, earned per TFO side'],
+  ['/yarns/review', 'Yarn rates to check', 'Review old rates: same rate or a new rate · key g then r'],
+  ['/guide', 'Guide', 'Help for every screen'], ['/video', 'Video guide', 'A short tour, with chapters'], ['/settings', 'Settings', 'Connection, people, what’s new'],
   ['/changes', 'Recent changes', 'Who changed what'],
-  ['/yarns/review', 'Yarn rates to review', 'Old rates · Same rate or a new rate · key g then r'],
-  ['/fabrics/compare', 'Compare spindles', 'TPM fabrics side by side: spindles, realisation per pick, per side realisation'],
-  ['/chat', 'Chatbot', 'Add, edit or delete fabrics and yarns in words or from a picture · key g then c'],
 ];
 
 const low = (s) => String(s || '').toLowerCase();
@@ -29,11 +30,11 @@ const low = (s) => String(s || '').toLowerCase();
 export function buildSearchIndex(idx, fabricId) {
   const out = [];
   const add = (it) => out.push({ ...it, hay: low(`${it.label} ${it.sub || ''} ${it.extra || ''}`) });
-  TAB_PLACES.forEach(([id, label], i) => add({ id: `t:${id}`, kind: 'Tab', label, sub: `Tab · key ${i + 1}`, go: `/${id}`, tab: true }));
+  TAB_PLACES.forEach(([id, label], i) => add({ id: `t:${id}`, kind: 'Tab', label, sub: `Tab · key ${i + 1}`, extra: id === 'chat' ? 'add, edit or delete in words or from a picture' : '', go: `/${id}`, tab: true }));
   for (const [go, label, sub] of OTHER_PLACES) add({ id: `p:${go}`, kind: 'Tab', label, sub, go });
   const f = fabricId ? idx.fabricsById[fabricId] : null;
   if (f) {
-    for (const [sec, label] of FABRIC_SECTIONS) add({ id: `s:${fabricId}:${sec}`, kind: 'On this page', label, sub: f.name, go: `/fabric/${fabricId}`, section: sec });
+    for (const [sec, label, tab] of FABRIC_SECTIONS) add({ id: `s:${fabricId}:${sec}`, kind: 'On this page', label, sub: f.name, go: `/fabric/${fabricId}${tab ? `/${tab}` : ''}`, section: sec });
   }
   for (const fab of Object.values(idx.fabricsById)) {
     add({ id: `f:${fab.id}`, kind: 'Fabric', label: fab.name, sub: [fab.weave, fab.finish === 'RFD' ? 'RFD' : 'Greige', fab.design_note].filter(Boolean).join(' · '), go: `/fabric/${fab.id}`, extra: fab.end_use });

@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import { aiMeta, aiStatus, canChat, chatRestoreItem, getIndex, listDeleted, me, people, refresh, resetDemo, retrySaves, reviewDaysNow, reviewInfo, saveSettings, setAiSettings, setReviewDays, testConnection, toast, unsentEdits, useStore } from '../store.js';
 import { num } from '../calc.js';
-import { back, go } from '../router.js';
+import { go } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Field, Icon, NavBar, NumField, Row, Section, Segmented, Sheet, Toggle, useWide, whenText } from '../ui.jsx';
+import { Button, Field, Icon, NavBar, Page, NumField, Row, Section, Segmented, Sheet, Toggle, useWide, whenText } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 import { exportListXlsx, openWhatsAppText } from '../export/exports.js';
-import { computeRows } from './fabrics.jsx';
+import { computeRows, savedList } from './fabrics.jsx';
+import { openSearch } from '../search.js';
+import { VIDEO_MINUTES, CHAPTERS } from '../guide/video.js';
 
-export const APP_VERSION = '1.48.1';
+export const APP_VERSION = '1.49.0';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -18,7 +20,7 @@ export function inviteText(person, url, appUrl) {
     `1. Open this link in Safari on iPhone, or Chrome on a laptop:`,
     appUrl,
     '2. On iPhone: Share, then Add to Home Screen, and open the app from the icon.',
-    '3. Tap the gear for Settings, choose Google Sheet and paste these two:',
+    '3. Tap the three dots (on a laptop: Settings and guide), choose Google Sheet and paste these two:',
     '',
     'Web app URL:',
     url,
@@ -182,7 +184,7 @@ function ReviewDaysSection({ owner }) {
   useEffect(() => setV(String(days)), [days]);
   const changed = num(v) !== days;
   return (
-    <Section header="Yarn rate review" footer={owner ? `A yarn rate not entered or checked for more than ${days} days gets an amber warning. Whole days, 7 to 365. Every device uses this number.` : 'Only the owner can change this number.'}>
+    <Section header="Yarn rate checks" footer={owner ? `A yarn rate not entered or checked for more than ${days} days gets an amber warning. Whole days, 7 to 365. Every device uses this number.` : 'Only the owner can change this number.'}>
       {owner ? (
         <>
           <NumField label="Review yarn rates after" suffix="days" value={v} onInput={setV} />
@@ -202,7 +204,7 @@ function ReviewDaysSection({ owner }) {
       ) : (
         <Row label="Review yarn rates after" value={`${days} days`} />
       )}
-      <Row label="Yarn rates to review" value={String(reviewInfo().list.count)} onClick={() => go('/yarns/review')} chevron />
+      <Row label="Yarn rates to check" value={String(reviewInfo().list.count)} onClick={() => go('/yarns/review')} chevron />
     </Section>
   );
 }
@@ -333,32 +335,41 @@ export function Settings() {
     toast(mode === 'sheet' ? 'Using your Google Sheet' : 'Using demo data');
   }
 
+  async function exportList() {
+    setBusy('export');
+    try {
+      const idx = getIndex(), { rows, unit } = savedList(idx, reviewInfo(idx).fabrics);
+      if (rows.length) await exportListXlsx(rows, idx, unit);
+      else toast('The list is empty. Clear its search and filters first.', 'error');
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+    setBusy('');
+  }
+
   const who = me();
   const editor = !!who && who.role !== 'owner';
   const sync = st.status.lastSync ? new Date(st.status.lastSync).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
   return (
-    <div>
-      <NavBar title="Settings" backLabel="Fabrics" backTo="/fabrics" right={<HelpButton screen="settings" />} />
-      <Section header="Help">
-        <Row label="Video guide" sub="A short tour of the app, with chapters" onClick={() => go('/video')} chevron />
+    <Page cls="k-narrow">
+      <NavBar title={wide ? 'Settings and guide' : 'More'} backLabel="Fabrics" backTo="/fabrics" right={<HelpButton screen="settings" />} />
+      {wide ? null : (
+        <Section header="Tools">
+          <Row lead={<Icon.search size={20} />} label="Search everything" sub="Fabrics, yarns, units and screens" onClick={() => openSearch('')} chevron />
+          <Row lead={<Icon.calc size={20} />} label="Quick calculator" onClick={() => go('/calc')} chevron />
+          <Row lead={<Icon.compare size={20} />} label="Compare spindles" onClick={() => go('/fabrics/compare')} chevron />
+          <Row lead={<Icon.share size={20} />} label="Export the fabrics list" sub="Excel, with the search and filters you left on" onClick={exportList} value={busy === 'export' ? <span class="spinner" /> : undefined} chevron />
+        </Section>
+      )}
+      <Section header="Learn">
+        <Row label="Video guide" sub={`A ${VIDEO_MINUTES} minute tour in ${CHAPTERS.length} chapters`} onClick={() => go('/video')} chevron />
         <Row label="Guide" sub="How every screen works, in plain words" onClick={() => go('/guide')} chevron />
         <Row label="What's new" sub={`Version ${APP_VERSION}`} onClick={() => go('/guide/new')} chevron />
       </Section>
-      <Section header="Data source" footer={mode === 'demo' ? 'Demo keeps sample data on this device only. Nothing reaches your Drive.' : 'Paste the URL and key shown after deploying the script in your Sheet (see SETUP.md).'}>
-        <div class="row"><div class="fill"><Segmented label="Data source" options={[{ value: 'demo', label: 'Demo on this device' }, { value: 'sheet', label: 'Google Sheet' }]} value={mode} onChange={setMode} /></div></div>
-        {mode === 'sheet' ? (
-          <>
-            <Field label="Web app URL" value={url} onInput={setUrl} placeholder="https://script.google.com/…/exec" type="url" />
-            <Field label="API key" value={key} onInput={setKey} placeholder="From the Sheet's menu" />
-          </>
-        ) : null}
-      </Section>
-      <div class="actions">
-        {mode === 'sheet' ? <Button kind="secondary" busy={busy === 'test'} onClick={test} disabled={!url || !key}>Test connection</Button> : null}
-        <Button busy={busy === 'save'} disabled={!dirty} onClick={apply}>{dirty ? 'Save and reload data' : 'Saved'}</Button>
-      </div>
 
-      <Section header="Status">
+      <ReviewDaysSection owner={st.settings.mode !== 'sheet' || (who && who.role === 'owner')} />
+
+      <Section header="Your Google Sheet">
         <Row label="Connected to" value={st.settings.mode === 'sheet' ? st.meta.spreadsheetName || 'Google Sheet' : 'Demo data'} />
         {who ? <Row label="Signed in as" value={who.name} valueSub={who.role === 'owner' ? 'Owner' : 'Editor'} /> : null}
         <Row label="Last checked" value={sync} />
@@ -387,9 +398,21 @@ export function Settings() {
 
       {who && who.role === 'owner' && st.settings.mode === 'sheet' ? <People /> : null}
 
-      <ReviewDaysSection owner={st.settings.mode !== 'sheet' || (who && who.role === 'owner')} />
-
       <ChatbotSection owner={st.settings.mode !== 'sheet' || (who && who.role === 'owner')} sheet={st.settings.mode === 'sheet'} />
+
+      <Section header="Data source" footer={mode === 'demo' ? 'Demo keeps sample data on this device only. Nothing reaches your Drive.' : 'Paste the URL and key shown after deploying the script in your Sheet (see SETUP.md).'}>
+        <div class="row"><div class="fill"><Segmented label="Data source" options={[{ value: 'demo', label: 'Demo data' }, { value: 'sheet', label: 'Google Sheet' }]} value={mode} onChange={setMode} /></div></div>
+        {mode === 'sheet' ? (
+          <>
+            <Field label="Web app URL" value={url} onInput={setUrl} placeholder="https://script.google.com/…/exec" type="url" />
+            <Field label="API key" value={key} onInput={setKey} placeholder="From the Sheet's menu" />
+          </>
+        ) : null}
+      </Section>
+      <div class="actions">
+        {mode === 'sheet' ? <Button kind="secondary" busy={busy === 'test'} onClick={test} disabled={!url || !key}>Test connection</Button> : null}
+        <Button busy={busy === 'save'} disabled={!dirty} onClick={apply}>{dirty ? 'Save and reload data' : 'Saved'}</Button>
+      </div>
 
       <Section header="Data" footer="Bulk import: paste rows straight into the Sheet's tabs, keeping the header row. The app picks them up on the next reload.">
         <Row label="Export all fabrics to Excel" onClick={async () => {
@@ -408,7 +431,7 @@ export function Settings() {
         ) : null}
       </Section>
 
-      <Section header="About" footer="Realisation per pick = (selling price − RM cost with shortage − outside warping − finishing cost) ÷ picks. With VATAV, the VATAV discount is also taken off the price. Profit per pick = realisation with VATAV − the unit's cost per pick.">
+      <Section header="About" footer="₹ per pick = (sale rate − yarn cost with shortage − outside warping − finishing) ÷ picks. With VATAV, the VATAV discount is also taken off the sale rate. Profit per pick = ₹ per pick with VATAV − the unit's cost per pick.">
         <Row label="Version" value={APP_VERSION} />
         {wide ? (
           <Row label="Install on this laptop" sub="In Chrome or Edge, click the install icon at the right of the address bar. The app then opens in its own window." />
@@ -417,7 +440,6 @@ export function Settings() {
         )}
         <Row label="Phone and laptop" sub="Every device reads and writes the same Google Sheet. The app reloads it when you come back to it and every minute while it is open. Each edit is saved under the name of the key that made it." />
       </Section>
-      <div class="actions"><Button kind="secondary" onClick={() => back('/fabrics')}>Done</Button></div>
-    </div>
+    </Page>
   );
 }

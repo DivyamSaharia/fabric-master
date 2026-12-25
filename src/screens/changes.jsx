@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fetchLog, getIndex, useStore } from '../store.js';
 import { go } from '../router.js';
-import { Empty, Icon, IconButton, NavBar, Row, Section, Segmented, dayText, parseWhen, timeText } from '../ui.jsx';
+import { Empty, Icon, IconButton, NavBar, Page, Row, Section, Segmented, dayText, parseWhen, timeText } from '../ui.jsx';
 
 // "Ishaan changed Natural Crape 67", "Divyam gave access to Ishaan"
 export function entryTitle(e) {
@@ -59,9 +59,10 @@ export function Changes({ query = {} }) {
   const title = ref ? 'Changes' : 'Recent changes';
 
   return (
-    <div>
+    <Page cls="k-narrow">
       <NavBar
         title={title}
+        sub={ref ? (item ? item.name : '') : 'Who added, changed or deleted what'}
         backLabel={ref ? 'Back' : 'Settings'}
         backTo={itemPath}
         right={sheet ? <IconButton label="Reload changes" onClick={load}><Icon.refresh /></IconButton> : null}
@@ -70,10 +71,6 @@ export function Changes({ query = {} }) {
         <Empty title="No change history in demo" text="Changes are recorded in your Google Sheet. Connect it in Settings." />
       ) : (
         <>
-          <div class="title-block pt4">
-            <h1>{ref ? (item ? item.name : 'Changes') : title}</h1>
-            <div class="title-sub">{ref ? 'Every edit made through the app' : 'Who added, changed or deleted what, newest first'}</div>
-          </div>
           {names.length > 1 && !ref ? (
             <div class="row clear">
               <div class="fill">
@@ -104,6 +101,6 @@ export function Changes({ query = {} }) {
           )}
         </>
       )}
-    </div>
+    </Page>
   );
 }

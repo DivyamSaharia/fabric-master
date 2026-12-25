@@ -8,7 +8,7 @@ import { canReview, confirmRate, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveRe
 import { today } from '../schema.js';
 import { go, replace } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { Empty, FoldSection, NavBar, Section, Segmented, useWide } from '../ui.jsx';
+import { Empty, FoldSection, NavBar, Page, Section, Segmented, useWide } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -89,7 +89,7 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
 
   const off = busy || !allowed;
   const actions = future ? (
-    <div class="rv-actions"><button type="button" class="rv-btn" onClick={() => go(`/yarn/${yarn.id}`)}>Fix the date on the yarn page</button></div>
+    <div class="rv-actions"><button type="button" class="rv-btn" onClick={() => go(`/yarn/${yarn.id}/edit`)}>Fix the date in Edit yarn</button></div>
   ) : (
     <div class="rv-actions">
       <button type="button" class="rv-btn primary" disabled={off} onClick={() => same(now)}>{busy && mode !== 'new' ? 'Saving…' : 'Same rate'}</button>
@@ -222,25 +222,24 @@ export function RateReview({ query }) {
   const rows = (items) => items.map((it) => <ReviewRow key={it.yarn.id} item={it} days={days} allowed={allowed} onDone={onDone} />);
 
   return (
-    <div>
-      <NavBar title="Yarn rates to review" backLabel="Yarns" backTo="/yarns" right={<HelpButton topic="review-rates" />} />
+    <Page>
+      <NavBar title="Yarn rates to check" sub={`Not checked in the last ${days} days`} backLabel="Yarns" backTo="/yarns" right={<HelpButton screen="review" />}>
+        <div class="find"><Segmented label="Order" options={[{ value: 'used', label: 'Most used first' }, { value: 'oldest', label: 'Oldest first' }]} value={order} onChange={setOrder} /></div>
+      </NavBar>
       {!allowed ? <div class="notice">{OLD_SCRIPT_REVIEW} The list below still shows which rates are old.</div> : null}
       {st.status.error ? <div class="notice">{st.status.error} Reviewing needs a connection; the list is from this device's copy.</div> : null}
       {fabric ? (
         <div class="list-meta"><span>Yarns of {fabric.name}</span><button type="button" class="text-btn" onClick={() => replace('/yarns/review')}>Show all</button></div>
       ) : null}
-      <div class="pad mt8">
-        <Segmented small label="Order" options={[{ value: 'used', label: 'Most used first' }, { value: 'oldest', label: 'Oldest first' }]} value={order} onChange={setOrder} />
-      </div>
       {list.toReview.length ? (
         wide ? (
           <section class="section">
-            <h2 class="section-header">To review · {list.count}</h2>
+            <h2 class="section-header">To check · {list.count}</h2>
             <ReviewTable items={list.toReview} days={days} allowed={allowed} onDone={onDone} />
             <p class="section-footer">Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate; one dated before today also counts as checked today.</p>
           </section>
         ) : (
-          <Section header={`To review · ${list.count}`} footer="Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate; one dated before today also counts as checked today.">{rows(list.toReview)}</Section>
+          <Section header={`To check · ${list.count}`} footer="Same rate keeps the rate and its date, and marks it checked today. New rate adds a dated rate; one dated before today also counts as checked today.">{rows(list.toReview)}</Section>
         )
       ) : (
         <Empty title={fabric ? `All yarn rates of ${fabric.name} were checked in the last ${days} days.` : `All yarn rates were checked in the last ${days} days.`} />
@@ -264,6 +263,6 @@ export function RateReview({ query }) {
           {rows(list.unused)}
         </FoldSection>
       ) : null}
-    </div>
+    </Page>
   );
 }

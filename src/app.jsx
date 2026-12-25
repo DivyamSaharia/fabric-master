@@ -2,13 +2,15 @@ import { useEffect, useState } from 'preact/hooks';
 import { init, setPendingShare, startAutoSync, useStore } from './store.js';
 import { shareFile } from './export/exports.js';
 import { go, parse, tab, useRoute } from './router.js';
-import { ConfirmHost, Empty, NavBar, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
+import { ConfirmHost, Empty, NavBar, Page, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
+import { FixHost } from './screens/fixSheets.jsx';
+import { scrollTo } from './scroller.js';
 import { FabricDetail, FabricEdit, FabricList } from './screens/fabrics.jsx';
+import { FABRIC_TABS } from './screens/fabricPage.jsx';
 import { Compare } from './screens/compare.jsx';
-import { YarnEdit, YarnList } from './screens/yarns.jsx';
+import { YarnEdit, YarnList, YarnPage } from './screens/yarns.jsx';
 import { RateReview } from './screens/rateReview.jsx';
 import { UnitDetail, UnitEdit, UnitList } from './screens/units.jsx';
-import { Ranking } from './screens/ranking.jsx';
 import { Planner } from './screens/planner.jsx';
 import { Settings } from './screens/settings.jsx';
 import { Changes } from './screens/changes.jsx';
@@ -44,11 +46,14 @@ if (typeof window !== 'undefined') {
 // The Temporary rates strip sits inside every top bar, so it stays in view while you scroll (B14).
 // 1.47.0: the save indicator sits there too: "Not saved" strips above the temporary rates, the Saving… / Saved chip
 // floating just under the bar.
+// 1.49.0: the fabric page names the tried figures in its own green bar, so the strip is left out there.
 function NavStrips() {
+  const [a, b, c] = useRoute().path;
+  const onFabricPage = a === 'fabric' && b && b !== 'new' && c !== 'edit';
   return (
     <>
       <SaveStrip />
-      <TempRatesStrip />
+      {onFabricPage ? null : <TempRatesStrip />}
       <SaveChip />
     </>
   );
@@ -66,10 +71,10 @@ function ChatLazy() {
   }, []);
   if (M) return <M />;
   return (
-    <div>
-      <NavBar title="Chatbot" backLabel="Back" backTo="/fabrics" />
+    <Page>
+      <NavBar large title="Chatbot" />
       <Empty title={err ? 'Chat had a problem' : 'Loading…'} text={err ? `${err}. Check the connection and open it again.` : ''} />
-    </div>
+    </Page>
   );
 }
 
@@ -77,16 +82,17 @@ function resolve({ path, query }) {
   const [a, b, c] = path;
   switch (a) {
     case 'calc':
-      return { tab: 'fabrics', modal: true, el: <Calculator key="calc" /> };
+      return { tab: 'fabrics', sub: 'calc', modal: true, el: <Calculator key="calc" /> };
     case 'fabric':
       if (b === 'new') return { tab: 'fabrics', modal: true, el: <FabricEdit key="new" /> };
       if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} focus={query.focus} /> };
-      return { tab: 'fabrics', el: <FabricDetail key={b} id={b} query={query} /> };
+      return { tab: 'fabrics', el: <FabricDetail key={b} id={b} query={query} tab={c} /> };
     case 'yarns':
       if (b === 'review') return { tab: 'yarns', sub: 'review', el: <RateReview key={query.fabric || 'all'} query={query} /> };
       return { tab: 'yarns', el: <YarnList /> };
     case 'yarn':
-      return { tab: 'yarns', modal: true, el: <YarnEdit key={`${b}${query.kind || ''}`} id={b} query={query} /> };
+      if (b === 'new' || c === 'edit') return { tab: 'yarns', modal: true, el: <YarnEdit key={`${b}${query.kind || ''}`} id={b} query={query} /> };
+      return { tab: 'yarns', el: <YarnPage key={b} id={b} /> };
     case 'units':
       return { tab: 'units', el: <UnitList /> };
     case 'unit':
@@ -94,21 +100,22 @@ function resolve({ path, query }) {
       if (c === 'edit') return { tab: 'units', modal: true, el: <UnitEdit key={`e${b}`} id={b} focus={query.focus} /> };
       return { tab: 'units', el: <UnitDetail key={`${b}${query.speedYarn || ''}${query.speedType || ''}`} id={b} query={query} /> };
     case 'ranking':
-      return { tab: 'ranking', el: <Ranking /> };
+      // a view of the Fabrics list since 1.49.0; old links and favourites still open it
+      return { tab: 'fabrics', el: <FabricList query={{ ...query, view: 'rank' }} /> };
     case 'planner':
       return { tab: 'planner', el: <Planner /> };
     case 'guide':
-      return { tab: 'guide', modal: true, el: <Guide key={b || 'home'} topic={b} /> };
+      return { tab: 'guide', el: <Guide key={b || 'home'} topic={b} /> };
     case 'video':
-      return { tab: 'guide', modal: true, el: <VideoGuide key="video" query={query} /> };
+      return { tab: 'guide', el: <VideoGuide key="video" query={query} /> };
     case 'settings':
-      return { tab: 'fabrics', modal: true, el: <Settings /> };
+      return { tab: 'settings', el: <Settings /> };
     case 'chat':
-      return { tab: 'fabrics', modal: true, el: <ChatLazy /> };
+      return { tab: 'chat', el: <ChatLazy /> };
     case 'changes':
-      return { tab: 'fabrics', modal: true, el: <Changes key={query.ref || 'all'} query={query} /> };
+      return { tab: 'settings', el: <Changes key={query.ref || 'all'} query={query} /> };
     case 'fabrics':
-      if (b === 'compare') return { tab: 'fabrics', el: <Compare key="compare" query={query} /> };
+      if (b === 'compare') return { tab: 'fabrics', sub: 'compare', el: <Compare key="compare" query={query} /> };
       return { tab: 'fabrics', el: <FabricList query={query} /> };
     default:
       return { tab: 'fabrics', el: <FabricList query={query} /> };
@@ -123,7 +130,7 @@ function onShortcut(e) {
   if (e.defaultPrevented) return;
   const k = e.key || '';
   if ((e.metaKey || e.ctrlKey) && !e.altKey && k.toLowerCase() === 's') {
-    const save = [...document.querySelectorAll('.navbar .text-btn')].find((b) => b.textContent.trim() === 'Save' && !b.disabled);
+    const save = [...document.querySelectorAll('.navbar button')].find((b) => b.textContent.trim() === 'Save' && !b.disabled);
     if (save) {
       e.preventDefault();
       save.click();
@@ -177,7 +184,7 @@ function onShortcut(e) {
   if (/^[1-5]$/.test(k)) {
     const id = TAB_PLACES[Number(k) - 1][0];
     e.preventDefault();
-    if (location.hash === `#/${id}`) window.scrollTo(0, 0);
+    if (location.hash === `#/${id}`) scrollTo(0);
     else tab(`/${id}`);
   }
 }
@@ -188,7 +195,8 @@ function placeOf(route) {
   const idx = getIndex();
   const t = TAB_PLACES.find(([id]) => id === a);
   if (t && !b) return { id: `t:${a}`, kind: 'Tab', label: t[1], sub: '', go: `/${a}` };
-  if (c) return null;
+  if (a === 'ranking') return { id: 't:ranking', kind: 'Tab', label: 'Ranking', sub: '', go: '/ranking' };
+  if (c && !(a === 'fabric' && FABRIC_TABS.some(([k]) => k === c))) return null;
   if (a === 'fabric' && idx.fabricsById[b]) return { id: `f:${b}`, kind: 'Fabric', label: idx.fabricsById[b].name, go: `/fabric/${b}` };
   if (a === 'yarn' && idx.yarnsById[b]) return { id: `y:${b}`, kind: 'Yarn', label: idx.yarnsById[b].name, go: `/yarn/${b}` };
   if (a === 'unit' && idx.unitsById[b]) return { id: `u:${b}`, kind: 'Unit', label: idx.unitsById[b].name, go: `/unit/${b}` };
@@ -208,19 +216,18 @@ export function App() {
       window.removeEventListener('keydown', onShortcut);
     };
   }, []);
-  const placeKey = route.path.join('/');
+  const placeKey = route.path.slice(0, 2).join('/') + (route.path[2] === 'edit' ? '/edit' : '');
   const ready = !st.status.loading;
   useEffect(() => {
     if (ready) notePlace(placeOf(route));
   }, [placeKey, ready]);
   const r = resolve(route);
   return (
-    <div class={`shell ${wide ? 'wide' : ''}`}>
-      {wide ? <Sidebar active={r.tab} sub={r.sub} settingsOpen={route.path[0] === 'settings' || route.path[0] === 'changes'} search={<SidebarSearch />} /> : null}
-      <div class={`app ${r.modal ? 'no-tabs' : ''}`}>
-        {r.el}
-        <TempRatesPanel />
-      </div>
+    <div class={`shell ${wide ? 'wide' : ''} ${r.modal ? 'no-tabs' : ''}`}>
+      {wide ? <Sidebar active={r.tab} sub={r.sub} settingsOpen={r.tab === 'settings'} search={<SidebarSearch />} /> : null}
+      {r.el}
+      <TempRatesPanel />
+      <FixHost />
       {r.modal || wide ? null : <TabBar active={r.tab} />}
       <SearchSheet />
       <ConfirmHost />

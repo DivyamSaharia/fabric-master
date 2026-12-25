@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { askConfirm } from './confirm.js';
 import { dropSheetEntry } from './sheetHistory.js';
+import { notePlaceY, placeY, scrollTo } from './scroller.js';
 
 let depth = 0;
 
@@ -86,10 +87,21 @@ export function parse(hash) {
   return { path: path.length ? path : ['fabrics'], query };
 }
 
+// Back (in the app, the browser or the phone's gesture) returns to where the page was scrolled; a new page opens at its top.
+let fresh = false; // the next hashchange comes from go() or replace()
+function restorePlace() {
+  const y = fresh ? 0 : placeY(location.hash);
+  fresh = false;
+  if (y && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => scrollTo(y)));
+}
+
 export function useRoute() {
   const [hash, setHash] = useState(typeof location !== 'undefined' ? location.hash : '');
   useEffect(() => {
-    const f = () => setHash(location.hash);
+    const f = () => {
+      setHash(location.hash);
+      restorePlace();
+    };
     window.addEventListener('hashchange', f);
     return () => window.removeEventListener('hashchange', f);
   }, []);
@@ -100,9 +112,12 @@ export function go(path) {
   if (!mayLeave(() => go(path))) return;
   const next = path.startsWith('/') ? path : `/${path}`;
   depth += 1;
-  if (location.hash !== `#${next}`) ours = true;
+  notePlaceY(location.hash);
+  if (location.hash !== `#${next}`) {
+    ours = true;
+    fresh = true;
+  } else scrollTo(0);
   location.hash = next;
-  window.scrollTo(0, 0);
 }
 
 export function replace(path) {
@@ -111,8 +126,9 @@ export function replace(path) {
   // a pop-up's history entry on top is taken off first, so the page's own entry is the one replaced (sheetHistory.js)
   dropSheetEntry(() => {
     history.replaceState(null, '', url);
+    fresh = true;
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    window.scrollTo(0, 0);
+    scrollTo(0);
   });
 }
 

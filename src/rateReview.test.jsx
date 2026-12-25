@@ -279,12 +279,12 @@ describe('screens', () => {
     expect(n).toBeGreaterThan(0);
     expect(reviewInfo().list.unused.map((x) => x.yarn.id)).toEqual(['y_unused']);
     await open('#/yarns');
-    await waitFor(() => expect(document.querySelector('.tabbar .tab-count').textContent).toBe(String(n)));
-    expect(screen.getByText('Yarn rates to review')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.tabbar .ti i').textContent).toBe(String(n)));
+    expect(screen.getByText(`${n} yarn rates to check`)).toBeTruthy();
     // check every counted yarn: the badge goes
     for (const it of reviewInfo().list.toReview) await confirmRate(it.yarn.id);
-    await waitFor(() => expect(document.querySelector('.tabbar .tab-count')).toBeNull());
-    expect(screen.queryByText('Yarn rates to review')).toBeNull();
+    await waitFor(() => expect(document.querySelector('.tabbar .ti i')).toBeNull());
+    expect(screen.queryByText(/to check$/)).toBeNull();
   });
 
   it('review screen: Same rate moves the row to Done with Undo; New rate saves a dated rate; future rows offer no Same rate', async () => {
@@ -314,28 +314,48 @@ describe('screens', () => {
     await waitFor(() => expect(inUse('y_fdy50')).toMatchObject({ rate: 140, effective_date: today() }));
   });
 
-  it('fabric page: amber badge and sub-lines; the badge opens the review screen for that fabric', async () => {
+  it('fabric page: the rate is in "things to fix"; Check opens it on the spot, Same rate clears it', async () => {
     await open('#/fabric/f_crepe');
-    const badge = await screen.findByText(/yarn rates? to review/);
-    expect(document.body.textContent).toMatch(/Not checked for \d+ days/);
-    fireEvent.click(badge);
-    await waitFor(() => expect(window.location.hash).toBe('#/yarns/review?fabric=f_crepe'));
+    expect((await screen.findByText(/75D Polyester FDY rate has not been checked for \d+ days/)).closest('.fixes')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    const pop = await screen.findByRole('dialog');
+    expect(pop.textContent).toMatch(/Now ₹118 a kg, last checked \d+ days ago/);
+    fireEvent.click(within(pop).getByText('Same rate'));
+    await waitFor(() => expect(screen.queryByText(/not checked for/)).toBeNull());
+    expect(inUse('y_fdy75').reviewed_on).toBe(today());
+    expect(window.location.hash).toBe('#/fabric/f_crepe');
+  });
+  it('fabric page: a new rate from the pop-up is dated, asks about a big jump, and refuses a date after today', async () => {
+    await open('#/fabric/f_crepe');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check' }));
+    const pop = await screen.findByRole('dialog');
+    fireEvent.input(within(pop).getByLabelText('New rate'), { target: { value: '200' } });
+    fireEvent.input(within(pop).getByLabelText('Rate from'), { target: { value: day(2) } });
+    await within(pop).findByText(/can't be dated after today/);
+    expect(within(pop).getByText('Save new rate').closest('button').disabled).toBe(true);
+    fireEvent.input(within(pop).getByLabelText('Rate from'), { target: { value: today() } });
+    fireEvent.click(within(pop).getByText('Save new rate'));
+    expect(await answer(false)).toMatch(/higher/);
+    expect(inUse('y_fdy75').rate).toBe(118);
+    fireEvent.input(within(pop).getByLabelText('New rate'), { target: { value: '121' } });
+    fireEvent.click(within(pop).getByText('Save new rate'));
+    await waitFor(() => expect(inUse('y_fdy75')).toMatchObject({ rate: 121, effective_date: today() }));
   });
 
   it('yarn page: amber row with Same rate; Remove check puts it back', async () => {
     await open('#/yarn/y_fdy75');
     const btn = await screen.findByText('Same rate');
-    expect(document.querySelector('.rv-warn').textContent).toMatch(/not checked for \d+ days/);
+    expect(document.querySelector('.fixes').textContent).toMatch(/not checked for \d+ days/);
     fireEvent.click(btn);
-    await waitFor(() => expect(document.querySelector('.rv-warn')).toBeNull());
+    await waitFor(() => expect(document.querySelector('.fixes')).toBeNull());
     expect(document.body.textContent).toMatch(/checked \d+ \w+( \d{4})? by Demo/);
     fireEvent.click(screen.getByText('Remove check'));
     await answer(true);
-    await waitFor(() => expect(document.querySelector('.rv-warn')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.fixes')).toBeTruthy());
   });
 
   it('yarn page: a "Rate from" after today is refused', async () => {
-    await open('#/yarn/y_fdy75');
+    await open('#/yarn/y_fdy75/edit');
     fireEvent.input(await screen.findByLabelText('Rate'), { target: { value: '200' } });
     fireEvent.input(screen.getByLabelText('Rate from'), { target: { value: day(2) } });
     fireEvent.click(screen.getByText('Save'));

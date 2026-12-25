@@ -10,9 +10,10 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { compareWidths, fabricCalc, fabricLabel, fmt, num, spindleCompareSides, totalSpindlesShown, truthy } from '../calc.js';
 import { getIndex, useStore } from '../store.js';
 import { back, go, replace } from '../router.js';
-import { Chip, Empty, Icon, NavBar, NumField, SearchPicker, Section, SelectField } from '../ui.jsx';
+import { Empty, Icon, IconButton, Link, NavBar, Page, SearchPicker, useWide } from '../ui.jsx';
+import { Box, Pick, Swatch, fp, fr } from '../parts.jsx';
 import { HelpButton } from './guide.jsx';
-import { FixLink, comparePath, rpmPath, speedPath } from './fabrics.jsx';
+import { FixLink, comparePath, coverOf, rpmFix, speedFix } from './fabrics.jsx';
 
 const tfoUnits = (idx) =>
   Object.values(idx.unitsById)
@@ -46,16 +47,19 @@ export function compareState(query, idx) {
 // The TFO type a fabric's warp or weft uses: its own choice, else the screen's type.
 export const sideTypeId = (s, fid, sideName) => (sideName === 'warp' ? s.warpTypes : s.weftTypes)[fid] || (s.type ? s.type.id : '');
 
+const Dash = () => <span class="mut">—</span>;
+const speedLink = (unit, yarnId, typeId) => <FixLink fix={speedFix(unit.id, yarnId, typeId)}>Set speed</FixLink>;
 const sideCell = (c, unit, looms) => {
-  if (!c) return <span class="sr-none">—</span>;
-  if (c.state === 'value') return <span class="tnum strong">{fmt.int(Math.round(c.value * looms))}</span>;
-  if (c.state === 'speed') return <FixLink to={speedPath(unit.id, c.speedYarn, c.typeId)}>Set speed</FixLink>;
-  return <span class="sr-none">—</span>;
+  if (!c) return <Dash />;
+  if (c.state === 'value') return fmt.int(Math.round(c.value * looms));
+  if (c.state === 'speed') return speedLink(unit, c.speedYarn, c.typeId);
+  return <Dash />;
 };
 
 export function Compare({ query }) {
   const st = useStore();
   const idx = getIndex();
+  const wide = useWide();
   const s = useMemo(() => compareState(query, idx), [query, idx]);
   const [looms, setLooms] = useState(String(s.looms));
   useEffect(() => { setLooms(String(s.looms)); }, [s.looms]);
@@ -89,39 +93,37 @@ export function Compare({ query }) {
     return [mine.length ? { group: `Assigned to ${s.unit.name}`, options: mine.sort(by) } : null, other.length ? { group: 'Other TPM fabrics', options: other.sort(by) } : null].filter(Boolean);
   }, [idx, s.unit, s.ids]);
 
-  const nav = <NavBar title="Compare" backLabel="Back" onBack={() => back('/fabrics')} right={<HelpButton screen="compare" />} />;
+  const bar = (children) => <NavBar title="Compare spindles" sub="Which fabric earns more per TFO side" backLabel="Fabrics" onBack={() => back('/fabrics')} right={<HelpButton screen="compare" />}>{children}</NavBar>;
   if (!s.unit) {
     return (
-      <div>
-        {nav}
+      <Page cls="k-compare">
+        {bar(null)}
         <Empty title={st.status.loading ? 'Loading…' : 'No unit has a TFO division'} text={st.status.loading ? '' : 'Compare needs a unit with TFO types. Set them on the unit page.'} />
-      </div>
+      </Page>
     );
   }
-  const widthLabel = (w) => `${w.make ? `${w.make} ` : ''}${fmt.int(w.width)} cm${w.sheddings.length ? ` · ${w.sheddings.join(', ')}` : ''}`;
-  const perLoom = nLooms === 1 ? 'per loom per day' : `for ${fmt.int(nLooms)} looms per day`;
-  const rowHead = (label, sub) => <th scope="row" class="cmp-first"><div class="sr-name">{label}</div>{sub ? <div class="sr-sub">{sub}</div> : null}</th>;
+  const widthLabel = (w) => `${w.make ? `${w.make} ` : ''}${fmt.int(w.width)} cm looms${w.sheddings.length ? `, ${w.sheddings.join(' and ')}` : ''}`;
   const realCell = (c) => {
-    if (c.realisationPerPick !== null) return <span class="tnum strong">{fmt.pick(c.realisationPerPick)}</span>;
-    if (c.calc.price === null) return <FixLink to={`/fabric/${c.fabric.id}/edit`}>Set sale rate</FixLink>;
-    return <span class="sr-none">{c.calc.missing.length ? `No ${c.calc.missing[0]}` : '—'}</span>;
+    if (c.realisationPerPick !== null) return fp(c.realisationPerPick);
+    if (c.calc.price === null) return <Link onClick={() => go(`/fabric/${c.fabric.id}/edit`)}>Set sale rate</Link>;
+    return <span class="mut">{c.calc.missing.length ? `No ${c.calc.missing[0]}` : '—'}</span>;
   };
   const totalSideCell = (c) => {
     const x = c.total && c.total.perSide;
-    if (!x) return <span class="sr-none">{c.reason || '—'}</span>;
-    if (x.state === 'value') return <><span class="tnum strong">{fmt.rs(x.value, 0)}</span><span class="cmp-unit">/ side / day</span></>;
-    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, x.typeId)}>Set speed</FixLink>;
+    if (!x) return <span class="mut">{c.reason || '—'}</span>;
+    if (x.state === 'value') return <b>{fr(x.value, 0)}</b>;
+    if (x.state === 'speed') return speedLink(s.unit, x.speedYarn, x.typeId);
     if (x.state === 'norealisation') return realCell(c);
-    return <span class="sr-none">—</span>;
+    return <Dash />;
   };
   const totalSpinCell = (c) => {
     const x = c.total && c.total.spindles;
-    if (!x) return <span class="sr-none">—</span>;
-    if (x.state === 'value') return <span class="tnum strong">{fmt.int(totalSpindlesShown(x, nLooms))}</span>;
-    if (x.state === 'speed') return <FixLink to={speedPath(s.unit.id, x.speedYarn, x.typeId)}>Set speed</FixLink>;
-    return <span class="sr-none">—</span>;
+    if (!x) return <Dash />;
+    if (x.state === 'value') return <b>{fmt.int(totalSpindlesShown(x, nLooms))}</b>;
+    if (x.state === 'speed') return speedLink(s.unit, x.speedYarn, x.typeId);
+    return <Dash />;
   };
-  // a fabric's own warp / weft type: a small picker under its column (— for a side with no TPM yarn)
+  // a fabric's own warp / weft type: a small picker under its column (no TPM: a side with no TPM yarn)
   const pickType = (fid, sideName, tid) => {
     const key = sideName === 'warp' ? 'wt' : 'ft';
     const m = { ...(sideName === 'warp' ? s.warpTypes : s.weftTypes) };
@@ -130,120 +132,79 @@ export function Compare({ query }) {
     set({ [key]: m });
   };
   const typeCell = (c, sideName) => {
-    if (!(sideName === 'warp' ? c.warpYarns : c.weftYarns).length) return <span class="sr-none">—</span>;
+    if (!(sideName === 'warp' ? c.warpYarns : c.weftYarns).length) return <span class="yn">no TPM</span>;
     const v = sideTypeId(s, c.fabric.id, sideName);
-    const word = sideName === 'warp' ? 'Warp' : 'Weft';
-    return (
-      <span class={`cmp-type${v !== s.type.id ? ' own' : ''}`}>
-        <select value={v} aria-label={`${word} TFO for ${fabricLabel(c.fabric)}`} onChange={(e) => pickType(c.fabric.id, sideName, e.currentTarget.value)}>
-          {s.types.map((t) => <option value={t.id}>{t.name}</option>)}
-        </select>
-        <Icon.chevron size={10} />
-      </span>
-    );
-  };
-  const loomSub = (c) => {
-    if (c.state !== 'ok' && c.state !== 'norpm') return '';
-    const r = c.row;
-    return [r.panna ? `${r.panna === 2 ? 'double' : 'single'} panna` : null, r.loom && r.loom.rpm ? `${fmt.int(r.loom.rpm)} RPM` : null].filter(Boolean).join(' · ');
+    return <Pick label={`${sideName === 'warp' ? 'Warp' : 'Weft'} TFO for ${fabricLabel(c.fabric)}`} value={v} own={v !== s.type.id} options={s.types.map((t) => ({ value: t.id, label: t.name }))} onChange={(t) => pickType(c.fabric.id, sideName, t)} />;
   };
   const spindleCells = (c) => {
     if (c.state === 'ok') return [sideCell(c.spindles.warp, s.unit, nLooms), sideCell(c.spindles.weft, s.unit, nLooms), totalSpinCell(c)];
-    if (c.state === 'norpm') return <FixLink to={rpmPath(c.fabric.id, c.rpmField)}>{`Set ${c.rpmField === 'loom_rpm_dp' ? 'double' : 'single'} panna RPM`}</FixLink>;
-    return <span class="sr-none">{c.reason}</span>;
+    if (c.state === 'norpm') return <FixLink fix={rpmFix(c.fabric.id, c.rpmField)}>{`Set ${c.rpmField === 'loom_rpm_dp' ? '280' : '190'} cm RPM`}</FixLink>;
+    return <span class="mut">{c.reason}</span>;
   };
   const drop = (m, id) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id));
   const remove = (id) => set({ f: s.ids.filter((x) => x !== id).join(','), wt: drop(s.warpTypes, id), ft: drop(s.weftTypes, id) });
   const names = (a) => (a.length ? [...new Set(a)].join(', ') : '—');
-  const foot = 'A side is one side of a TFO machine. Spindles = kg of that side’s TPM yarn a loom uses per day (shortage included) ÷ kg one spindle twists per day on that side’s TFO type. '
-    + 'Total per side realisation = loom realisation per day ÷ the TFO sides the loom needs for warp and weft together. It does not change with Looms. '
-    + 'It is realisation before any cost, not profit. Master rates and speeds only.';
+  const how = (c) => {
+    const r = c.row;
+    return [c.state === 'ok' && r && r.panna ? `${r.panna === 2 ? 'double' : 'single'} panna` : null, c.state === 'ok' && r && r.loom && r.loom.rpm ? `${fmt.int(r.loom.rpm)} RPM` : null, c.assigned ? null : `not in ${s.unit.name}`].filter(Boolean).join(', ');
+  };
+  const values = cols.map((c) => (c.total && c.total.perSide && c.total.perSide.state === 'value' ? c.total.perSide.value : null));
+  const best = Math.max(...values.filter((v) => v !== null));
+  const line = (head, cell, { sub, cls } = {}) => <tr class={cls}><th scope="row" class="l">{head}{sub ? <small>{sub}</small> : null}</th>{cols.map((c, i) => cell(c, i))}</tr>;
+  const spin = (k) => (c) => { const x = spindleCells(c); return Array.isArray(x) ? <td>{x[k]}</td> : k === 0 ? <td rowSpan={3}>{x}</td> : null; };
 
   return (
-    <div>
-      {nav}
-      <Section header="Compare spindle requirement">
-        <SelectField label="Unit" value={s.unit.id} onChange={(v) => v && set({ unit: v, width: '', type: '', wt: '', ft: '' })} options={s.units.map((u) => ({ value: u.id, label: u.name }))} />
-        <SelectField label="Loom width" value={s.width ? s.width.key : ''} onChange={(v) => v && set({ width: v })} options={s.widths.map((w) => ({ value: w.key, label: widthLabel(w) }))} placeholder="No loom groups" />
-        <SelectField label="TFO type" value={s.type ? s.type.id : ''} onChange={(v) => v && set({ type: v })} options={s.types.map((t) => ({ value: t.id, label: t.name }))} />
-        {s.types.length > 1 ? <div class="row cmp-note">Each fabric can use its own type for warp and weft below.</div> : null}
-        <NumField label="Looms" hint="multiplies the spindles" value={looms} placeholder="1" onInput={(v) => { setLooms(v); const n = Math.floor(num(v) ?? 0); if (n >= 1) set({ looms: n }); }} />
-        {s.width && s.width.looms && s.width.looms !== nLooms ? (
-          <div class="row cmp-chips"><Chip onClick={() => set({ looms: s.width.looms })}>{`All ${fmt.int(s.width.looms)} looms of this width`}</Chip>{nLooms !== 1 ? <Chip onClick={() => set({ looms: 1 })}>One loom</Chip> : null}</div>
-        ) : nLooms !== 1 ? <div class="row cmp-chips"><Chip onClick={() => set({ looms: 1 })}>One loom</Chip></div> : null}
-      </Section>
+    <Page cls="k-compare">
+      {bar(
+        <div class="chips">
+          <Pick label="Unit" value={s.unit.id} options={s.units.map((u) => ({ value: u.id, label: u.name }))} onChange={(v) => set({ unit: v, width: '', type: '', wt: '', ft: '' })} />
+          <Pick label="Loom width" value={s.width ? s.width.key : ''} options={s.widths.length ? s.widths.map((w) => ({ value: w.key, label: widthLabel(w) })) : [{ value: '', label: 'No loom groups' }]} onChange={(v) => v && set({ width: v })} />
+          <Pick label="TFO type" lead="TFO" value={s.type ? s.type.id : ''} options={s.types.map((t) => ({ value: t.id, label: t.name }))} onChange={(v) => set({ type: v })} />
+          <Box label="Looms" whole post="looms" value={looms} ph="1" onInput={(v) => { setLooms(v); const n = Math.floor(num(v) ?? 0); if (n >= 1) set({ looms: n }); }} />
+        </div>,
+      )}
       <div class="cmp-add">
-        <SearchPicker label="Add fabric" title="Add a fabric to compare" placeholder="Add fabric" searchHint="Search TPM fabrics" value="" options={options} onChange={(v) => v && set({ f: [...s.ids, v].join(',') })} />
+        <SearchPicker label="Add fabric" title="Add a fabric to compare" placeholder="Add a fabric with TPM yarn" searchHint="Search TPM fabrics" value="" options={options} onChange={(v) => v && set({ f: [...s.ids, v].join(',') })} />
       </div>
       {!s.width ? (
         <Empty title="No loom groups" text={`Add loom groups on the ${s.unit.name} page first.`} />
       ) : !cols.length ? (
-        <Empty title="Add fabrics to compare" text="Pick two or more TPM fabrics. Each one gets a column." />
+        <Empty title="Add fabrics to compare" text="Add two or more fabrics that use a TPM yarn. Each one gets a column." />
       ) : (
-        <Section header={`${s.unit.name} · ${widthLabel(s.width)} · ${s.type.name}`} footer={foot}>
-          <div class="cmp-scroll">
-            <table class="cmp-table">
+        <>
+          <div class="tw">
+            <table class="cmp">
               <thead>
                 <tr>
-                  <th class="cmp-first cmp-corner"><div class="sr-sub">{s.width.looms ? `${fmt.int(s.width.looms)} looms of this width` : ''}</div></th>
+                  <th class="l">For {nLooms === 1 ? 'one loom' : `${fmt.int(nLooms)} looms`} a day</th>
                   {cols.map((c) => (
-                    <th class="cmp-fab" scope="col">
-                      <div class="cmp-fab-head">
-                        <button type="button" class="link-btn cmp-name" onClick={() => go(`/fabric/${c.fabric.id}`)}>{fabricLabel(c.fabric)}</button>
-                        <button type="button" class="cmp-x" aria-label={`Remove ${fabricLabel(c.fabric)}`} onClick={() => remove(c.fabric.id)}><Icon.close size={14} /></button>
-                      </div>
-                      <div class="sr-sub">{[c.calc.tfoClass, loomSub(c), c.assigned ? null : `not assigned to ${s.unit.name}`].filter(Boolean).join(' · ')}</div>
+                    <th scope="col">
+                      <div class="ch"><Swatch fabric={c.fabric} ends={c.calc.totalEnds} size={36} photo={coverOf(c.fabric.id, idx)} /><IconButton label={`Remove ${fabricLabel(c.fabric)}`} onClick={() => remove(c.fabric.id)}><Icon.x size={16} /></IconButton></div>
+                      <button type="button" class="cmp-name" onClick={() => go(`/fabric/${c.fabric.id}`)}>{fabricLabel(c.fabric)}</button>
+                      {how(c) ? <small class="yn">{how(c)}</small> : null}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {s.types.length > 1 ? (
-                  <>
-                    <tr class="cmp-types">
-                      {rowHead('Warp TFO')}
-                      {cols.map((c) => <td>{typeCell(c, 'warp')}</td>)}
-                    </tr>
-                    <tr class="cmp-types">
-                      {rowHead('Weft TFO')}
-                      {cols.map((c) => <td>{typeCell(c, 'weft')}</td>)}
-                    </tr>
-                  </>
-                ) : null}
-                <tr>
-                  {rowHead('Warp spindles', perLoom)}
-                  {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[0]}</td> : <td class="sr-cell cmp-span" rowSpan={3}>{x}</td>; })}
-                </tr>
-                <tr>
-                  {rowHead('Weft spindles', perLoom)}
-                  {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[1]}</td> : null; })}
-                </tr>
-                <tr class="cmp-total">
-                  {rowHead('Total spindles', perLoom)}
-                  {cols.map((c) => { const x = spindleCells(c); return Array.isArray(x) ? <td class="sr-cell">{x[2]}</td> : null; })}
-                </tr>
-                <tr>
-                  {rowHead('Realisation per pick', 'with VATAV')}
-                  {cols.map((c) => <td class="sr-cell">{realCell(c)}</td>)}
-                </tr>
-                <tr class="cmp-total">
-                  {rowHead('Total per side realisation', 'Loom realisation ÷ total sides')}
-                  {cols.map((c) => <td class="sr-cell">{totalSideCell(c)}</td>)}
-                </tr>
-                <tr>
-                  {rowHead('Warp TPM yarn')}
-                  {cols.map((c) => <td class="cmp-yarn">{names(c.warpYarns)}</td>)}
-                </tr>
-                <tr>
-                  {rowHead('Weft TPM yarn')}
-                  {cols.map((c) => <td class="cmp-yarn">{names(c.weftYarns)}</td>)}
-                </tr>
+                {line('Earned per TFO side', (c, i) => <td class={values[i] !== null && values[i] === best && cols.length > 1 ? 'best' : ''}>{totalSideCell(c)}</td>, { sub: 'loom realisation ÷ sides', cls: 'hl' })}
+                {line('Warp spindles', spin(0))}
+                {line('Weft spindles', spin(1))}
+                {line('Total spindles', spin(2))}
+                {s.types.length > 1 ? line('Warp runs on', (c) => <td>{typeCell(c, 'warp')}</td>) : null}
+                {s.types.length > 1 ? line('Weft runs on', (c) => <td>{typeCell(c, 'weft')}</td>) : null}
+                {line('₹ per pick', (c) => <td>{realCell(c)}</td>, { sub: 'with VATAV' })}
+                {line('Warp TPM yarn', (c) => <td class="yn">{names(c.warpYarns)}</td>)}
+                {line('Weft TPM yarn', (c) => <td class="yn">{names(c.weftYarns)}</td>)}
               </tbody>
             </table>
           </div>
-          {cols.length > 2 ? <div class="cmp-swipe">Swipe the table sideways to see every fabric.</div> : null}
-        </Section>
+          {cols.length > 2 && !wide ? <p class="note">Swipe the table sideways to see all {cols.length} fabrics.</p> : null}
+          {s.width.looms > 1 && s.width.looms !== nLooms ? <p class="note"><Link onClick={() => set({ looms: s.width.looms })}>Work it out for all {fmt.int(s.width.looms)} looms of this width</Link></p> : null}
+          {nLooms !== 1 ? <p class="note"><Link onClick={() => set({ looms: 1 })}>Back to one loom</Link></p> : null}
+          <p class="note">Earned per TFO side is what a loom earns in a day, divided by the TFO sides it needs for warp and weft together. It is realisation before any cost, not profit, and does not change with the number of looms. Master rates and speeds only.</p>
+        </>
       )}
-    </div>
+    </Page>
   );
 }

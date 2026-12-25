@@ -172,13 +172,14 @@ describe('calcTool: push to master', () => {
 describe('screens', () => {
   async function open(hash) {
     window.location.hash = hash;
+    await pause(20); // jsdom fires hashchange a moment later
     render(<App />);
     await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
     await pause();
   }
-  it('Fabrics has the Quick calculator button; it opens the calculator', async () => {
+  it('the calculator button sits beside the search on Fabrics; it opens the calculator', async () => {
     await open('#/fabrics');
-    fireEvent.click(await screen.findByText('Quick calculator'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Quick calculator' }));
     await waitFor(() => expect(screen.getByLabelText('Target ₹ / pick')).toBeTruthy());
   });
   it('typing a target fills the sale rate; typing the sale rate clears the target; state is kept on the device', async () => {
@@ -226,7 +227,7 @@ describe('screens', () => {
     expect(localStorage.getItem(CALC_KEY)).toBeNull();
   });
   it('Try a sale rate: a target fills the try rate exactly (2 decimals)', async () => {
-    await open('#/fabric/f_pv');
+    await open('#/fabric/f_pv/costing');
     const box = await screen.findByLabelText('Target realisation per pick');
     fireEvent.input(box, { target: { value: '0.2' } });
     fireEvent.blur(box);

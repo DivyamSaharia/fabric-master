@@ -24,6 +24,7 @@ beforeEach(async () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -78,8 +79,7 @@ describe('Detailed share', () => {
   }, 60000);
   it('Export sheet opens on Basic; Detailed shows only PDF and Excel, WhatsApp and Copy are Basic text plus the price', async () => {
     await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Share' }));
     await screen.findByText('PDF spec sheet');
     expect(screen.getByRole('button', { name: 'Basic' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Detailed' }));
@@ -90,7 +90,7 @@ describe('Detailed share', () => {
     // close and open again: back on Basic
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
     await waitFor(() => expect(screen.queryByText('Detailed PDF')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await screen.findByText('PDF spec sheet');
     expect(screen.queryByText('Detailed PDF')).toBeNull();
   });

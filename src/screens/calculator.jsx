@@ -1,18 +1,21 @@
 // Quick calculator (1.46.0): ₹ / pick for a construction without adding it to the master, then Push to master
 // (new yarns + the fabric in one write). Opened from the Fabrics list. Logic in ../calcTool.js.
+// 1.49.0: yarns, then size, then the sale rate; the result stays in the green bar, which says what is still needed.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { fmt, num, warpJobText, yarnRate } from '../calc.js';
 import { CALC_KEY, blankLine, calcJob, calcLoom, calcResult, defaultCalcState, fabricBaseName, lineGaps, priceForTarget, pushChecks, pushPlan, titleCase } from '../calcTool.js';
 import { askConfirm } from '../confirm.js';
 import { yarnOptions } from '../describe.js';
+import { readyCharge, warpYarnRate } from '../figures.js';
 import { go, replace } from '../router.js';
 import { newId } from '../schema.js';
 import { canWarpJob, getIndex, saveCalcToMaster, sync, toast, todayIst, useStore } from '../store.js';
 import { local } from '../storage.js';
-import { Button, Chip, Field, FoldSection, Icon, IconButton, NavBar, NumField, Row, SearchPicker, Section, Segmented, Sheet, TextButton, Toggle } from '../ui.jsx';
+import { Button, Chip, Dock, Field, Icon, IconButton, Link, NavBar, Page, Row, SearchPicker, Section, Segmented, Sheet, TextButton, Toggle } from '../ui.jsx';
+import { Box, Fd, Pick, Split, fp, fr } from '../parts.jsx';
 import { HelpButton } from './guide.jsx';
 import { typedRate } from '../warpJobs.js';
-import { BASIS_OPTIONS, basisSuffix } from './warpJob.jsx';
+import { basisSuffix, lowReady, wayOptions } from './warpJob.jsx';
 
 const WEAVES = ['Plain', 'Cam', 'Dobby'];
 
@@ -22,37 +25,50 @@ function ChipRow({ label, sub, options, value, onPick, multi }) {
   return (
     <div class="row calc-chiprow">
       <div class="row-main"><div class="row-label">{label}</div>{sub ? <div class="row-sub">{sub}</div> : null}</div>
-      <div class="chips flat">{options.map((o) => <Chip on={on(o.value)} onClick={() => onPick(o.value)}>{o.label}</Chip>)}</div>
+      <div class="wrap">{options.map((o) => <Chip on={on(o.value)} onClick={() => onPick(o.value)}>{o.label}</Chip>)}</div>
     </div>
   );
 }
 
-function YarnLine({ l, i, n, update, remove, idx, opts }) {
-  const y = l.mode === 'master' && l.yarnId ? idx.yarnsById[l.yarnId] : null;
+// A ready warp rate (yarn and warping together) turned into its per kg charge, on the warp yarns' rates used here.
+// warpYarn: those rates, or null while they can't be worked out. Everything below works on what this returns.
+export function withReadyWarp(s, idx) {
+  // no charge typed yet: the ready warp rate is offered first, as on the fabric page
+  if ((s.warpWay ?? (String(s.warpJob ?? '').trim() ? '' : 'ready')) !== 'ready') return s;
+  const warpYarn = warpYarnRate(calcResult({ ...s, warpJob: '' }, idx));
+  const { rate, bad } = typedRate(s.warpReady);
+  const charge = readyCharge(rate, warpYarn);
+  const chosen = s.lines.some((l) => l.side === 'warp' && num(l.ends) && (l.mode === 'typed' || l.yarnId));
+  const none = rate !== null && warpYarn === null ? (chosen ? 'The warp yarn has no rate, so the charge in it can\'t be worked out.' : 'Choose the warp yarn and its ends first.') : '';
+  return { ...s, warpWay: 'ready', warpJob: charge > 0 ? String(charge) : '', warpJobBasis: 'kg', warpYarn, warpBad: bad || none || (charge !== null && charge <= 0 ? lowReady(warpYarn) : '') };
+}
+
+// lineGaps() in a few words for the green bar: "Warp 2: choose a yarn or remove it" → "warp yarn 2", "Warp: ends" → "warp ends"
+const plainGap = (m) => m.replace(/^(Warp|Weft)( \d+)?: (.*)$/, (_, side, k = '', what) => `${side.toLowerCase()}${/^choose/.test(what) ? ` yarn${k}` : what === 'ends' ? `${k} ends` : ` yarn${k} ${what}`}`);
+
+function YarnLine({ l, k, n, update, remove, idx, opts }) {
+  const typed = l.mode === 'typed', warp = l.side === 'warp', side = warp ? 'warp' : 'weft';
+  const y = !typed && l.yarnId ? idx.yarnsById[l.yarnId] : null;
   const r = y ? yarnRate(y, idx) : null;
-  const sideName = l.side === 'warp' ? 'warp' : 'weft';
   return (
-    <div class="calc-line">
-      <div class="row calc-line-head">
-        <Segmented small label={`${sideName} yarn ${i + 1}`} options={[{ value: 'master', label: 'From master' }, { value: 'typed', label: 'Type it' }]} value={l.mode} onChange={(mode) => update({ mode })} />
-        {n > 1 ? <IconButton label={`Remove ${sideName} yarn`} onClick={remove}><span class="bad"><Icon.trash size={20} /></span></IconButton> : null}
+    <div class="yblock">
+      <div class="yline">
+        {typed
+          ? <Box text label="Yarn name" value={l.name} ph="Yarn name" onInput={(name) => update({ name })} />
+          : <SearchPicker value={l.yarnId} onChange={(v) => update({ yarnId: v })} options={opts} label={`${side} yarn`} placeholder={`Choose ${side} yarn`} title={`Choose ${side} yarn`} searchHint="Search yarns, e.g. 75D or TPM 2000" />}
+        {warp
+          ? <Box label="Ends" whole value={l.ends} post="ends" ph="0" onInput={(ends) => update({ ends })} />
+          : n > 1 ? <Box label="Pick share" value={l.parts} post="share" ph="1" onInput={(parts) => update({ parts })} /> : null}
+        {n > 1 ? <IconButton label={`Remove ${side} yarn`} onClick={remove}><Icon.x size={18} /></IconButton> : null}
       </div>
-      {l.mode === 'master' ? (
-        <>
-          <div class="line"><div class="line-top"><SearchPicker value={l.yarnId} onChange={(v) => update({ yarnId: v })} options={opts} label={`${sideName} yarn`} placeholder={`Choose ${sideName} yarn`} title={`Choose ${sideName} yarn`} searchHint="Search yarns, e.g. 75D or TPM 2000" /></div></div>
-          {y ? <Row label="Rate" value={r ? `${fmt.rate(r.rate)} /kg` : 'No rate'} valueSub={r && r.date ? fmt.date(r.date) : undefined} /> : null}
-        </>
-      ) : (
-        <>
-          <Field label="Yarn name" value={l.name} onInput={(name) => update({ name })} placeholder="Needed to push" />
-          <NumField label="Count" value={l.count} onInput={(count) => update({ count })} suffix={l.unit === 'Ne' ? 'Ne' : 'D'} />
-          <ChipRow label="Count in" options={[{ value: 'D', label: 'Denier (D)' }, { value: 'Ne', label: 'Cotton count (Ne)' }]} value={l.unit} onPick={(unit) => update({ unit })} />
-          <NumField label="Rate" value={l.rate} onInput={(rate) => update({ rate })} prefix="₹" suffix="/kg" />
-        </>
-      )}
-      {l.side === 'warp'
-        ? <NumField label="Ends" value={l.ends} onInput={(ends) => update({ ends })} hint={n > 1 ? 'Ends of this yarn' : 'Total ends, selvedge included'} />
-        : n > 1 ? <NumField label="Pick share" value={l.parts} onInput={(parts) => update({ parts })} hint="Parts, e.g. 1 and 1" /> : null}
+      {typed ? (
+        <div class="yline typed">
+          <Segmented label={`Count of ${side} yarn ${k} in`} options={[{ value: 'D', label: 'D' }, { value: 'Ne', label: 'Ne' }]} value={l.unit === 'Ne' ? 'Ne' : 'D'} onChange={(unit) => update({ unit })} />
+          <Box label="Count" value={l.count} ph="count" onInput={(count) => update({ count })} />
+          <Box label="Rate" value={l.rate} pre="₹" post="/kg" ph="0" onInput={(rate) => update({ rate })} />
+        </div>
+      ) : null}
+      <p class="yout">{y ? `${r ? `${fmt.rate(r.rate)}/kg${r.date ? ` since ${fmt.day(r.date)}` : ''}` : 'no rate in the master'}. ` : ''}<Link label={`${typed ? 'Choose' : 'Type'} ${side} yarn ${k}${typed ? ' from the master' : ''}`} onClick={() => update({ mode: typed ? 'master' : 'typed' })}>{typed ? 'Choose from the master' : 'Type a new yarn'}</Link></p>
     </div>
   );
 }
@@ -60,11 +76,12 @@ function YarnLine({ l, i, n, update, remove, idx, opts }) {
 export function Calculator() {
   useStore();
   const idx = getIndex();
-  const [s, setS] = useState(() => ({ ...defaultCalcState(idx), ...(local.get(CALC_KEY, null) || {}) }));
+  const [raw, setS] = useState(() => ({ ...defaultCalcState(idx), ...(local.get(CALC_KEY, null) || {}) }));
   const [target, setTarget] = useState('');
   const [push, setPush] = useState(false);
-  useEffect(() => { local.set(CALC_KEY, s); }, [s]);
+  useEffect(() => { local.set(CALC_KEY, raw); }, [raw]);
   const opts = useMemo(() => yarnOptions(idx), [idx]);
+  const s = useMemo(() => withReadyWarp(raw, idx), [raw, idx]);
   const c = useMemo(() => calcResult(s, idx), [s, idx]);
   const loom = calcLoom(s, idx, c);
   const rfd = s.finish === 'RFD';
@@ -75,10 +92,6 @@ export function Calculator() {
   const setLine = (i, patch) => edit((x) => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
   const removeLine = (i) => edit((x) => ({ ...x, lines: x.lines.filter((_, j) => j !== i) }));
   const addLine = (side) => edit((x) => ({ ...x, lines: [...x.lines, blankLine(side)] }));
-
-  function onPrice(v) {
-    set('price')(v);
-  }
   function onTarget(v) {
     setTarget(v);
     const p = priceForTarget(s, idx, v);
@@ -90,90 +103,101 @@ export function Calculator() {
     setS(defaultCalcState(idx));
   }
 
-  const side = (name) => s.lines.map((l, i) => ({ l, i })).filter((x) => x.l.side === name);
-  const warps = side('warp');
-  const wefts = side('weft');
-  const missing = [...lineGaps(s), ...c.missing.filter((m) => !['warp yarn', 'weft yarn'].includes(m) || !lineGaps(s).length)];
+  const missing = [...lineGaps(s).map(plainGap), ...c.missing.filter((m) => !['warp yarn', 'weft yarn'].includes(m) || !lineGaps(s).length)].map((m) => (m === 'selling price' ? 'sale rate' : m));
+  if (s.warpWay === 'ready' && s.warpBad) missing.push('a ready warp rate that can be used');
   const partial = missing.length > 0;
-  const shown = (v, f) => (v === null ? '—' : f(v));
   const job = calcJob(s);
-  const summary = `${rfd ? `RFD · shortage ${s.rfdShort || '—'}%` : 'Greige'}${job ? ` · outside warping ${warpJobText(job)}` : rfd ? '' : ' · tap for outside warping or RFD finishing'}`;
-  const costLabel = rfd ? 'RFD cost' : job ? 'Total cost' : 'RM cost';
+  const costLabel = rfd ? 'RFD cost' : job ? 'Total cost' : 'Yarn cost';
+  const ready = s.warpWay === 'ready';
+  const typedReady = ready && typedRate(s.warpReady).rate !== null;
+  const jobBad = typedRate(s.warpJob).bad;
+  const f = (label, k, { hint, ...p } = {}) => <Fd label={label} hint={hint}><Box label={label} value={s[k]} onInput={set(k)} {...p} /></Fd>;
+  const side = (name) => {
+    const own = s.lines.map((l, i) => ({ l, i })).filter((x) => x.l.side === name);
+    return own.map(({ l, i }, k) => <YarnLine l={l} k={k + 1} n={own.length} idx={idx} opts={opts} update={(p) => setLine(i, p)} remove={() => removeLine(i)} />);
+  };
 
   return (
-    <div>
-      <NavBar title="Quick calculator" backLabel="Fabrics" backTo="/fabrics" right={<><HelpButton screen="calc" /><TextButton onClick={clearAll}>Clear</TextButton></>} />
-      <div class="stack top">
-        <Section header="Sale rate">
-          <NumField label="Sale rate" value={s.price} onInput={onPrice} prefix="₹" suffix={`/${per}`} hint={rfd ? 'Per RFD metre' : undefined} />
-          <NumField label="VATAV" value={s.vatav} onInput={set('vatav')} suffix="%" />
-          <NumField label="Target ₹ / pick" hint="With VATAV" value={target} onInput={onTarget} prefix="₹" placeholder="0.000" />
-          {target && num(target) !== null && priceForTarget(s, idx, target) === null ? <Row label="Can't work out a sale rate yet" sub={`Missing: ${c.missing.filter((m) => m !== 'selling price').join(', ') || 'a cost'}`} /> : null}
-        </Section>
-
-        <Section header="Result" footer="Worked out like the fabric page, on today's yarn rates. Nothing is saved to the master.">
-          {partial ? <Row label={<span class="warn-text">Not complete yet</span>} sub={`Still needed: ${missing.join(', ')}`} /> : null}
-          <Row label="Realisation with VATAV" value={<span class={partial ? 'muted' : ''}>{shown(c.realisationNetPerPick, fmt.pick)}</span>} valueSub={partial && c.realisationNetPerPick !== null ? 'per pick · incomplete' : 'per pick'} strong />
-          <Row label="Without VATAV" value={fmt.pick(c.realisationPerPick)} valueSub="per pick" />
-          <Row label={`Realisation per ${per}`} value={fmt.rs(c.realisationNetPerM)} valueSub="with VATAV" />
-          <Row label="RM cost per greige m" value={fmt.rs(c.rmCost)} valueSub={c.totalGpm !== null ? `${fmt.n(c.totalGpm)} g per m, shortage in` : undefined} />
-          {job ? <Row label="Outside warping" sub={warpJobText(job)} value={fmt.rs(c.warpJobPerM)} valueSub={`per greige m · ${fmt.pick(c.warpJobPerPick)} per pick`} /> : null}
-          {rfd || job ? <Row label={costLabel} value={fmt.rs(c.costPerSaleM)} valueSub={`per ${per}`} /> : null}
-          {c.gsm !== null ? <Row label="GSM (on reed space)" value={fmt.n(c.gsm)} /> : null}
-          <Row label="Loom realisation" value={loom.perDay === null ? '—' : fmt.rs(loom.perDay, 0)} valueSub={loom.perDay === null ? (loom.rpm ? 'needs realisation' : 'add a loom RPM') : `per loom per day · ${fmt.n(loom.mPerDay, 1)} m`} />
-        </Section>
-
-        <Section header="Construction">
-          <NumField label="Reed space" value={s.rs} onInput={set('rs')} suffix="in" />
-          <NumField label="Pick" value={s.pick} onInput={set('pick')} suffix="/in" />
-          <NumField label="Loom RPM" value={s.loomRpm} onInput={set('loomRpm')} hint={loom.eff ? `Optional · ${fmt.n(loom.eff, loom.eff % 1 ? 1 : 0)}% loom efficiency` : 'Optional'} />
-          <ChipRow label="Panna" options={[{ value: 1, label: 'Single panna' }, { value: 2, label: 'Double panna' }]} value={Number(s.panna) === 2 ? 2 : 1} onPick={set('panna')} />
-        </Section>
-
-        <Section header="Warp">
-          {warps.map(({ l, i }) => <YarnLine l={l} i={i} n={warps.length} idx={idx} opts={opts} update={(p) => setLine(i, p)} remove={() => removeLine(i)} />)}
-          <Row label="+ Another warp yarn" accent onClick={() => addLine('warp')} />
-          <NumField label="Warp shortage" value={s.sw} onInput={set('sw')} suffix="%" />
-        </Section>
-        <Section header="Weft">
-          {wefts.map(({ l, i }) => <YarnLine l={l} i={i} n={wefts.length} idx={idx} opts={opts} update={(p) => setLine(i, p)} remove={() => removeLine(i)} />)}
-          <Row label="+ Another weft yarn" accent onClick={() => addLine('weft')} />
-          <NumField label="Weft shortage" value={s.sf} onInput={set('sf')} suffix="%" />
-        </Section>
-
-        <FoldSection fold="calcMore" header="More details" summary={summary}>
+    <Page form cls="k-calc">
+      <NavBar title="Quick calculator" sub="Nothing is saved until you push it" backLabel="Fabrics" backTo="/fabrics" right={<><HelpButton screen="calc" /><TextButton onClick={clearAll}>Clear</TextButton></>} />
+      <section class="section">
+        <h2>Yarns</h2>
+        <div class="card pad">
+          <h3>Warp</h3>
+          {side('warp')}
+          <div class="fd"><Link onClick={() => addLine('warp')}>Add a warp yarn</Link><Box label="Warp shortage" pre="shortage" post="%" value={s.sw} onInput={set('sw')} /></div>
           {canWarpJob() ? (
             <>
-              <NumField label="Outside warping charge" hint="Blank = in-house" value={s.warpJob ?? ''} onInput={set('warpJob')} prefix="₹" suffix={basisSuffix(s.warpJobBasis)} />
-              {typedRate(s.warpJob).bad ? <Row label={<span class="bad">{typedRate(s.warpJob).bad}</span>} /> : null}
-              <ChipRow label="Charged" options={BASIS_OPTIONS} value={s.warpJobBasis === 'metre' ? 'metre' : 'kg'} onPick={set('warpJobBasis')} />
+              <Fd col label="Outside warping">
+                <div class="yline top0">
+                  <Pick label="How warping is charged" value={ready ? 'ready' : s.warpJobBasis === 'metre' ? 'metre' : 'kg'} options={wayOptions} onChange={(v) => edit((x) => (v === 'ready' ? { ...x, warpWay: 'ready', warpReady: '', warpJob: '' } : { ...x, warpWay: '', warpReady: '', warpJobBasis: v }))} />
+                  {ready ? <Box label="Ready warp rate" pre="₹" post="/kg" ph="none" value={raw.warpReady ?? ''} onInput={set('warpReady')} />
+                    : <Box label="Outside warping charge" pre="₹" post={basisSuffix(s.warpJobBasis)} ph="none" value={raw.warpJob ?? ''} onInput={set('warpJob')} />}
+                </div>
+              </Fd>
+              <p class={`note ${s.warpBad && ready || (!ready && jobBad) ? 'warnt' : ''}`}>{ready
+                ? s.warpBad || (s.warpYarn === null ? 'What a kg of ready warp costs, yarn and warping together. Leave it blank if warped in-house.' : typedReady ? `Charge ${fmt.rate(num(s.warpJob))}/kg of warp, which is ${fr(c.warpJobPerM)} a greige metre, ${fp(c.warpJobPerPick)} a pick.` : `Yarn and warping together. The warp yarn is ${fmt.rate(s.warpYarn)}/kg. Leave it blank if warped in-house.`)
+                : jobBad || (job ? `Comes to ${fr(c.warpJobPerM)} a greige metre, ${fp(c.warpJobPerPick)} a pick.` : 'Leave it blank if warped in-house.')}</p>
             </>
           ) : null}
-          <ChipRow label="Finish" options={[{ value: 'Greige', label: 'Greige' }, { value: 'RFD', label: 'RFD' }]} value={s.finish} onPick={set('finish')} />
-          {rfd ? (
-            <>
-              <NumField label="RFD shortage" value={s.rfdShort} onInput={set('rfdShort')} suffix="%" />
-              <NumField label="Processing charge" value={s.processing} onInput={set('processing')} prefix="₹" suffix="/m" hint="Per greige metre" />
-              <NumField label="Transport" value={s.transport} onInput={set('transport')} prefix="₹" suffix="/m" hint="Per RFD metre" />
-              <NumField label="Brokering" value={s.brokering} onInput={set('brokering')} suffix="%" />
-            </>
-          ) : null}
-        </FoldSection>
+          <h3>Weft</h3>
+          {side('weft')}
+          <div class="fd"><Link onClick={() => addLine('weft')}>Add a weft yarn</Link><Box label="Weft shortage" pre="shortage" post="%" value={s.sf} onInput={set('sf')} /></div>
+        </div>
+      </section>
 
-        <div class="pad calc-push">
-          <Button onClick={() => setPush(true)}>Push to master…</Button>
+      <section class="section">
+        <h2>Size and loom</h2>
+        <div class="card pad two">
+          {f('Pick', 'pick', { post: 'per inch', ph: '0' })}
+          {f('Reed space', 'rs', { post: '″', ph: '0' })}
+          {f('Loom RPM', 'loomRpm', { ph: 'optional', whole: true, hint: loom.eff ? `at ${fmt.n(loom.eff, loom.eff % 1 ? 1 : 0)}% efficiency` : null })}
+          <Fd label="Panna"><Segmented label="Panna" options={[{ value: 1, label: 'Single' }, { value: 2, label: 'Double' }]} value={Number(s.panna) === 2 ? 2 : 1} onChange={set('panna')} /></Fd>
         </div>
-      </div>
-      <div class="result-bar" aria-live="polite">
-        <div class="result-inner">
-          <div><div class="r-label">₹/pick w/o</div><div class="r-value">{fmt.pick(c.realisationPerPick)}</div></div>
-          <div><div class="r-label">With VATAV</div><div class="r-value accent">{fmt.pick(c.realisationNetPerPick)}</div></div>
-          <div><div class="r-label">{costLabel}</div><div class="r-value">{fmt.rs(c.costPerSaleM)}</div></div>
-          <div><div class="r-label">Loom / day</div><div class="r-value">{loom.perDay === null ? '—' : fmt.rs(loom.perDay, 0)}</div></div>
+      </section>
+
+      <section class="section">
+        <h2>Sale rate</h2>
+        <div class="card pad">
+          <div class="two">
+            {f('Sale rate', 'price', { pre: '₹', post: `/${per}`, ph: '0.00', hint: rfd ? 'per RFD metre' : null })}
+            {f('VATAV', 'vatav', { post: '%', ph: 'none' })}
+          </div>
+          <div class="target"><span>Or start from the ₹ per pick you want<small>with VATAV</small></span><Box label="Target ₹ / pick" value={target} pre="₹" post="/pick" ph="0.000" onInput={onTarget} /></div>
+          {target && num(target) !== null && priceForTarget(s, idx, target) === null ? <p class="note warnt">Can't work out a sale rate yet. Missing: {c.missing.filter((m) => m !== 'selling price').join(', ') || 'a cost'}.</p> : null}
+          <div class="target"><span>Finish</span><Segmented label="Finish" options={['Greige', 'RFD']} value={s.finish} onChange={set('finish')} /></div>
+          {rfd ? (
+            <div class="two">
+              {f('RFD shortage', 'rfdShort', { post: '%', ph: '0' })}
+              {f('Processing charge', 'processing', { pre: '₹', post: '/m', ph: '0.00', hint: 'per greige metre' })}
+              {f('Transport', 'transport', { pre: '₹', post: '/m', ph: '0.00', hint: 'per RFD metre' })}
+              {f('Brokering', 'brokering', { post: '%', ph: '0' })}
+            </div>
+          ) : null}
         </div>
-      </div>
-      {push ? <PushSheet s={s} setS={(f) => edit(f)} onClose={() => setPush(false)} onDone={() => { setTarget(''); }} /> : null}
-    </div>
+      </section>
+
+      {c.realisationNetPerPick !== null && !partial ? <div class="answer flat mt16"><Split calc={c} /></div> : null}
+      <Section header="In detail" footer="Worked out like the fabric page, on today's yarn rates.">
+        <Row label={`Realisation a ${rfd ? 'RFD metre' : 'metre'}, with VATAV`} value={fr(c.realisationNetPerM)} />
+        <Row label="Yarn cost a greige metre" sub={c.totalGpm !== null ? `${fmt.n(c.totalGpm)} g a metre, shortage in` : undefined} value={fr(c.rmCost)} />
+        {rfd || job ? <Row label={`${costLabel} a ${rfd ? 'RFD metre' : 'metre'}`} value={fr(c.costPerSaleM)} /> : null}
+        <Row label="GSM (on reed space)" value={fmt.n(c.gsm)} />
+        <Row label="Metres a loom a day" value={loom.mPerDay === null || loom.mPerDay === undefined ? '—' : fmt.n(loom.mPerDay, 1)} sub={loom.rpm ? undefined : 'add a loom RPM'} />
+      </Section>
+      <div class="actions"><Button disabled={ready && !!s.warpBad} onClick={() => setPush(true)}>Push to master…</Button></div>
+      {push ? <PushSheet s={s} setS={(fn) => edit(fn)} onClose={() => setPush(false)} onDone={() => { setTarget(''); }} /> : null}
+
+      <Dock>
+        <div class="dk">
+          <div><small>₹ per pick</small><b>{fp(c.realisationNetPerPick)}</b></div>
+          <div><small>Without VATAV</small><b>{fp(c.realisationPerPick)}</b></div>
+          <div><small>{costLabel}</small><b>{fr(c.costPerSaleM)}</b></div>
+          <div><small>Loom a day</small><b>{loom.perDay === null ? '—' : fr(loom.perDay, 0)}</b></div>
+        </div>
+        {partial ? <p>Still needed: {[...new Set(missing)].join(', ')}</p> : null}
+      </Dock>
+    </Page>
   );
 }
 

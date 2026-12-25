@@ -149,6 +149,7 @@ describe('store: history follows every price save', () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -216,18 +217,18 @@ describe('past rate view: realisation at the yarn rates of the date', () => {
 describe('fabric page: Sale rate history', () => {
   it('lists the history, opens a past rate on its date, and deletes like yarn rates', async () => {
     await commit([{ op: 'upsert', table: 'YarnRates', rows: [{ id: 'r_old_w', yarn_id: 'y_fdy75', rate: 100, effective_date: '2026-08-01' }] }]);
-    await open('#/fabric/f_crepe');
+    await open('#/fabric/f_crepe/costing');
     const sec = await waitFor(() => document.getElementById('sec-sale-rates'));
     expect(sec.textContent).toContain('in use');
     expect(sec.textContent).toContain(fmt.rs(42));
     expect(within(sec).queryByLabelText('Sale rate to view at')).toBeNull();
-    const before = document.querySelector('.tile.accent .t-value').textContent;
+    const before = document.querySelector('.dock').textContent;
     // tap the older rate: a sheet with realisation at ₹42 and the yarn rates of 14 Aug; the page itself stays
     fireEvent.click(within(sec).getByLabelText(`See realisation at ${fmt.rs(42)} from 14 Aug 2026`));
     const dlg = await waitFor(() => screen.getByRole('dialog'));
     const idx = getIndex();
     const at42 = fabricCalc({ ...idx.fabricsById.f_crepe, price: 42, sale_date: '2026-08-14' }, idx, '2026-08-14', pastRateView(idx.fabricsById.f_crepe, { rate: 42, date: '2026-08-14' }, idx).yarns.reduce((o, y) => (y.early ? { ...o, [y.yarn.id]: y.thenDate } : o), {}));
-    expect(dlg.querySelector('.tile.accent .t-value').textContent).toBe(fmt.pick(at42.realisationNetPerPick));
+    expect(dlg.querySelector('.heroes b').textContent).toBe(fmt.pick(at42.realisationNetPerPick));
     expect(dlg.querySelector('[data-past-note]').textContent).toContain('Yarn rates have changed since 14 Aug 2026 (1 of');
     expect(dlg.textContent).toContain(fmt.rate(100));
     expect(dlg.textContent).toContain(`Profit per pick at`);
@@ -242,7 +243,7 @@ describe('fabric page: Sale rate history', () => {
     expect(stored('f_crepe').price).toBe(45);
     fireEvent.click(within(dlg).getAllByLabelText('Close')[0]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.querySelector('.tile.accent .t-value').textContent).toBe(before);
+    expect(document.querySelector('.dock').textContent).toBe(before);
     // the rate in use opens too: its own date against today
     fireEvent.click(within(sec).getByLabelText(`See realisation at ${fmt.rs(45)} from 2 Oct 2026, in use`));
     const dlg2 = await waitFor(() => screen.getByRole('dialog'));
@@ -250,8 +251,9 @@ describe('fabric page: Sale rate history', () => {
     // the Done button at the bottom closes it as well
     fireEvent.click(within(dlg2).getByText('Done'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // delete the rate in use: ₹42 becomes the price
-    fireEvent.click(within(sec).getByLabelText('Delete sale rate from 2 Oct 2026'));
+    // delete the rate in use, from its own pop-up: ₹42 becomes the price
+    fireEvent.click(within(sec).getByLabelText(`See realisation at ${fmt.rs(45)} from 2 Oct 2026, in use`));
+    fireEvent.click(await screen.findByText('Delete this rate'));
     const title = await answer(true);
     expect(title).toContain(fmt.rs(45));
     await waitFor(() => expect(stored('f_crepe')).toMatchObject({ price: 42, sale_date: '2026-08-14' }));
@@ -259,26 +261,28 @@ describe('fabric page: Sale rate history', () => {
   it('a fabric with history but no price says so', async () => {
     const f = stored('f_crepe');
     await saveFabric({ ...f, price: '', sale_date: '' }, lines('f_crepe'), units('f_crepe'));
-    await open('#/fabric/f_crepe');
+    await open('#/fabric/f_crepe/costing');
     const sec = await waitFor(() => document.getElementById('sec-sale-rates'));
-    expect(sec.textContent).toContain('No selling price set');
+    expect(sec.textContent).toContain('No sale rate set');
     // f_pv's price has no sale date, so it is not the history row: deleting that row keeps the price
     await deleteSaleRates('f_pv', ['sr3']);
     expect(stored('f_pv').price).toBe(39);
   });
   it('a temporary sale rate does not lock the history: a past rate still opens, on master figures', async () => {
     setTempPrice('f_crepe', 60);
-    await open('#/fabric/f_crepe');
+    await open('#/fabric/f_crepe/costing');
     const sec = await waitFor(() => document.getElementById('sec-sale-rates'));
     fireEvent.click(within(sec).getByLabelText(`See realisation at ${fmt.rs(42)} from 14 Aug 2026`));
     const dlg = await waitFor(() => screen.getByRole('dialog'));
     expect(dlg.textContent).toContain(`In use today (${fmt.rs(45)})`);
   });
   it('a price not in the history shows without a delete button', async () => {
-    await open('#/fabric/f_geo');
+    await open('#/fabric/f_geo/costing');
     const sec = await waitFor(() => document.getElementById('sec-sale-rates'));
     expect(sec.textContent).toContain('not in the history');
-    // only the row's own open button: no delete on a price that is not in the history
-    expect(within(sec).queryAllByLabelText(/^Delete sale rate/).length).toBe(0);
+    // no delete on a price that is not in the history
+    fireEvent.click(within(sec).getAllByRole('button')[0]);
+    await screen.findByRole('dialog');
+    expect(screen.queryByText('Delete this rate')).toBeNull();
   });
 });

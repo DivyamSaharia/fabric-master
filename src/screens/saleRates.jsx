@@ -3,7 +3,8 @@ import { fmt, unitProfit, warpJobText } from '../calc.js';
 import { pastRateView } from '../saleRates.js';
 import { deleteSaleRates, getIndex, toast } from '../store.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Icon, IconButton, Section, Sheet } from '../ui.jsx';
+import { Button, Icon, Link, Row, Sheet } from '../ui.jsx';
+import { List, fp, fr } from '../parts.jsx';
 
 const when = (h) => (h.date ? fmt.date(h.date) : 'no date');
 
@@ -11,7 +12,7 @@ const signed = (v, f) => (v === null || v === undefined || !isFinite(v) ? '—' 
 
 // One past sale rate on its own date: realisation at that rate with the yarn rates of that date, next to the
 // rate in use at today's yarn rates. View only.
-export function PastRateSheet({ fabric, h, inUse, rfd, onClose }) {
+export function PastRateSheet({ fabric, h, inUse, rfd, onClose, onDelete, busy }) {
   if (!h) return null;
   const idx = getIndex();
   const per = rfd ? 'RFD m' : 'm';
@@ -38,22 +39,16 @@ export function PastRateSheet({ fabric, h, inUse, rfd, onClose }) {
   ];
   const thenHead = h.date ? fmt.date(h.date) : 'This rate';
   return (
-    <Sheet open onClose={onClose} title={`${fmt.rs(h.rate)} · ${when(h)}`} footer={<Button kind="secondary" onClick={onClose}>Done</Button>}>
+    <Sheet open onClose={onClose} title={`${fmt.rs(h.rate)} · ${when(h)}`} footer={<>{onDelete && !h.virtual ? <Button kind="danger" busy={busy} onClick={() => onDelete(h)}><Icon.trash size={18} />Delete this rate</Button> : null}<Button kind="secondary" onClick={onClose}>Done</Button></>}>
       <div class="past-rate">
         <p class="past-foot past-top">Sale rate per {rfd ? 'RFD metre' : 'metre'}{h.saved ? ` · saved ${h.saved}` : ''}{h.inUse ? ' · the rate in use' : ' · a past rate'}. Realisation at this rate, with the yarn rates of {v.dated ? 'its date' : 'today (it has no sale date)'}.</p>
-        <div class="tiles">
-          <div class="tile accent">
-            <div class="t-label">With VATAV{t.vatavPct ? ` (${fmt.n(t.vatavPct, t.vatavPct % 1 ? 1 : 0)}%)` : ''}</div>
-            <div class="t-value">{fmt.pick(t.realisationNetPerPick)}</div>
-            <div class="t-sub">per pick · {fmt.rs(t.realisationNetPerM)}/{per}</div>
-          </div>
-          <div class="tile">
-            <div class="t-label">Without VATAV</div>
-            <div class="t-value">{fmt.pick(t.realisationPerPick)}</div>
-            <div class="t-sub">per pick · {fmt.rs(t.realisationPerM)}/{per}</div>
+        <div class="answer flat">
+          <div class="heroes">
+            <div><p>With VATAV{t.vatavPct ? ` (${fmt.n(t.vatavPct, t.vatavPct % 1 ? 1 : 0)}%)` : ''}</p><b>{fp(t.realisationNetPerPick)}</b><span>per pick, {fr(t.realisationNetPerM)}/{per}</span></div>
+            <div><p>Without VATAV</p><b>{fp(t.realisationPerPick)}</b><span>per pick, {fr(t.realisationPerM)}/{per}</span></div>
           </div>
         </div>
-        <div class={`notice rates-note${v.dated && (v.changed || early.length || jobMoved) ? ' temp-note' : ''}`} data-past-note>
+        <div class={v.dated && (v.changed || early.length || jobMoved) ? 'notice' : 'note'} data-past-note>
           <span>
             {!v.dated
               ? 'This rate has no sale date, so today’s yarn rates are used.'
@@ -117,6 +112,7 @@ export function PastRateSheet({ fabric, h, inUse, rfd, onClose }) {
 export function SaleRatesSection({ fabric, hist, rfd }) {
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(null);
+  const [all, setAll] = useState(false);
   if (!hist.length) return null;
   const per = rfd ? 'RFD m' : 'm';
   const real = hist.filter((h) => !h.virtual);
@@ -145,35 +141,24 @@ export function SaleRatesSection({ fabric, hist, rfd }) {
     }
   }
 
+  const shown = all ? hist : hist.slice(0, 2);
   return (
-    <Section
-      id="sec-sale-rates"
-      header="Sale rate history"
-      footer="Every price change is kept as its own row. Tap a rate to see its realisation at the yarn rates of its date. Delete the rate in use and the next older one applies, for everyone."
-    >
-      {!inUse ? (
-        <div class="row"><div class="row-main"><div class="row-label">No selling price set</div><div class="row-sub">Add one with Edit, or tap a rate below to see its realisation.</div></div></div>
-      ) : null}
-      {hist.map((h) => (
-        <div class="row row-split">
-          <button type="button" class="row-main row-tap" aria-label={`See realisation at ${fmt.rs(h.rate)} from ${when(h)}${h.saved ? `, saved ${h.saved}` : ''}${h.inUse ? ', in use' : ''}`} onClick={() => setView(h.id)}>
-            <div class="row-label">{fmt.rs(h.rate)} / {per}</div>
-            <div class="row-sub">From {when(h)}{h.saved ? ` · saved ${h.saved}` : ''}{h.inUse ? ' · in use' : ''}{h.virtual ? ' · the fabric’s price, not in the history' : ''}</div>
+    <section class="section" id="sec-sale-rates">
+      <div class="sec-h"><h2>Sale rate history</h2>{hist.length > 2 ? <Link onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${hist.length}`}</Link> : null}</div>
+      <List>
+        {!inUse ? <Row label="No sale rate set" sub="Add one in Edit, or tap a rate below to see its realisation." /> : null}
+        {shown.map((h) => (
+          <button type="button" class="row" aria-label={`See realisation at ${fmt.rs(h.rate)} from ${when(h)}${h.saved ? `, saved ${h.saved}` : ''}${h.inUse ? ', in use' : ''}`} onClick={() => setView(h.id)}>
+            <span class="row-main"><span class="row-label">{fmt.rs(h.rate)} / {per}</span><span class="row-sub">from {when(h)}{h.saved ? `, saved ${h.saved}` : ''}{h.virtual ? ', the fabric’s price, not in the history' : ''}</span></span>
+            {h.inUse ? <span class="row-value">in use</span> : null}
+            <span class="row-chevron"><Icon.next size={16} /></span>
           </button>
-          <span class="row-chevron"><Icon.chevron size={13} /></span>
-          {h.virtual ? null : (
-            <IconButton label={`Delete sale rate from ${when(h)}`} disabled={busy} onClick={() => remove([h])}>
-              <span class="bad"><Icon.trash size={20} /></span>
-            </IconButton>
-          )}
-        </div>
-      ))}
-      {older.length > 1 ? (
-        <button type="button" class="add-row danger" disabled={busy} onClick={() => remove(older)}>
-          <Icon.trash size={20} />Delete older rates
-        </button>
-      ) : null}
-      <PastRateSheet fabric={fabric} h={viewed} inUse={inUse} rfd={rfd} onClose={() => setView(null)} />
-    </Section>
+        ))}
+        {all && older.length > 1 ? (
+          <button type="button" class="add-row danger" disabled={busy} onClick={() => remove(older)}><Icon.trash size={18} />Delete older rates</button>
+        ) : null}
+      </List>
+      <PastRateSheet fabric={fabric} h={viewed} inUse={inUse} rfd={rfd} busy={busy} onDelete={(h) => remove([h])} onClose={() => setView(null)} />
+    </section>
   );
 }

@@ -121,8 +121,8 @@ describe('Export sheet: Unit-wise is the sixth switch', () => {
   it('folded label counts six; footer says no unit-wise figures', async () => {
     window.location.hash = '#/fabric/f_crepe';
     render(<App />);
-    await screen.findByText('Finishing · RFD');
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await screen.findByText('What each unit earns');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await screen.findByText('PDF spec sheet');
     fireEvent.click(screen.getByRole('button', { name: 'Detailed' }));
     fireEvent.click(await screen.findByText('Advanced'));

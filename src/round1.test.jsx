@@ -21,6 +21,7 @@ beforeEach(async () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -67,10 +68,10 @@ describe('A1: Cancel asks before throwing away changes', () => {
   });
 
   it('yarn and unit editors ask as well', async () => {
-    await open('#/yarn/y_fdy75');
+    await open('#/yarn/y_fdy75/edit');
     const fields = await screen.findAllByRole('textbox');
     fireEvent.input(fields[0], { target: { value: 'Changed yarn' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await answer(false)).toBe('Discard changes?');
     cleanup();
     await open('#/unit/u_2/edit');
@@ -82,11 +83,6 @@ describe('A1: Cancel asks before throwing away changes', () => {
 });
 
 describe('A5, B8: small fixes', () => {
-  it('Production centre note no longer mentions "all" figures', async () => {
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Production centre');
-    expect(document.body.textContent).not.toContain("'all' is for every loom");
-  });
 
   it('icon buttons show their name on hover', async () => {
     await open('#/fabrics');
@@ -104,35 +100,31 @@ describe('A6: Planner tiles say when they cover only part of the plan', () => {
     expect(partOf(0, 0)).toBe('');
   });
 
-  it('the note comes before the tiles, and partial tiles say "10 of 20 looms"', async () => {
+  it('what is left out is in "things to fix", and partial figures say "10 of 20 looms"', async () => {
     await resetDemo();
     local.remove('fm.planner.v1');
     await open('#/planner');
     await screen.findByRole('heading', { name: 'Planner' });
     const add = async (group, name) => {
       fireEvent.click(screen.getByRole('button', { name: `Add a quality to ${group}` }));
-      fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) }));
+      fireEvent.click(await screen.findByText(new RegExp(`^${name.replace(/[()]/g, '\\$&')}`), { selector: '.pick-opt' }));
+      await waitFor(() => expect(document.querySelector('.pick-opt')).toBeNull());
     };
     await add('190 cm Dobby', 'Poly Crepe 60 (RFD)');
     fireEvent.input(screen.getByLabelText('Looms Poly Crepe 60 (RFD) 190 cm Dobby'), { target: { value: '10' } });
     await add('280 cm Plain', 'Poly Crepe 60 (RFD)'); // no 280 cm RPM in master
     fireEvent.input(screen.getByLabelText('Looms Poly Crepe 60 (RFD) 280 cm Plain'), { target: { value: '10' } });
-    await screen.findByText(/Enter the loom RPM for Poly Crepe 60 \(RFD\) on 280 cm Plain/);
-    const note = document.querySelector('.notice');
-    const tiles = document.querySelector('.ptiles');
-    expect(note.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // the four headline tiles: three of them cover only part of the plan; All figures shows the rest (B3)
-    expect(document.querySelectorAll('.ptiles .t-part').length).toBe(3);
-    fireEvent.click(screen.getByRole('button', { name: /^All figures/ }));
-    const parts = [...document.querySelectorAll('.ptiles .t-part')];
-    expect(parts.length).toBeGreaterThan(3);
-    expect(parts.every((p) => p.textContent === '10 of 20 looms')).toBe(true);
-    const realTile = [...document.querySelectorAll('.ptiles .tile')].find((t) => t.textContent.startsWith('Plant realisation'));
-    expect(realTile.querySelector('.t-part').textContent).toBe('10 of 20 looms');
-    const loomsTile = [...document.querySelectorAll('.ptiles .tile')].find((t) => t.textContent.startsWith('Looms planned'));
-    expect(loomsTile.querySelector('.t-part')).toBeNull();
+    await screen.findByText(/Poly Crepe 60 \(RFD\) on 280 cm Plain has no RPM, so its 10 looms are left out/);
+    // of the four headline figures, all but Looms planned cover only part of the plan; All figures shows the rest (B3)
+    const amber = () => [...document.querySelectorAll('.plan small:not(.soft)')].map((x) => x.textContent);
+    expect(amber()).toEqual(['10 of 20 looms', '10 of 20 looms', '1 of 1 yarn short, from 10 of 20 looms']);
+    fireEvent.click(screen.getByRole('button', { name: 'All figures' }));
+    expect(amber().length).toBeGreaterThan(6);
+    expect(amber().every((t) => t.endsWith('10 of 20 looms'))).toBe(true);
+    const looms = screen.getByText('Looms planned').parentElement;
+    expect(looms.querySelector('small').textContent).toBe('44 free');
     // entering the RPM covers every loom: the amber lines go
     fireEvent.input(screen.getByLabelText('RPM Poly Crepe 60 (RFD) 280 cm Plain'), { target: { value: '650' } });
-    await waitFor(() => expect(document.querySelectorAll('.ptiles .t-part').length).toBe(0));
+    await waitFor(() => expect(amber().some((t) => t.includes('of 20 looms'))).toBe(false));
   });
 });

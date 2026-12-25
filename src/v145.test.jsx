@@ -28,6 +28,7 @@ async function open(hash, { welcomeSeen = true } = {}) {
   // storage.js keeps a memory copy too, so set the key either way
   localStorage.setItem('fm.welcome.v1', JSON.stringify(welcomeSeen ? VIDEO_ID : ''));
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -67,10 +68,11 @@ describe('TPM yarn name rule', () => {
     expect(yarnOps({ ...idx.yarnsById.y_fdy75 }, null, '', idx).ops[0].rows.length).toBe(1);
   });
 
-  it('the yarn page shows the built name and saves it; the name box is gone for TPM yarns', async () => {
+  it('the yarn form shows the built name and saves it; the name box is gone for TPM yarns', async () => {
     await open('#/yarn/new?kind=tpm');
     expect(screen.queryByLabelText('Name')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Base yarn'), { target: { value: 'y_fdy60' } });
+    fireEvent.click(screen.getByLabelText('Base yarn'));
+    fireEvent.click(await screen.findByRole('button', { name: '60D Polyester FDY' }));
     fireEvent.input(screen.getByLabelText('TPM'), { target: { value: '2200' } });
     await waitFor(() => expect(screen.getByTestId('tpm-name').textContent).toBe('60D Polyester FDY 2200 TPM S/Z'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -78,11 +80,13 @@ describe('TPM yarn name rule', () => {
       const d = JSON.parse(localStorage.getItem('fm.demo.v1'));
       expect(d.Yarns.some((y) => y.name === '60D Polyester FDY 2200 TPM S/Z' && y.kind === 'tpm')).toBe(true);
     });
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/yarn\/y_/)); // it ends on the new yarn's page
   });
 
   it('a TPM yarn needs its TPM before it saves', async () => {
     await open('#/yarn/new?kind=tpm');
-    fireEvent.change(screen.getByLabelText('Base yarn'), { target: { value: 'y_fdy60' } });
+    fireEvent.click(screen.getByLabelText('Base yarn'));
+    fireEvent.click(await screen.findByRole('button', { name: '60D Polyester FDY' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(document.body.textContent).toMatch(/Type the TPM/));
   });

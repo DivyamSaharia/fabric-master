@@ -1,65 +1,31 @@
+// Yarns (1.49.0): the list shows count and denier first with each TPM yarn under its base yarn; tapping a yarn opens a page
+// to read, and Edit is its own screen.
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { DEFAULT_TPM_DELTA, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, tpmYarnName, truthy, yarnDenier, yarnRate } from '../calc.js';
+import { DEFAULT_TPM_DELTA, baseOf, fabricCalc, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, tpmYarnName, truthy, yarnDenier, yarnRate } from '../calc.js';
 import { SIDES_PER_MACHINE, spindlesPerSide } from '../machines.js';
-import { rateLabel, yarnSub } from '../describe.js';
-import { canChat, canReview, clearTempDelta, clearTempRate, confirmRate, deleteRates, deleteYarn, getIndex, OLD_SCRIPT_REVIEW, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage, takeDraft } from '../store.js';
+import { canChat, canReview, confirmRate, deleteRates, deleteYarn, getIndex, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage, takeDraft } from '../store.js';
 import { today } from '../schema.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { Button, ChatButton, Empty, Field, FoldSection, Icon, IconButton, NavBar, NumField, Row, SearchBox, Section, Segmented, SelectField, TextButton, useWide, History } from '../ui.jsx';
+import { Button, Dock, Empty, History, Icon, IconButton, Link, NavBar, Page, Row, SearchBox, SearchPicker, Section, Segmented, TextButton, useWide } from '../ui.jsx';
+import { Box, Fd, Fixes, List, Swatch, fp } from '../parts.jsx';
+import { FixLink, coverOf, metaOf, speedFix } from './fabrics.jsx';
+import { openFix } from './fixSheets.jsx';
 import { HelpButton } from './guide.jsx';
 
-// Amber "Old rate" tag (1.36.0): a base yarn whose rate needs review, or a TPM yarn whose base yarn's does.
-function OldTag({ yarn, idx, info }) {
-  const r = rateReview(yarn, idx, info.now, info.days);
-  return r && r.needs ? <span class="badge amber tag-temp" title={`Rate ${reviewText(r)}`}>Old rate</span> : null;
-}
+// ---------- how a yarn's size is written ----------
+const denDp = (d) => (Math.abs(d - Math.round(d)) < 0.05 ? 0 : 1);
+const denText = (y, idx) => { const d = yarnDenier(y, idx); return d ? `${fmt.n(d, denDp(d))} D` : ''; };
+// "30s" for a yarn counted in Ne (a TPM yarn with no count of its own uses its base yarn's)
+const neText = (y, idx) => { const b = num(y.count) > 0 ? y : isTpm(y) ? baseOf(y, idx) : y; return b && b.count_unit === 'Ne' && num(b.count) > 0 ? `${num(b.count)}s` : ''; };
+// "75 D", or "30s (177 D)"
+export const sizeText = (y, idx) => { const n = neText(y, idx), d = denText(y, idx); return n ? `${n}${d ? ` (${d})` : ''}` : d || 'no count'; };
+// what the name does not say already
+const spec = (y) => [[y.material, y.form].filter((x) => x && !String(y.name).toLowerCase().includes(String(x).toLowerCase())).join(' '), num(y.filaments) ? `${num(y.filaments)} filaments` : '', y.lustre].filter(Boolean).join(', ');
+const usedText = (n) => (n ? `${n} ${n === 1 ? 'fabric' : 'fabrics'}` : 'not used');
+const daysText = (r) => (!r || r.days === null || r.days === undefined ? '' : r.days === 0 ? 'checked today' : `${r.days} ${r.days === 1 ? 'day' : 'days'} ago`);
 
-function YarnTable({ yarns, idx, info }) {
-  const used = {};
-  for (const l of idx.tables.FabricYarns || []) (used[l.yarn_id] ||= new Set()).add(l.fabric_id);
-  return (
-    <div class="table-wrap">
-      <table class="ftable">
-        <thead>
-          <tr>
-            <th class="txt"><span class="th">Yarn</span></th>
-            <th class="txt"><span class="th">Kind</span></th>
-            <th class="txt opt"><span class="th">Material</span></th>
-            <th><span class="th">Denier</span></th>
-            <th><span class="th">TPM</span></th>
-            <th class="txt"><span class="th">Twist</span></th>
-            <th><span class="th">Rate ₹/kg</span></th>
-            <th class="txt"><span class="th">Rate basis</span></th>
-            <th class="opt"><span class="th">Fabrics</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {yarns.map((y) => {
-            const tpm = isTpm(y);
-            const r = yarnRate(y, idx);
-            const d = yarnDenier(y, idx);
-            const open = () => go(`/yarn/${y.id}`);
-            return (
-              <tr class="click" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open(); }}>
-                <td class="txt"><div class="tname">{y.name}</div></td>
-                <td class="txt">{tpm ? 'TPM' : 'Base'}</td>
-                <td class="txt opt">{y.material || (tpm && idx.yarnsById[y.base_yarn_id] ? idx.yarnsById[y.base_yarn_id].material : '') || '—'}</td>
-                <td>{d ? fmt.n(d, d % 1 ? 1 : 0) : '—'}</td>
-                <td>{tpm && num(y.tpm) ? fmt.int(num(y.tpm)) : '—'}</td>
-                <td class="txt">{tpm ? y.twist || '—' : '—'}</td>
-                <td class="strong">{r ? fmt.n(r.rate, 2) : '—'}{r && r.temp ? <span class="badge amber tag-temp">Temp</span> : null}<OldTag yarn={y} idx={idx} info={info} /></td>
-                <td class="txt muted">{!r ? 'No rate' : r.tpmTemp ? `temporary${r.masterRate !== null ? `, master ${fmt.rate(r.masterRate)}` : ''}` : r.delta !== undefined ? `base ${fmt.rate(r.baseRate)}${r.temp ? ' (temp)' : ''} + ${fmt.rate(r.delta)}` : r.temp ? `temporary${r.masterRate !== null ? `, master ${fmt.rate(r.masterRate)}` : ''}` : r.date ? `from ${r.date}` : ''}</td>
-                <td class="opt">{used[y.id] ? used[y.id].size : 0}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
+// ---------------- list ----------------
 export function YarnList() {
   const st = useStore();
   const idx = getIndex();
@@ -67,44 +33,184 @@ export function YarnList() {
   const [kind, setKind] = useState('all');
   const [search, setSearch] = useState('');
   const info = reviewInfo(idx);
-  const yarns = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (st.tables.Yarns || [])
-      .filter((y) => (kind === 'all' ? true : kind === 'tpm' ? isTpm(y) : !isTpm(y)))
-      .filter((y) => !q || [y.name, y.material, y.form].filter(Boolean).join(' ').toLowerCase().includes(q))
-      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  }, [st.tables, kind, search]);
+  const all = st.tables.Yarns || [];
+  const q = search.trim().toLowerCase();
+  const groups = useMemo(() => {
+    const by = (a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true });
+    const kids = {};
+    for (const y of all) if (isTpm(y)) (kids[y.base_yarn_id] ||= []).push(y);
+    const hit = (y) => !q || [y.name, y.material, y.form].filter(Boolean).join(' ').toLowerCase().includes(q);
+    const out = all.filter((y) => !isTpm(y)).sort(by).map((y) => ({ y, kids: kind === 'base' ? [] : (kids[y.id] || []).slice().sort((a, b) => (num(a.tpm) ?? 0) - (num(b.tpm) ?? 0) || by(a, b)) }));
+    // a TPM yarn whose base yarn is gone still shows, on its own
+    const lost = kind === 'base' ? [] : all.filter((y) => isTpm(y) && !all.some((b) => b.id === y.base_yarn_id)).sort(by).map((y) => ({ y, kids: [] }));
+    return [...out, ...lost].filter((g) => (kind !== 'tpm' || g.kids.length || isTpm(g.y)) && (hit(g.y) || g.kids.some(hit)));
+  }, [st.tables, kind, q]);
+  const used = useMemo(() => {
+    const m = {};
+    for (const l of idx.tables.FabricYarns || []) if (idx.fabricsById[l.fabric_id]) (m[l.yarn_id] ||= new Set()).add(l.fabric_id);
+    return m;
+  }, [idx]);
+  // a base yarn counts the fabrics it reaches through its TPM yarns too
+  const reach = (g) => new Set([g.y, ...all.filter((z) => isTpm(z) && z.base_yarn_id === g.y.id)].flatMap((y) => [...(used[y.id] || [])])).size;
+  const trying = (r) => (r && r.temp ? <span class="badge amber tag-temp">trying</span> : null);
   return (
-    <div>
-      <NavBar large title="Yarns" left={<HelpButton screen="yarns" />} right={<><ChatButton /><IconButton label="Add yarn" onClick={() => go(`/yarn/new${kind === 'tpm' ? '?kind=tpm' : ''}`)}><Icon.plus size={26} /></IconButton></>} />
-      <div class="stack flush">
-        <SearchBox value={search} onInput={setSearch} placeholder="Search yarns" />
-        <div class="pad"><Segmented small label="Yarn kind" options={[{ value: 'all', label: 'All' }, { value: 'base', label: 'Base' }, { value: 'tpm', label: 'TPM' }]} value={kind} onChange={setKind} /></div>
-      </div>
-      {info.list.count ? (
-        <div class="group rv-entry">
-          <Row label="Yarn rates to review" sub={`Not checked in the last ${info.days} days`} value={<span class="count-pill">{info.list.count}</span>} chevron onClick={() => go('/yarns/review')} />
+    <Page>
+      <NavBar
+        large
+        title="Yarns"
+        sub={wide ? `${all.length} yarns` : null}
+        right={<><HelpButton screen="yarns" />{wide
+          ? <button type="button" class="btn sm" onClick={() => go(`/yarn/new${kind === 'tpm' ? '?kind=tpm' : ''}`)}><Icon.plus size={18} />New yarn</button>
+          : <IconButton solid label="New yarn" onClick={() => go(`/yarn/new${kind === 'tpm' ? '?kind=tpm' : ''}`)}><Icon.plus /></IconButton>}</>}
+      >
+        <div class="find">
+          <SearchBox value={search} onInput={setSearch} placeholder="Search yarns" />
+          <Segmented label="Yarn kind" options={[{ value: 'all', label: 'All' }, { value: 'base', label: 'Base' }, { value: 'tpm', label: 'TPM' }]} value={kind} onChange={setKind} />
         </div>
+      </NavBar>
+      {info.list.count ? (
+        <button type="button" class="due" onClick={() => go('/yarns/review')}><Icon.warn /><span><b>{info.list.count} yarn {info.list.count === 1 ? 'rate' : 'rates'} to check</b><small>Not checked in the last {info.days} days</small></span><Icon.next size={18} /></button>
       ) : null}
-      <div class="list-meta"><span>{yarns.length} yarns</span><span>{wide ? 'Click a yarn to edit it or its rate' : 'Rate'}</span></div>
-      {yarns.length ? (
-        wide ? (
-          <YarnTable yarns={yarns} idx={idx} info={info} />
-        ) : (
-          <div class="group">
-            {yarns.map((y) => {
-              const r = rateLabel(y, idx);
-              return <Row label={y.name} sub={<>{yarnSub(y, idx)}{r.basis ? <span class="row-basis">{r.basis}</span> : null}</>} value={<span class="strong">{r.value}{r.temp ? <span class="badge amber tag-temp">Temp</span> : null}<OldTag yarn={y} idx={idx} info={info} /></span>} valueSub={r.sub} onClick={() => go(`/yarn/${y.id}`)} />;
+      {groups.length ? (
+        <>
+          <div class="lh"><span>{groups.length} base {groups.length === 1 ? 'yarn' : 'yarns'}{kind === 'base' ? '' : ', with TPM yarns below'}</span><span>₹ a kg</span></div>
+          <div class="ygrid">
+            {groups.map((g) => {
+              const { y } = g, r = rateReview(y, idx, info.now, info.days), rate = yarnRate(y, idx);
+              return (
+                <div class="list yg">
+                  <Row label={y.name} strong sub={<><span class="cnt">{sizeText(y, idx)}</span>{[spec(y), usedText(isTpm(y) ? (used[y.id] || new Set()).size : reach(g))].filter(Boolean).join(', ')}</>}
+                    value={<>{rate ? fmt.rate(rate.rate) : '—'}{trying(rate)}</>} valueSub={!rate ? 'no rate' : r && r.needs ? <span class="warnt">{r.status === 'future' ? 'future date' : r.status === 'nodate' ? 'no date' : `${r.days} days old`}</span> : daysText(r)} chevron onClick={() => go(`/yarn/${y.id}`)} />
+                  {g.kids.map((z) => {
+                    const zr = yarnRate(z, idx), n = (used[z.id] || new Set()).size;
+                    return (
+                      <button type="button" class="row kid" aria-label={z.name} onClick={() => go(`/yarn/${z.id}`)}>
+                        <span class="row-main"><span class="row-label">{num(z.tpm) ? num(z.tpm) : 'no'} TPM {z.twist}</span><span class="row-sub"><span class="cnt">{sizeText(z, idx)}</span>+{fmt.rate(tpmDelta(z))} twisting, {usedText(n)}</span></span>
+                        <span class="row-value">{zr ? fmt.rate(zr.rate) : '—'}{trying(zr)}</span>
+                        <span class="row-chevron"><Icon.next size={16} /></span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
             })}
           </div>
-        )
+        </>
       ) : (
-        <Empty title={(st.tables.Yarns || []).length ? 'No yarns match' : 'No yarns yet'} text="Base yarns first; TPM yarns are made from a base yarn." action={<div class="btn-narrow"><Button onClick={() => go('/yarn/new')}>Add yarn</Button></div>} />
+        <Empty title={st.status.loading ? 'Loading…' : all.length ? 'No yarn matches' : 'No yarns yet'} text={all.length ? 'Try part of the name, such as 75D.' : 'Base yarns first; TPM yarns are made from a base yarn.'} action={<Button onClick={() => go('/yarn/new')}>Add yarn</Button>} />
       )}
-    </div>
+    </Page>
   );
 }
 
+// ---------------- a yarn, to read ----------------
+// The base rate over time, as steps: a rate holds until the next one.
+function Spark({ rows }) {
+  const p = rows.filter((r) => num(r.rate) !== null && /^\d{4}-/.test(String(r.effective_date || ''))).map((r) => ({ v: num(r.rate), t: Date.parse(String(r.effective_date).slice(0, 10)) })).reverse();
+  if (p.length < 2) return null;
+  const lo = Math.min(...p.map((z) => z.v)), hi = Math.max(...p.map((z) => z.v)), t0 = p[0].t, t1 = Math.max(Date.parse(today()), p[p.length - 1].t);
+  const X = (t) => 6 + ((t - t0) / (t1 - t0 || 1)) * 288, Y = (v) => 52 - ((v - lo) / (hi - lo || 1)) * 40;
+  let d = `M${X(p[0].t).toFixed(1)} ${Y(p[0].v).toFixed(1)}`;
+  for (const z of p.slice(1)) d += `H${X(z.t).toFixed(1)}V${Y(z.v).toFixed(1)}`;
+  d += `H${X(t1).toFixed(1)}`;
+  return <svg class="spark" viewBox="0 0 300 64" role="img" aria-label={`Rate went from ${fmt.rate(p[0].v)} to ${fmt.rate(p[p.length - 1].v)}`}><path d={d} fill="none" stroke="currentColor" stroke-width="2.5" />{p.map((z) => <circle cx={X(z.t)} cy={Y(z.v)} r="3.5" fill="currentColor" />)}</svg>;
+}
+
+export function YarnPage({ id }) {
+  const st = useStore();
+  const idx = getIndex();
+  const [busy, setBusy] = useState(false);
+  const [allUses, setAllUses] = useState(false);
+  const y = idx.yarnsById[id];
+  if (!y) {
+    return (
+      <Page>
+        <NavBar title="Yarn" backLabel="Yarns" backTo="/yarns" />
+        <Empty title={st.status.loading ? 'Loading…' : 'Yarn not found'} text={st.status.loading ? '' : 'It may have been deleted.'} />
+      </Page>
+    );
+  }
+  const tpm = isTpm(y), base = tpm ? baseOf(y, idx) : y;
+  const info = reviewInfo(idx);
+  const r = rateReview(y, idx, info.now, info.days);
+  const rate = yarnRate(y, idx);
+  const history = base ? idx.ratesByYarn[base.id] || [] : [];
+  const { uses, children } = yarnFabricUses(id, idx);
+  const direct = new Set(uses.filter((u) => !u.via).map((u) => u.fabric.id)), through = new Set(uses.filter((u) => u.via).map((u) => u.fabric.id));
+  const nAll = new Set([...direct, ...through]).size;
+  const run = (fn, done) => async () => {
+    setBusy(true);
+    try {
+      await fn();
+      toast(done);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+    setBusy(false);
+  };
+  const same = base && r && r.needs && r.status !== 'future' && r.status !== 'norate';
+  const shown = allUses ? uses : uses.slice(0, 12);
+  return (
+    <Page cls="k-narrow">
+      <NavBar title={y.name} sub={tpm ? (base ? `Twisted from ${base.name}` : 'Base yarn not set') : [y.material, y.form].filter(Boolean).join(' ') || 'Base yarn'} backLabel="Yarns" backTo="/yarns"
+        right={<><HelpButton screen="yarns" /><IconButton label="Edit" onClick={() => go(`/yarn/${id}/edit`)}><Icon.edit /></IconButton></>} />
+      <div class="answer flat">
+        <dl class="yf">
+          {neText(y, idx) ? <div><dt>Count</dt><dd>{neText(y, idx)} Ne</dd></div> : null}
+          <div><dt>Denier</dt><dd>{denText(y, idx) || 'not set'}</dd></div>
+          {tpm ? <div><dt>TPM</dt><dd>{num(y.tpm) ? num(y.tpm) : 'not set'}</dd></div> : num(y.filaments) ? <div><dt>Filaments</dt><dd>{num(y.filaments)}</dd></div> : null}
+          {tpm ? <div><dt>Twist</dt><dd>{y.twist || '—'}</dd></div> : y.lustre ? <div><dt>Lustre</dt><dd>{y.lustre}</dd></div> : null}
+        </dl>
+        <p>Rate in use, ₹ a kg{rate && rate.temp ? ' (trying, not saved)' : ''}</p>
+        <div class="hero"><b>{rate ? fmt.rate(rate.rate) : '—'}</b><span>{!rate ? (tpm ? 'the base yarn has no rate yet' : 'no rate yet') : tpm ? `${fmt.rate(rate.baseRate)} base + ${fmt.rate(rate.delta)} twisting` : rate.temp ? `master ${rate.masterRate === null ? 'not set' : fmt.rate(rate.masterRate)}` : rate.date ? `since ${fmt.date(rate.date)}` : 'no date'}</span></div>
+        {tpm ? null : <Spark rows={history} />}
+        {base ? (
+          <div class="da">
+            {same && canReview() ? <button type="button" class="btn ghost" disabled={busy} onClick={run(() => confirmRate(base.id), 'Rate checked')}>Same rate</button> : null}
+            <button type="button" class="btn lime" onClick={() => openFix({ kind: 'rate', id: base.id })}>{tpm ? 'New base rate' : 'New rate'}</button>
+          </div>
+        ) : null}
+      </div>
+      <Fixes items={r && r.needs ? [{ t: `${tpm ? `The rate of ${base.name}` : 'This rate'} ${r.status === 'future' ? 'is dated after today' : r.status === 'nodate' ? 'has no date' : `was ${reviewText(r)}`}`, ...(r.status === 'future' ? { a: 'Edit', run: () => go(`/yarn/${base.id}/edit`) } : {}) }] : []} />
+      {!tpm ? (
+        <Section header="Rate history" footer={history.length ? 'The latest rate is the one in use. Delete one from Edit.' : null}>
+          {history.map((h, i) => (
+            <Row label={`${fmt.rate(num(h.rate))} / kg`} sub={<>from {fmt.day(h.effective_date) || 'no date'}{h.reviewed_on ? `, checked ${fmt.day(h.reviewed_on)}${h.reviewed_by ? ` by ${h.reviewed_by}` : ''}` : ''}</>} value={i === 0 ? 'in use' : undefined}>
+              {h.reviewed_on ? <Link disabled={busy} onClick={async () => {
+                if (!(await askConfirm({ title: 'Remove this check?', text: `The rate counts from ${fmt.date(h.effective_date) || 'no date'} again, so it may need checking at once.`, yes: 'Remove check' }))) return;
+                await run(() => setRateCheck(h.id, ''), 'Check removed')();
+              }}>Remove check</Link> : null}
+            </Row>
+          ))}
+          {!history.length ? <Row label="No rate yet" sub="Fabrics using it can't be costed until it has one." /> : null}
+        </Section>
+      ) : null}
+      {!tpm && children.length ? (
+        <Section header="TPM yarns made from it">
+          {children.map((c) => <Row label={`${num(c.tpm) ? num(c.tpm) : 'no'} TPM ${c.twist || ''}`} sub={`+${fmt.rate(tpmDelta(c))} twisting, ${usedText(new Set(uses.filter((u) => u.via && u.via.id === c.id).map((u) => u.fabric.id)).size)}`} value={fmt.rate((yarnRate(c, idx) || { rate: null }).rate)} chevron onClick={() => go(`/yarn/${c.id}`)} />)}
+        </Section>
+      ) : null}
+      {tpm ? <TpmProduction yarn={y} idx={idx} /> : null}
+      <Section header={nAll ? `Used in ${usedText(nAll)}` : 'Not used in any fabric'} footer={direct.size && through.size ? `${usedText(direct.size)} directly, ${through.size} through its TPM yarns.` : null}>
+        {shown.map((u) => {
+          const c = fabricCalc(u.fabric, idx);
+          return (
+            <button type="button" class="row frow" onClick={() => go(`/fabric/${u.fabric.id}`)}>
+              <Swatch fabric={u.fabric} ends={c.totalEnds} size={36} photo={coverOf(u.fabric.id, idx)} />
+              <span class="row-main"><span class="row-label f-name">{u.fabric.name}</span><span class="row-sub">{sideText(u.sides)}{u.via ? `, through ${num(u.via.tpm) ? `${num(u.via.tpm)} TPM ${u.via.twist || ''}` : u.via.name}` : ''} · {metaOf(u.fabric, c)}</span></span>
+              <span class="row-value f-val">{fp(c.realisationNetPerPick)}</span>
+            </button>
+          );
+        })}
+        {uses.length > shown.length ? <button type="button" class="add-row" onClick={() => setAllUses(true)}>Show all {uses.length}</button> : null}
+        {!uses.length ? <Row label="No fabric uses it" sub={children.length ? 'Not directly, nor through its TPM yarns.' : undefined} /> : null}
+      </Section>
+      <History row={y} added what="yarn" />
+    </Page>
+  );
+}
+
+// ---------------- add and edit ----------------
 const blankYarn = (kind) => ({ name: '', kind, base_yarn_id: '', material: '', form: '', count: '', count_unit: 'D', filaments: '', lustre: '', tpm: '', twist: 'S/Z', tpm_delta: String(DEFAULT_TPM_DELTA), notes: '' });
 
 export function YarnEdit({ id, query }) {
@@ -112,10 +218,10 @@ export function YarnEdit({ id, query }) {
   const existing = id && id !== 'new' ? getIndex().yarnsById[id] : null;
   if (id && id !== 'new' && !existing) {
     return (
-      <div>
+      <Page>
         <NavBar title="Yarn" backLabel="Yarns" backTo="/yarns" />
         <Empty title={st.status.loading ? 'Loading…' : 'Yarn not found'} />
-      </div>
+      </Page>
     );
   }
   return <YarnEditForm key={`${id || 'new'}${query.kind || ''}`} id={id} query={query} />;
@@ -147,10 +253,10 @@ function YarnEditForm({ id, query }) {
   const up = (k) => (v) => setY((x) => ({ ...x, [k]: v }));
   if (id && id !== 'new' && !existing) {
     return (
-      <div>
+      <Page>
         <NavBar title="Yarn" backLabel="Yarns" backTo="/yarns" />
         <Empty title="Yarn not found" />
-      </div>
+      </Page>
     );
   }
   const tpm = y.kind === 'tpm';
@@ -224,7 +330,7 @@ function YarnEditForm({ id, query }) {
       }
       const yid = await saveYarn(row, rateChanged ? num(rate) : null, rateDate, { draft: { y, rate, rateDate } });
       allowLeave();
-      if (existing) back('/yarns');
+      if (existing) back(`/yarn/${yid}`);
       else replace(`/yarn/${yid}`);
     } catch (e) {
       toast(e.message, 'error');
@@ -232,180 +338,103 @@ function YarnEditForm({ id, query }) {
     setBusy(false);
   }
 
+  const rateNow = tpm ? (baseRate ? baseRate.rate + delta : null) : num(rate);
+  const shownDenier = yarnDenier({ ...y, kind: tpm ? 'tpm' : 'base' }, idx);
+  const need = [!tpm && !String(y.name || '').trim() ? 'name' : null, tpm && !y.base_yarn_id ? 'base yarn' : null, tpm && !(num(y.tpm) > 0) ? 'TPM' : null].filter(Boolean);
   return (
-    <div>
+    <Page form cls="k-edit">
       <NavBar
-        title={existing ? existing.name : 'New yarn'}
-        left={<TextButton onClick={() => back('/yarns')}>{existing ? 'Back' : 'Cancel'}</TextButton>}
-        right={<TextButton bold onClick={save} disabled={busy} title="Save (Ctrl+S)">{busy ? 'Saving…' : 'Save'}</TextButton>}
+        title={existing ? `Edit ${existing.name}` : 'New yarn'}
+        left={<TextButton onClick={() => back(existing ? `/yarn/${id}` : '/yarns')}>Cancel</TextButton>}
+        right={<><HelpButton screen="edit-yarn" /><button type="button" class="btn sm" onClick={save} disabled={busy} title="Save (Ctrl+S)">{busy ? 'Saving…' : 'Save'}</button></>}
       />
-      {!existing ? <div class="pad mt8"><Segmented label="Yarn kind" options={[{ value: 'base', label: 'Base yarn' }, { value: 'tpm', label: 'TPM yarn' }]} value={y.kind} onChange={(k) => setY({ ...y, kind: k })} /></div> : null}
-
-      <Section header={tpm ? 'TPM yarn' : 'Base yarn'} footer={tpm ? 'The name is built from the base yarn, TPM and twist.' : 'Only the name is required.'}>
-        {tpm ? <SelectField label="Base yarn" required value={y.base_yarn_id} onChange={up('base_yarn_id')} options={baseOptions} /> : null}
-        {tpm ? (
-          <Row label="Name" value={<span class="strong tpm-name" data-testid="tpm-name">{builtName || '—'}</span>} valueSub={builtName ? null : 'choose the base yarn and type the TPM'} />
-        ) : (
-          <Field label="Name" required value={y.name} onInput={up('name')} placeholder="e.g. 75D Polyester FDY" />
-        )}
-        {!tpm ? (
-          <>
-            <Field label="Material" value={y.material} onInput={up('material')} placeholder="Polyester" />
-            <Field label="Form" value={y.form} onInput={up('form')} placeholder="FDY, DTY, spun" />
-          </>
-        ) : null}
-      </Section>
-
-      {tpm ? (
-        <Section header="Twist">
-          <NumField label="TPM" required value={y.tpm} onInput={up('tpm')} />
-          <div class="row">
-            <div class="row-main"><div class="row-label">Twist direction</div></div>
-            <div class="seg-twist"><Segmented small label="Twist direction" options={['S', 'Z', 'S/Z']} value={y.twist || 'S/Z'} onChange={up('twist')} /></div>
-          </div>
-        </Section>
-      ) : null}
-
-      <Section header="Count and rate" footer={tpm ? 'Rate = base yarn rate + delta.' : null} guide={tpm ? 'yarns' : undefined}>
-        <div class="row">
-          <div class="row-main"><div class="row-label">Count</div></div>
-          <div class="count-pair">
-            <label class="mini wide2"><input inputmode="decimal" value={y.count ?? ''} placeholder={tpm && baseDenier ? fmt.n(baseDenier, 0) : ''} onInput={(e) => up('count')(e.currentTarget.value)} aria-label="Count" /></label>
-            <div class="flex2"><Segmented small label="Count unit" options={[{ value: 'D', label: 'D' }, { value: 'Ne', label: 'Ne' }]} value={y.count_unit || 'D'} onChange={up('count_unit')} /></div>
-          </div>
+      {!existing ? <div class="mt8"><Segmented label="Yarn kind" options={[{ value: 'base', label: 'Base yarn' }, { value: 'tpm', label: 'TPM yarn' }]} value={y.kind} onChange={(k) => setY({ ...y, kind: k })} /></div> : null}
+      <section class="section">
+        <h2>{tpm ? 'TPM yarn' : 'Base yarn'}</h2>
+        <div class="card pad">
+          {tpm ? (
+            <>
+              <Fd col label="Twisted from"><SearchPicker label="Base yarn" title="Choose the base yarn" placeholder="Choose a base yarn" searchHint="Search base yarns" value={y.base_yarn_id} options={baseOptions} onChange={up('base_yarn_id')} /></Fd>
+              <Fd label="TPM"><Box label="TPM" whole value={y.tpm} ph="0" onInput={up('tpm')} /></Fd>
+              <Fd label="Twist"><Segmented label="Twist direction" options={['S', 'Z', 'S/Z']} value={y.twist || 'S/Z'} onChange={up('twist')} /></Fd>
+              <p class="note">{builtName ? <>Its name will be <b class="tpm-name" data-testid="tpm-name">{builtName}</b>.</> : <>The app builds the name from the base yarn, TPM and twist. <span data-testid="tpm-name">—</span></>}</p>
+            </>
+          ) : (
+            <>
+              <Fd col label="Name" hint={usage.tpmChildren ? 'TPM yarns made from it are renamed too' : null}><Box text label="Name" value={y.name} ph="e.g. 75D Polyester FDY" onInput={up('name')} /></Fd>
+              <Fd label="Material"><Box text label="Material" value={y.material} ph="Polyester" onInput={up('material')} /></Fd>
+              <Fd label="Form"><Box text label="Form" value={y.form} ph="FDY, DTY, spun" onInput={up('form')} /></Fd>
+            </>
+          )}
         </div>
-        {!tpm ? (
-          <>
-            <NumField label="Filaments" value={y.filaments} onInput={up('filaments')} placeholder="optional" />
-            <Field label="Lustre" value={y.lustre} onInput={up('lustre')} placeholder="SD, BR, FD" />
-          </>
-        ) : null}
-        {tpm ? (
-          <>
-            <NumField label="Delta" hint="added to base rate, per kg" prefix="₹" value={y.tpm_delta} onInput={up('tpm_delta')} placeholder={String(DEFAULT_TPM_DELTA)} />
-            <Row label="Rate" value={<span class="strong">{baseRate ? `${fmt.rate(baseRate.rate + delta)} / kg` : '—'}</span>} valueSub={baseRate ? `base ${fmt.rate(baseRate.rate)}${baseRate.temp ? ' (temp)' : ''} + delta ${fmt.rate(delta)}` : base ? 'base yarn has no rate yet' : 'choose the base yarn'} />
-            {tempDeltaNow !== null ? (
-              <Row label="Temporary delta" sub="This device only, typed on a fabric page. Screens and files use it instead of the delta above." value={<span class="strong">{fmt.rate(tempDeltaNow)}/kg <span class="badge amber tag-temp">Temp</span></span>}>
-                <div class="temp-actions"><TextButton onClick={() => clearTempDelta(existing.id)}>Reset</TextButton></div>
-              </Row>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <NumField label="Rate" hint="per kg" prefix="₹" value={rate} onInput={setRate} />
-            {tempNow !== null ? (
-              <Row label="Temporary rate" sub="This device only. Screens and files use it instead of the rate above." value={<span class="strong">{fmt.rate(tempNow)}/kg <span class="badge amber tag-temp">Temp</span></span>}>
-                <div class="temp-actions"><TextButton onClick={() => clearTempRate(existing.id)}>Reset</TextButton></div>
-              </Row>
-            ) : null}
-            {rateChanged ? <Field label="Rate from" type="date" value={rateDate} max={today()} onInput={setRateDate} /> : null}
-            {existing ? <ReviewStrip yarn={existing} idx={idx} /> : null}
-          </>
-        )}
-        {tpm && existing ? <ReviewStrip yarn={existing} idx={idx} /> : null}
-      </Section>
-
-      {tpm && existing ? <TpmProduction yarn={{ ...existing, ...y }} idx={idx} /> : null}
-
+      </section>
+      <section class="section">
+        <h2>Count</h2>
+        <div class="card pad">
+          <Fd label="Count" hint={tpm ? 'blank uses the base yarn’s' : null}><div class="pair"><Box label="Count" value={y.count} ph={tpm && baseDenier ? fmt.n(baseDenier, 0) : '0'} onInput={up('count')} /><Segmented label="Count unit" options={[{ value: 'D', label: 'D' }, { value: 'Ne', label: 'Ne' }]} value={y.count_unit || 'D'} onChange={up('count_unit')} /></div></Fd>
+          {tpm ? null : (
+            <>
+              <Fd label="Filaments"><Box label="Filaments" whole value={y.filaments} ph="optional" onInput={up('filaments')} /></Fd>
+              <Fd label="Lustre"><Box text label="Lustre" value={y.lustre} ph="SD, BR, FD" onInput={up('lustre')} /></Fd>
+            </>
+          )}
+        </div>
+      </section>
+      <section class="section">
+        <h2>Rate</h2>
+        <div class="card pad">
+          {tpm ? (
+            <Fd label="Twisting delta" hint="added to the base rate"><Box label="Delta" value={y.tpm_delta} pre="₹" post="/kg" ph={String(DEFAULT_TPM_DELTA)} onInput={up('tpm_delta')} /></Fd>
+          ) : (
+            <>
+              <Fd label="Rate" hint={current ? `now ${fmt.rate(current.rate)}` : 'optional'}><Box label="Rate" value={rate} pre="₹" post="/kg" ph="0" onInput={setRate} /></Fd>
+              {rateChanged ? <Fd label="Rate from"><Box date label="Rate from" value={rateDate} max={today()} onInput={setRateDate} /></Fd> : null}
+            </>
+          )}
+          {tempNow !== null || tempDeltaNow !== null ? <p class="note warnt">A tried figure of {fmt.rate(tempNow !== null ? tempNow : tempDeltaNow)} is on for this yarn on this device. It is not saved here.</p> : null}
+        </div>
+      </section>
       {history.length ? (
-        <Section header={tpm ? 'Old TPM rates (not used)' : 'Rate history'} footer={tpm ? 'Entered before rates moved to base rate plus delta. They are no longer used and can be deleted.' : 'The latest rate is the one in use. Delete it and the next older rate applies.'}>
-          {history.map((r, i) => (
-            <div class="row">
-              <div class="row-main">
-                <div class="row-label">{fmt.rate(num(r.rate))} / kg</div>
-                <div class="row-sub">From {fmt.day(r.effective_date) || 'no date'}{i === 0 && !tpm ? ' · in use' : ''}{!tpm && r.reviewed_on ? ` · checked ${fmt.day(r.reviewed_on)}${r.reviewed_by ? ` by ${r.reviewed_by}` : ''}` : ''}</div>
-                {!tpm && r.reviewed_on ? (
-                  <button type="button" class="rv-link" disabled={busy} onClick={async () => {
-                    if (!(await askConfirm({ title: 'Remove this check?', text: `The rate counts from ${fmt.date(r.effective_date) || 'no date'} again, so it may need review at once.`, yes: 'Remove check' }))) return;
-                    setBusy(true);
-                    try {
-                      await setRateCheck(r.id, '');
-                      toast('Check removed');
-                    } catch (e) {
-                      toast(e.message, 'error');
-                    }
-                    setBusy(false);
-                  }}>Remove check</button>
-                ) : null}
-              </div>
-              <IconButton label={`Delete rate from ${String(r.effective_date || '').slice(0, 10)}`} disabled={busy} onClick={() => removeRates([r])}>
-                <span class="bad"><Icon.trash size={20} /></span>
-              </IconButton>
-            </div>
-          ))}
-          {history.length > 1 && !tpm ? (
-            <button type="button" class="add-row danger" disabled={busy} onClick={() => removeRates(history.slice(1))}>
-              <Icon.trash size={20} />Delete older rates
-            </button>
-          ) : null}
-        </Section>
+        <section class="section">
+          <h2>{tpm ? 'Old TPM rates (not used)' : 'Rate history'}</h2>
+          <List>
+            {history.map((r, i) => (
+              <Row label={`${fmt.rate(num(r.rate))} / kg`} sub={`From ${fmt.day(r.effective_date) || 'no date'}${i === 0 && !tpm ? ', in use' : ''}`} value={<IconButton label={`Delete rate from ${String(r.effective_date || '').slice(0, 10)}`} disabled={busy} onClick={() => removeRates([r])}><span class="bad"><Icon.trash size={20} /></span></IconButton>} />
+            ))}
+            {history.length > 1 && !tpm ? <button type="button" class="add-row danger" disabled={busy} onClick={() => removeRates(history.slice(1))}><Icon.trash size={18} />Delete older rates</button> : null}
+          </List>
+          <p class="note">{tpm ? 'Entered before rates moved to base rate plus delta. They are no longer used and can be deleted.' : 'The latest rate is the one in use. Delete it and the next older rate applies.'}</p>
+        </section>
       ) : null}
-
       {existing ? (
-        <>
-          <History row={existing} what="yarn" />
-          <UsedIn yarn={existing} idx={idx} tpm={tpm} inUse={!!(usage.fabrics || usage.tpmChildren)} />
-          <div class="danger-zone">
-            <Button kind="danger" disabled={!!(usage.fabrics || usage.tpmChildren)} onClick={async () => {
-              if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: canChat() ? 'Its rate history and TFO speeds go too, for everyone. The owner can restore it from Settings → Chatbot → Recently deleted for 30 days.' : 'Its rate history goes too, for everyone.', yes: `Delete ${existing.name}`, danger: true }))) return;
-              try {
-                await deleteYarn(existing.id);
-                allowLeave();
-                replace('/yarns');
-              } catch (e) {
-                toast(e.message, 'error');
-              }
-            }}><Icon.trash size={20} /> Delete yarn</Button>
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-// Amber row on the yarn page when the master rate needs review (1.36.0). Base yarn: Same rate right here.
-// TPM yarn: names its base yarn and opens it. A temporary rate does not change this (R9).
-function ReviewStrip({ yarn, idx }) {
-  const info = reviewInfo(idx);
-  const [busy, setBusy] = useState(false);
-  const r = rateReview(yarn, idx, info.now, info.days);
-  if (!r || !r.needs) return null;
-  if (r.tpm) {
-    return (
-      <button type="button" class="row rv-warn" onClick={() => go(`/yarn/${r.base.id}`)}>
-        <div class="row-main">
-          <div class="row-label">Base rate ({r.base.name}) {reviewText(r)}</div>
-          <div class="row-sub">Check it on the base yarn</div>
+        <div class="actions">
+          <Button kind="danger" disabled={!!(usage.fabrics || usage.tpmChildren)} onClick={async () => {
+            if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: canChat() ? 'Its rate history and TFO speeds go too, for everyone. The owner can restore it from Settings → Chatbot → Recently deleted for 30 days.' : 'Its rate history goes too, for everyone.', yes: `Delete ${existing.name}`, danger: true }))) return;
+            try {
+              await deleteYarn(existing.id);
+              allowLeave();
+              replace('/yarns');
+            } catch (e) {
+              toast(e.message, 'error');
+            }
+          }}><Icon.trash size={20} /> Delete yarn</Button>
+          {usage.fabrics || usage.tpmChildren ? <p class="note top0">A yarn in use cannot be deleted. Remove it from its fabrics or TPM yarns first.</p> : null}
         </div>
-        <span class="row-chevron amber-text"><Icon.chevron size={13} /></span>
-      </button>
-    );
-  }
-  const head = r.status === 'future' ? `Rate from ${fmt.day(r.rateFrom)} is after today` : r.status === 'nodate' ? 'Rate has no date and was never checked' : `Rate from ${fmt.day(r.rateFrom)}, ${reviewText(r)}`;
-  return (
-    <div class="row rv-warn">
-      <div class="row-main">
-        <div class="row-label">{head}</div>
-        <div class="row-sub">{r.status === 'future' ? 'Fix the date: delete this rate below and enter it again.' : canReview() ? 'Still right? Tap Same rate. Changed? Type the new rate above.' : OLD_SCRIPT_REVIEW}</div>
-      </div>
-      {r.status !== 'future' ? (
-        <button type="button" class="rv-btn primary" disabled={busy || !canReview()} onClick={async () => {
-          setBusy(true);
-          try {
-            await confirmRate(yarn.id);
-            toast('Rate checked');
-          } catch (e) {
-            toast(e.message, 'error');
-          }
-          setBusy(false);
-        }}>{busy ? 'Saving…' : 'Same rate'}</button>
       ) : null}
-    </div>
+      <Dock>
+        <div class="dk">
+          <div><small>Rate a kg</small><b>{rateNow === null ? '—' : fmt.rate(rateNow)}</b></div>
+          <div><small>Denier</small><b>{shownDenier ? fmt.n(shownDenier, denDp(shownDenier)) : '—'}</b></div>
+          {tpm ? <div><small>Base + twisting</small><b>{baseRate ? `${fmt.rate(baseRate.rate)} + ${fmt.rate(delta)}` : '—'}</b></div> : null}
+          {existing ? <div><small>Used in</small><b>{usedText(new Set(yarnFabricUses(id, idx).uses.map((u) => u.fabric.id)).size)}</b></div> : null}
+        </div>
+        {need.length ? <p>Still needed: {need.join(', ')}</p> : null}
+      </Dock>
+    </Page>
   );
 }
 
 const sideText = (sides) => (sides.has('warp') && sides.has('weft') ? 'Warp and weft' : sides.has('warp') ? 'Warp' : 'Weft');
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // Fabrics that use a yarn. Direct lines first; for a base yarn also the fabrics that use one of its TPM yarns,
 // each with the TPM yarn it goes through (via). One entry per fabric and route, sorted by fabric name.
@@ -428,58 +457,6 @@ export function yarnFabricUses(yarnId, idx) {
     out.push(...list);
   }
   return { uses: out, children };
-}
-
-function UsedIn({ yarn, idx, tpm, inUse }) {
-  const { uses, children } = yarnFabricUses(yarn.id, idx);
-  const direct = uses.filter((u) => !u.via);
-  const through = uses.filter((u) => u.via);
-  const throughCount = new Set(through.map((u) => u.fabric.id)).size;
-  const summary = direct.length || throughCount
-    ? [direct.length ? plural(direct.length, 'fabric', 'fabrics') : 'No fabric directly', throughCount ? `${throughCount} through its TPM yarns` : null].filter(Boolean).join(' · ')
-    : 'Not used in any fabric';
-  const directCount = (id) => new Set((idx.tables.FabricYarns || []).filter((l) => l.yarn_id === id && idx.fabricsById[l.fabric_id]).map((l) => l.fabric_id)).size;
-  const fabricRow = (u) => (
-    <Row
-      label={u.fabric.name}
-      sub={u.via ? <>Through <span class="strong">{u.via.name}</span> · {sideText(u.sides)}</> : sideText(u.sides)}
-      chevron
-      onClick={() => go(`/fabric/${u.fabric.id}`)}
-    />
-  );
-  return (
-    <>
-      <FoldSection
-        fold="yarnUsedIn"
-        id="yarn-used-in"
-        header="Used in fabrics"
-        summary={summary}
-        footer={through.length ? 'Fabrics marked "Through" use a TPM yarn made from this yarn, not this yarn itself.' : null}
-      >
-        {uses.length ? (
-          <>
-            {direct.map(fabricRow)}
-            {through.length ? (
-              <>
-                {direct.length ? <div class="row"><div class="row-main"><div class="row-sub strong">Through its TPM yarns</div></div></div> : null}
-                {through.map(fabricRow)}
-              </>
-            ) : null}
-          </>
-        ) : (
-          <Row label="Not used in any fabric" />
-        )}
-      </FoldSection>
-      {!tpm ? (
-        <FoldSection fold="yarnTpmChildren" id="yarn-tpm-children" header="TPM yarns made from it" summary={children.length ? plural(children.length, 'TPM yarn', 'TPM yarns') : 'None'}>
-          {children.length ? children.map((c) => (
-            <Row label={c.name} sub={`Used in ${plural(directCount(c.id), 'fabric', 'fabrics')}`} chevron onClick={() => go(`/yarn/${c.id}`)} />
-          )) : <Row label="No TPM yarn is made from it" />}
-        </FoldSection>
-      ) : null}
-      {inUse ? <p class="section-footer">A yarn in use cannot be deleted. Remove it from those fabrics or TPM yarns first.</p> : null}
-    </>
-  );
 }
 
 // TPM yarn page: what one spindle and one machine make per day of this yarn, at every unit and TFO type where the
@@ -519,20 +496,21 @@ export function tpmProductionRows(yarn, idx) {
 function TpmProduction({ yarn, idx }) {
   const list = tpmProductionRows(yarn, idx);
   return (
-    <Section id="sec-tpm-production" header="Production per spindle and machine · kg per day" footer={list.length ? 'kg per day, at each TFO speed and efficiency. A machine = 2 sides of spindles.' : null} guide="yarns">
-      {list.length ? list.map(({ unit, rows, noTfo, none }) => (
-        <>
-          <div class="row sub-head"><div class="row-main"><div class="row-label strong">{unit.name}</div>{noTfo ? <div class="row-sub">TFO division switched off on this unit</div> : none ? <div class="row-sub">No TFO speed set for this yarn</div> : null}</div></div>
+    <>
+      {list.map(({ unit, rows, noTfo, none }) => (
+        <Section header={`TFO speeds, ${unit.name}`} footer="kg a day at each TFO speed and efficiency. A machine is 2 sides.">
+          {noTfo ? <Row label="TFO division switched off on this unit" /> : none ? <Row label="No speed set yet" sub="Spindle figures need one." value={<FixLink fix={speedFix(unit.id, yarn.id, ((idx.tfoTypesByUnit[unit.id] || [])[0] || {}).id)}>Set speed</FixLink>} /> : null}
           {rows.map((r) => (
             <Row
               label={r.type.name}
-              sub={r.speed ? `${r.rpm !== null ? `${fmt.int(r.rpm)} RPM` : 'no RPM'} · ${r.eff !== null ? `${fmt.n(r.eff, 0)}% eff` : 'no efficiency'} · ${fmt.int(r.spindles)} spindles${r.machines ? ` · ${fmt.int(r.machines)} machines` : ''}` : undefined}
-              value={r.perSpindle !== null && r.perSpindle !== undefined ? <span class="strong">{fmt.n(r.perSpindle, 3)} kg</span> : '—'}
-              valueSub={r.perSpindle !== null && r.perSpindle !== undefined ? `per spindle · ${fmt.n(r.perMachine, 1)} kg per machine` : r.reason}
+              sub={r.speed ? `${r.rpm !== null ? `${fmt.int(r.rpm)} RPM` : 'no RPM'}, ${r.eff !== null ? `${fmt.n(r.eff, 0)}%` : 'no efficiency'}, ${r.machines ? `${fmt.int(r.machines)} machines of ` : ''}${fmt.int(r.spindles)} spindles` : 'no speed set'}
+              value={r.perSpindle !== null && r.perSpindle !== undefined ? `${fmt.n(r.perMachine / SIDES_PER_MACHINE, 1)} kg a side` : <FixLink fix={speedFix(unit.id, yarn.id, r.type.id)}>{r.speed ? r.reason : 'Set speed'}</FixLink>}
+              valueSub={r.perSpindle !== null && r.perSpindle !== undefined ? `${fmt.n(r.perSpindle, 3)} a spindle, ${fmt.n(r.perMachine, 1)} a machine` : undefined}
             />
           ))}
-        </>
-      )) : <Row label="No TFO speed set" sub="No unit has a TFO division with a speed for this yarn." />}
-    </Section>
+        </Section>
+      ))}
+      {!list.length ? <Section header="TFO speeds"><Row label="No unit has a TFO division yet" /></Section> : null}
+    </>
   );
 }

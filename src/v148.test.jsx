@@ -200,39 +200,64 @@ describe('store: save, delete, copies', () => {
 });
 
 describe('fabric page', () => {
-  it('adds a dated charge from the page, shows what it does, and deletes it', async () => {
-    window.location.hash = `#/fabric/${greigeId}`;
+  it('adds a dated charge from Costing, shows what it does, and deletes it', async () => {
+    window.location.hash = `#/fabric/${greigeId}/costing`;
+    await new Promise((r) => setTimeout(r, 20));
     render(<App />);
     const sec = await waitFor(() => { const s = document.getElementById('sec-warping'); expect(s).toBeTruthy(); return s; });
     expect(sec.textContent).toContain('Warped in-house');
-    fireEvent.click(within(sec).getByText('Add outside warping charge'));
-    const sheet = await waitFor(() => screen.getByRole('dialog', { name: /Outside warping charge/ }));
-    const saveBtn = within(sheet).getByText('Save').closest('button');
-    expect(saveBtn.disabled).toBe(true);
-    fireEvent.input(within(sheet).getByLabelText(/^Charge/), { target: { value: '30' } });
-    fireEvent.input(within(sheet).getByLabelText(/^From/), { target: { value: '2026-12-01' } });
+    fireEvent.click(within(sec).getByText('Add charge'));
+    const sheet = await waitFor(() => screen.getByRole('dialog', { name: 'Outside warping' }));
+    const saveBtn = () => within(sheet).getByText('Save to master').closest('button');
+    expect(saveBtn().disabled).toBe(true);
+    fireEvent.click(within(sheet).getByRole('radio', { name: /Job charge, per kg of warp/ }));
+    fireEvent.input(within(sheet).getByLabelText('Warping charge'), { target: { value: '30' } });
+    fireEvent.input(within(sheet).getByLabelText('Charge from'), { target: { value: '2026-12-01' } });
     const idx = getIndex();
     const before = fabricCalc(idx.fabricsById[greigeId], idx);
-    await waitFor(() => expect(sheet.textContent).toContain(`₹${((before.warpGpm / 1000) * 30).toFixed(2)} per m`));
-    fireEvent.click(saveBtn);
+    await waitFor(() => expect(sheet.textContent).toContain(`₹${((before.warpGpm / 1000) * 30).toFixed(2)} a greige metre`));
+    fireEvent.click(saveBtn());
     await waitFor(() => expect(document.getElementById('sec-warping').textContent).toContain('₹30/kg of warp'));
     const s2 = document.getElementById('sec-warping');
-    expect(s2.textContent).toContain('From 1 Dec 2026');
-    expect(s2.textContent).toContain(`₹${before.realisationNetPerPick.toFixed(3)} / pick`); // in-house figure
+    expect(s2.textContent).toContain('since 1 Dec 2026');
     const c = fabricCalc(getIndex().fabricsById[greigeId], getIndex());
-    expect(document.body.textContent).toContain(`Total cost₹${c.greigeCost.toFixed(2)} / m`);
-    // a date after today can't be saved
-    fireEvent.click(within(s2).getByText('Change charge'));
-    const sh2 = await waitFor(() => screen.getByRole('dialog', { name: /Outside warping charge/ }));
-    fireEvent.input(within(sh2).getByLabelText(/^Charge/), { target: { value: '40' } });
-    fireEvent.input(within(sh2).getByLabelText(/^From/), { target: { value: '2099-01-01' } });
+    expect(document.getElementById('sec-costing').textContent).toContain(`Total cost₹${c.greigeCost.toFixed(2)}`);
+    // the pop-up says what it would be in-house, and refuses a date after today
+    fireEvent.click(within(s2).getByText('Change'));
+    const sh2 = await waitFor(() => screen.getByRole('dialog', { name: 'Outside warping' }));
+    expect(sh2.textContent).toContain(`Warped in-house it would be ₹${before.realisationNetPerPick.toFixed(3)} a pick`);
+    fireEvent.input(within(sh2).getByLabelText('Warping charge'), { target: { value: '40' } });
+    fireEvent.input(within(sh2).getByLabelText('Charge from'), { target: { value: '2099-01-01' } });
     await waitFor(() => expect(sh2.textContent).toContain("can't be dated after today"));
-    expect(within(sh2).getByText('Save').closest('button').disabled).toBe(true);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Outside warping charge/ })).toBeNull());
-    fireEvent.click(within(document.getElementById('sec-warping')).getByLabelText(/^Delete ₹30/));
+    expect(within(sh2).getByText('Save to master').closest('button').disabled).toBe(true);
+    // the history, with delete
+    fireEvent.click(within(sh2).getByLabelText(/^Delete ₹30/));
     expect(await answer(true)).toContain('₹30/kg of warp');
-    await waitFor(() => expect(document.getElementById('sec-warping').textContent).toContain('No outside charge'));
+    await waitFor(() => expect(document.getElementById('sec-warping').textContent).toContain('Warped in-house'));
+    expect(warpJobOf(greigeId, getIndex())).toBeNull();
+  });
+
+  it('a ready warp rate is saved as the per kg charge left after the warp yarn\'s rate; at or below that rate it is refused (1.49.0)', async () => {
+    window.location.hash = `#/fabric/${greigeId}/costing`;
+    await new Promise((r) => setTimeout(r, 20));
+    render(<App />);
+    fireEvent.click(await screen.findByText('Add charge'));
+    const sheet = await waitFor(() => screen.getByRole('dialog', { name: 'Outside warping' }));
+    const idx = getIndex(), c = fabricCalc(idx.fabricsById[greigeId], idx);
+    const yarn = c.warp.reduce((a, l) => a + l.rate * l.gpm, 0) / c.warp.reduce((a, l) => a + l.gpm, 0);
+    const box = within(sheet).getByLabelText('Ready warp rate');
+    const save = within(sheet).getByText('Save to master').closest('button');
+    fireEvent.input(box, { target: { value: String(yarn) } });
+    await waitFor(() => expect(sheet.textContent).toContain('there is no warping charge in it'));
+    expect(save.disabled).toBe(true);
+    fireEvent.input(box, { target: { value: String(yarn + 26) } });
+    await waitFor(() => expect(sheet.textContent).toContain('₹26/kg of warp'));
+    fireEvent.click(save);
+    await waitFor(() => expect(getState().tables.WarpJobs || []).toHaveLength(1));
+    expect(getState().tables.WarpJobs[0]).toMatchObject({ basis: 'kg', rate: 26, effective_date: todayIst() });
+    // the same maths as a typed job charge of ₹26/kg
+    const typed = idxWith([wj('w1', greigeId, 'kg', 26, todayIst())]);
+    expect(fabricCalc(getIndex().fabricsById[greigeId], getIndex()).realisationNetPerPick).toBeCloseTo(fabricCalc(typed.fabricsById[greigeId], typed).realisationNetPerPick, 12);
   });
 });
 
@@ -243,7 +268,8 @@ describe('greige and RFD versions of one quality', () => {
     const { saveFabric } = await import('./store.js');
     const lines = getIndex().linesByFabric[id].map(({ side, yarn_id, ends, parts, pattern }) => ({ side, yarn_id, ends, parts, pattern }));
     await saveFabric({ ...getIndex().fabricsById[id], name: f.base_name, base_name: undefined, finish: 'RFD', rfd_shortage_pct: 8 }, lines, ['u_2']);
-    window.location.hash = `#/fabric/${greigeId}`;
+    window.location.hash = `#/fabric/${greigeId}/costing`;
+    await new Promise((r) => setTimeout(r, 20));
     render(<App />);
     await waitFor(() => expect(document.getElementById('sec-warping')).toBeTruthy());
     expect(document.getElementById('sec-warping').textContent).not.toContain('versions');
@@ -258,11 +284,17 @@ describe('fabric editor', () => {
   const box = () => screen.getByLabelText(/^Outside warping charge/);
   it('a typed charge is saved as a new row dated today, others untouched when it is left alone, blank ends it', async () => {
     window.location.hash = `#/fabric/${greigeId}/edit`;
+    await new Promise((r) => setTimeout(r, 20));
     render(<App />);
+    // with no charge yet it opens on the ready warp rate, as the pop-up does (1.49.0)
+    await screen.findByLabelText('Ready warp rate');
+    fireEvent.change(screen.getByLabelText('How warping is charged'), { target: { value: 'kg' } });
     await waitFor(() => box());
     expect(screen.queryByLabelText(/^Charge from/)).toBeNull();
-    // the switch is there before anything is typed; a comma is refused, in the box and on Save
-    expect(screen.getByText('Per greige m')).toBeTruthy();
+    // the choice of basis is there before anything is typed; a comma is refused, in the box and on Save
+    const basis = () => screen.getByLabelText('How warping is charged');
+    expect([...basis().options].map((o) => o.value)).toEqual(['ready', 'kg', 'metre']);
+    expect(basis().value).toBe('kg');
     fireEvent.input(box(), { target: { value: '2,5' } });
     await waitFor(() => screen.getByText('Write decimals with a dot, like 2.5.'));
     fireEvent.click(screen.getByText('Save'));
@@ -270,7 +302,7 @@ describe('fabric editor', () => {
     expect(getState().tables.WarpJobs || []).toHaveLength(0);
     fireEvent.input(box(), { target: { value: '30' } });
     await waitFor(() => screen.getByLabelText(/^Charge from/));
-    fireEvent.click(screen.getByText('Per greige m'));
+    fireEvent.change(basis(), { target: { value: 'metre' } });
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => expect(getState().tables.WarpJobs || []).toHaveLength(1));
     expect(getState().tables.WarpJobs[0]).toMatchObject({ fabric_id: greigeId, basis: 'metre', rate: 30, effective_date: todayIst() });

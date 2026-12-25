@@ -4,3 +4,4 @@ dist-demo/
 .scratch/
 public/ocr/
 src/sheetImport.fixture.png
+__pycache__/

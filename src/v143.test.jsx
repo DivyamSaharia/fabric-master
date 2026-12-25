@@ -418,35 +418,36 @@ describe('Planner PDF and Excel', () => {
 async function open(hash, t) {
   if (t) localStorage.setItem('fm.demo.v1', JSON.stringify(t));
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
 
 describe('the screens', () => {
-  it('fabric editor: the Reeds list opens from the text, adds a second reed, makes it the default and saves rows and text', async () => {
+  it('fabric editor: the reed opens from the text; a second reed under More details can be made the default; both rows and the text are saved', async () => {
     await open('#/fabric/f_pv/edit', tables());
-    const counts = await screen.findAllByLabelText('Reed count');
-    expect(counts.map((x) => x.value)).toEqual(['76']);
-    fireEvent.click(screen.getByRole('button', { name: /Add another reed/ }));
-    const two = screen.getAllByLabelText('Reed count');
-    fireEvent.input(two[1], { target: { value: '80' } });
-    fireEvent.input(screen.getAllByLabelText('Ends per dent')[1], { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('radio', { name: 'Default reed 80' }));
+    expect((await screen.findByLabelText('Reed count')).value).toBe('76');
+    fireEvent.click(within(document.querySelector('#s-size')).getByText('More details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add another reed' }));
+    fireEvent.input(screen.getByLabelText('Other reed count'), { target: { value: '80' } });
+    fireEvent.input(screen.getByLabelText('Ends per dent of reed 80'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make reed 80 the default' }));
+    expect(screen.getByLabelText('Reed count').value).toBe('80');
+    expect(screen.getByLabelText('Ends per dent').value).toBe('2');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(getIndex().fabricsById.f_pv.reed).toBe('80/2'));
     expect(getIndex().reedsByFabric.f_pv.map((r) => [r.reed_count, r.ends_per_dent, r.is_default])).toEqual([[80, '2', true], [76, '', false]]);
-    // the fabric page: Reed and Other reeds
+    // the fabric page lists both, the default first
     cleanup();
-    await open('#/fabric/f_pv');
-    fireEvent.click(within(document.querySelector('#sec-construction')).getAllByRole('button')[0]);
-    const sec = await waitFor(() => { const el = document.querySelector('#sec-construction'); expect(within(el).getByText('Other reeds')).toBeTruthy(); return el; });
-    expect(within(sec).getByText('Other reeds')).toBeTruthy();
-    expect(within(sec).getByText('76')).toBeTruthy();
+    await open('#/fabric/f_pv/construction');
+    const sec = await waitFor(() => { const h = screen.getByRole('heading', { name: 'Reeds' }); return h.closest('section'); });
+    expect([...sec.querySelectorAll('.row')].map((r) => r.textContent)).toEqual(['Reed 80used by default2 ends per dent', 'Reed 76also runs on this']);
   });
 
   it('an editor save that leaves the reeds as they opened keeps a Sheet disagreement for the fabric page to settle', async () => {
     await open('#/fabric/f_moss/edit', tables((x) => { x.Fabrics.find((f) => f.id === 'f_moss').reed = '88/3'; }));
     await screen.findByText(/The Sheet says 88\/3/);
+    fireEvent.click(within(document.querySelector('#s-name')).getByText('More details'));
     fireEvent.input(screen.getByLabelText('Design note'), { target: { value: 'Crepe weave, 2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(getIndex().fabricsById.f_moss.design_note).toBe('Crepe weave, 2'));
@@ -456,8 +457,9 @@ describe('the screens', () => {
 
   it('the same reed twice is refused on save', async () => {
     await open('#/fabric/f_moss/edit', tables());
-    const counts = await screen.findAllByLabelText('Reed count');
-    fireEvent.input(counts[1], { target: { value: '96' } });
+    await screen.findByLabelText('Reed count');
+    fireEvent.click(within(document.querySelector('#s-size')).getByText('More details'));
+    fireEvent.input(screen.getByLabelText('Other reed count'), { target: { value: '96' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Reed 96 is already on this fabric');
   });
@@ -494,21 +496,27 @@ describe('the screens', () => {
     await waitFor(() => expect(getIndex().reedStockByUnit.u_2.find((r) => r.id === 'rs1').qty).toBe(18));
     cleanup();
     await open('#/unit/u_2');
-    expect(await screen.findByText('88 × 18 · 96 × 4 · 100 × 6')).toBeTruthy();
+    expect(await screen.findByText(/88 × 18.*96 × 4.*100 × 6/)).toBeTruthy();
     // removing the 280 group: its stock goes after the confirm
     const idx = getIndex();
     await saveUnit(idx.unitsById.u_2, idx.loomGroupsByUnit.u_2.filter((g) => g.id !== 'lg2'), idx.tfoTypesByUnit.u_2);
     expect(getIndex().reedStockByUnit.u_2.map((r) => r.width_cm)).toEqual([190, 190, 190]);
   });
 
-  it('Planner: the counter card, a row chip and the pop-up split; Save to master as another reed', async () => {
+  it('Planner: the Reeds part, the reeds of a row and the pop-up split; Save to master as another reed', async () => {
     const draft = planOf([['f_moss', 'lg1', 14], ['f_vn', 'lg1', 8]]);
     localStorage.setItem('fm.planner.v1', JSON.stringify({ unitId: 'u_2', drafts: { u_2: { plan: draft, planId: null, name: '', date: '', savedSig: '' } }, assignedOnly: false, showMoney: true, allFigures: false }));
     await open('#/planner', tables());
+    const part = async (n) => { fireEvent.click(within(await waitFor(() => { const e = document.querySelector('.ptabs'); expect(e).toBeTruthy(); return e; })).getByRole('button', { name: n })); };
+    const openRow = async (n) => { fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${n}`) })); };
+    await part('Reeds');
     const card = await screen.findByLabelText('Reeds 190 cm');
-    // 96: 14 of 4 → short by 10; 88: 8 of 20
-    expect(within(card).getByText('96 short by 10')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Change reed Moss Crepe 60' }));
+    // 96: 14 of 4, so 10 short; 88: 8 of 20
+    expect(within(card).getByLabelText('Reed 96: 14 of 4, 10 short')).toBeTruthy();
+    expect(within(card).getByLabelText('Reed 88: 8 of 20, 12 left')).toBeTruthy();
+    await part('Looms');
+    await openRow('Moss Crepe 60');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change reed Moss Crepe 60' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Reed 88' }));
     // 1.43.1: the main reed (96) takes the rest, shown as text; only 88 gets a box
     await waitFor(() => expect(screen.getByLabelText('Reed 96 takes the rest').textContent).toContain('14 looms'));
@@ -526,7 +534,8 @@ describe('the screens', () => {
     // one reed left (88, not the default): stored as all
     await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds).toEqual({ 'f_moss:lg1': { 88: 'all' } }));
     // Viscose Nylon onto 96: amber, Save to master as another reed
-    fireEvent.click(screen.getByRole('button', { name: 'Change reed Viscose Nylon Dobby 60' }));
+    await openRow('Viscose Nylon Dobby 60');
+    fireEvent.click(await screen.findByRole('button', { name: 'Change reed Viscose Nylon Dobby 60' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Reed 96' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Reed 88' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -542,17 +551,20 @@ describe('the screens', () => {
     const draft = planOf([['f_moss', 'lg1', 10], ['f_moss', 'lg1b', 4], ['f_vn', 'lg1', 8], ['f_geo', 'lg1b', 2]], { 'f_moss:lg1b': { 84: 'all' }, 'f_vn:lg1': { 96: 'all' }, 'f_geo:lg1b': { 80: 'all' } });
     localStorage.setItem('fm.planner.v1', JSON.stringify({ unitId: 'u_2', drafts: { u_2: { plan: draft, planId: null, name: '', date: '', savedSig: '' } }, assignedOnly: false, showMoney: true, allFigures: false }));
     await open('#/planner', tables());
+    // the row on the 190 cm Plain looms (lg1b) is the one on reed 84
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Moss Crepe 60/ }))[1]);
     fireEvent.click(await screen.findByRole('button', { name: 'Save reed 84 of Moss Crepe 60 to master' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Make it the default' }));
     await waitFor(() => expect(getIndex().reedsByFabric.f_moss.map((r) => [r.reed_count, r.is_default])).toEqual([[84, true], [96, false], [88, false]]));
     await waitFor(() => expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds['f_moss:lg1']).toEqual({ 96: 'all' }));
     expect(JSON.parse(localStorage.getItem('fm.planner.v1')).drafts.u_2.plan.reeds['f_moss:lg1b']).toBeUndefined();
     // Save all: Viscose Nylon 96 and Georgette 80 (Georgette's text 120 stays its default)
-    fireEvent.click(screen.getByRole('button', { name: 'Save all ›' }));
+    fireEvent.click(within(document.querySelector('.ptabs')).getByRole('button', { name: 'Reeds' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save all' }));
     const t = await answer(true);
     expect(t).toBe('Save 2 reeds to master?');
     await waitFor(() => expect((getIndex().reedsByFabric.f_geo || []).map((r) => [r.reed_count, r.is_default])).toEqual([[120, true], [80, false]]));
     expect(getIndex().reedsByFabric.f_vn.map((r) => r.reed_count)).toEqual([88, 96]);
-    expect(screen.queryByRole('button', { name: 'Save all ›' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save all' })).toBeNull();
   });
 });

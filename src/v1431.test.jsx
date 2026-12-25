@@ -46,6 +46,7 @@ const draftOf = (plan) => localStorage.setItem('fm.planner.v1', JSON.stringify({
 async function open(hash, t) {
   if (t) localStorage.setItem('fm.demo.v1', JSON.stringify(t));
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
   // jsdom delivers the hash change late; a pop-up opened before it arrives would take it as a back gesture
@@ -109,10 +110,11 @@ describe('storage: the main reed takes the rest', () => {
 });
 
 describe('the Planner', () => {
-  it('+ Another reed opens the pop-up; tick, type, the row\'s looms, untick the main, one left', async () => {
+  it('Change or split opens the pop-up; tick, type, the row\'s looms, untick the main, one left', async () => {
     draftOf(planOf([['f_moss', 'lg1', 14]]));
     await open('#/planner', tables());
-    fireEvent.click(await screen.findByRole('button', { name: 'Another reed Moss Crepe 60' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Moss Crepe 60/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change reed Moss Crepe 60' }));
     await screen.findByText('Tick another reed or type one below; it takes looms from 96.');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Reed 88' }));
     await waitFor(() => expect(stored().reeds).toEqual({ 'f_moss:lg1': { 96: 'all', 88: '0' } }));
@@ -158,9 +160,10 @@ describe('the Planner', () => {
     draftOf(planOf([['f_moss', 'lg1', 14]], { 'f_moss:lg1': { 96: '7', 88: '4' } }));
     await open('#/planner', tables());
     // the row reads as before: 7 and 4, 3 without a reed
+    fireEvent.click(await screen.findByRole('button', { name: /^Moss Crepe 60/ }));
     const chips = await screen.findAllByText((_, el) => el && el.classList && el.classList.contains('rchip'));
-    expect(chips.map((c) => c.textContent)).toEqual(['96 · 7 looms', '88 · 4 looms']);
-    expect(screen.getByText('3 looms without a reed')).toBeTruthy();
+    expect(chips.map((c) => c.textContent)).toEqual(['96, 7 looms', '88, 4 looms']);
+    expect(screen.getByText(/3 looms without a reed/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Change reed Moss Crepe 60' }));
     await screen.findByText('Saved with a figure for each reed. After your next change here, 96 takes the rest (10 looms).');
     expect(screen.getByLabelText('Reed 96 takes the rest').textContent).toBe('7 looms');
@@ -177,8 +180,8 @@ describe('the Planner', () => {
     draftOf(planOf([['f_moss', 'lg1', 14]]));
     await open('#/planner', tables());
     fireEvent.click(await screen.findByRole('button', { name: 'Add a quality to 190 cm Dobby' }));
-    expect(await screen.findByText('Already in this group: add on another reed')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Moss Crepe 60 · Cam · add on another reed' }));
+    expect(await screen.findByText('Already in this group')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Moss Crepe 60, Cam: add on another reed' }));
     await screen.findByText('Tick another reed or type one below; it takes looms from 96.');
     expect(stored().looms).toEqual([{ fabricId: 'f_moss', groupId: 'lg1', looms: '14' }]);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Reed 88' }));

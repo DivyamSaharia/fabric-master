@@ -4,10 +4,6 @@ import { local } from './storage.js';
 
 const KEY = 'fm.fabricList.v1';
 let state = null;
-let scrollY = 0;
-
-export const savedScroll = () => scrollY;
-export const saveScroll = (y) => { scrollY = y; };
 
 export function loadListState(defaults) {
   if (!state) {
@@ -15,6 +11,8 @@ export function loadListState(defaults) {
     state = {
       search: typeof s?.search === 'string' ? s.search : '',
       unitId: typeof s?.unitId === 'string' ? s.unitId : 'all',
+      view: s?.view === 'rank' ? 'rank' : 'list',
+      rankBy: typeof s?.rankBy === 'string' ? s.rankBy : 'all',
       filters: { ...defaults, ...(s && typeof s.filters === 'object' && s.filters ? s.filters : {}) },
     };
   }
@@ -29,6 +27,5 @@ export function saveListState(next) {
 // Forget everything (tests).
 export function resetListState() {
   state = null;
-  scrollY = 0;
   local.remove(KEY);
 }

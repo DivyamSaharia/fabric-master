@@ -29,7 +29,9 @@ export function SaveChip() {
 }
 
 // An edit screen opened from "Open edits" shows only its own refusal; another item's waits until you leave it.
-const EDITING = /^\/(fabric\/[^/]+\/edit|unit\/[^/]+\/edit|yarn\/[^/]+)$/;
+const EDITING = /^\/(fabric|unit|yarn)\/[^/]+\/edit$/;
+// A yarn's edits reopen on its Edit screen; its own address is a page to read since 1.49.0.
+const reopenPath = (r) => (r.draft && /^\/yarn\/[^/]+$/.test(r.path || '') ? `${r.path}/edit` : r.path);
 
 export function SaveStrip() {
   const st = useStore();
@@ -37,7 +39,7 @@ export function SaveStrip() {
   const s = st.save || {};
   if (st.settings.mode !== 'sheet') return null;
   const here = `/${route.path.join('/')}`;
-  const list = EDITING.test(here) ? (s.refused || []).filter((r) => r.reopen && r.reopen.path === here) : s.refused || [];
+  const list = EDITING.test(here) ? (s.refused || []).filter((r) => r.reopen && reopenPath(r.reopen) === here) : s.refused || [];
   const refused = list[0];
   if (refused) {
     const more = list.length - 1;
@@ -45,7 +47,7 @@ export function SaveStrip() {
       dismissRefused(refused.id);
       if (refused.reopen) {
         setReopenDraft(refused.reopen);
-        if (refused.reopen.path) go(refused.reopen.path);
+        if (refused.reopen.path) go(reopenPath(refused.reopen));
       }
     };
     return (

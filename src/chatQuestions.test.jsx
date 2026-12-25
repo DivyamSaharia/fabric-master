@@ -55,6 +55,7 @@ beforeEach(async () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -143,9 +144,9 @@ describe('Try links (6, 8.6)', () => {
     await waitFor(() => expect(lastCard()).toBeTruthy());
     expect(getState().tempPrices).toEqual({});
     fireEvent.click(within(lastCard()).getByRole('button', { name: 'Try ₹61.75 on the fabric page' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/fabric/f_crepe'));
+    await waitFor(() => expect(window.location.hash).toBe('#/fabric/f_crepe/costing'));
     await waitFor(() => expect(getState().tempPrices.f_crepe).toBe(61.75));
-    expect((await screen.findAllByText('Temp')).length).toBeGreaterThan(0);
+    expect((await screen.findByText(/^Trying Sale rate/)).textContent).toContain('₹61.75');
     expect(writes).toEqual([]);
     window.location.hash = '#/fabrics';
     await waitFor(() => expect(getState().tempPrices).toEqual({}));

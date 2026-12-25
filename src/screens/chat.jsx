@@ -5,9 +5,11 @@
 import { Component } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { askAi, aiMeta, canAsk, canChat, canWarpJob, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, questionDeleted, questionLog, reviewDaysNow, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
-import { back, go } from '../router.js';
+import { go } from '../router.js';
+import { scroller } from '../scroller.js';
+import { canReadClipboard, pictureInPaste, pictureOnClipboard } from '../pastePicture.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Icon, IconButton, NavBar, Row, Section, Segmented, TextButton } from '../ui.jsx';
+import { Button, Compose, Icon, IconButton, NavBar, Page, Row, Section, Segmented, TextButton } from '../ui.jsx';
 import { blobs, local } from '../storage.js';
 import { fmt, isTpm, num, tpmYarnName, warpJobText } from '../calc.js';
 import { today } from '../schema.js';
@@ -39,13 +41,13 @@ export class ChatPage extends Component {
   render() {
     if (this.state.broken) {
       return (
-        <div>
-          <NavBar title="Chatbot" backLabel="Back" backTo="/fabrics" />
+        <Page>
+          <NavBar large title="Chatbot" />
           <Section footer={this.state.broken}>
             <Row label="Chat had a problem" sub="The rest of the app is not affected." />
             <Row label="Reload" onClick={() => { blobs.remove(STATE_KEY); this.setState({ broken: null }); }} chevron />
           </Section>
-        </div>
+        </Page>
       );
     }
     return <Chat />;
@@ -69,7 +71,7 @@ function Chat() {
   const [loaded, setLoaded] = useState(false);
   const [aliases, setAliases] = useState(chatNamesNow());
   const [failed, setFailed] = useState(null); // A14: { message, image }
-  const listRef = useRef(null);
+  const [attached, setAttached] = useState(null); // a pasted picture waiting for Send: { file, url }
   const fileRef = useRef(null);
   const inputRef = useRef(null);
   // the text box grows with the message and shrinks back once it is sent
@@ -101,8 +103,9 @@ function Chat() {
     local.set(DRAFT_FLAG, !!draft);
   }, [msgs, draft, qdraft, queue, picture, loaded]);
   useEffect(() => {
-    if (listRef.current) window.scrollTo(0, document.body.scrollHeight);
-  }, [msgs.length, draft && draft.answers, qdraft && qdraft.answers, busy]);
+    const b = scroller(); // the newest message or card stays in view
+    if (b && (msgs.length || draft || qdraft || busy)) b.scrollTop = b.scrollHeight;
+  }, [msgs.length, draft && draft.answers, qdraft && qdraft.answers, busy, attached]);
 
   const ctx = { idx, aliases, owner: isOwner(), deletesOff: !ai.deletes, now: today(), todayIst, warpJobs: canWarpJob(), lastUnits: local.get('fm.chat.units.v1', []) || [] };
   const add = (m) => setMsgs((list) => [...list, { id: uid(), ...m }]);
@@ -164,6 +167,35 @@ function Chat() {
     setQdraft(r.qdraft);
   }
 
+  // A pasted picture waits above the message box, so a wrong one can be taken out before it uses a message.
+  const picturesOff = () => {
+    if (ai.pictures || !assistant) return false;
+    say('Pictures are switched off in Settings → Chatbot.', 'info');
+    return true;
+  };
+  const attach = (file) => { if (!picturesOff()) setAttached({ file, url: URL.createObjectURL(file) }); };
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+  useEffect(() => () => { if (attached) URL.revokeObjectURL(attached.url); }, [attached]);
+  useEffect(() => {
+    const onPaste = (e) => {
+      const file = pictureInPaste(e.clipboardData);
+      if (!file) return; // words go into the box as always
+      e.preventDefault();
+      attachRef.current(file);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+  async function pasteButton() {
+    try {
+      attach(await pictureOnClipboard());
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }
+  const sendNow = () => send(text, attached && attached.file);
+
   // ---------- reading a message (section 4, steps 1–3) ----------
   async function send(message, file) {
     if (busy) return;
@@ -183,6 +215,7 @@ function Chat() {
     }
     add({ role: 'user', text: trimmed, image: pic ? pic.dataUrl : null });
     setText('');
+    setAttached(null);
     await readMessage(trimmed, pic);
   }
 
@@ -551,6 +584,7 @@ function Chat() {
     setQdraft(null);
     setQueue([]);
     setPicture(null);
+    setAttached(null);
     setMsgs([]);
     setFailed(null);
     await blobs.remove(STATE_KEY);
@@ -572,31 +606,27 @@ function Chat() {
 
   if (!canChat()) {
     return (
-      <div>
-        <NavBar title="Chatbot" backLabel="Back" backTo="/fabrics" />
+      <Page>
+        <NavBar large title="Chatbot" />
         <Section footer="The Chatbot needs backend v17 in your Google Sheet.">
           <Row label="Update the script in your Google Sheet to use the Chatbot." />
         </Section>
-      </div>
+      </Page>
     );
   }
 
   return (
-    <div class="chat-page no-tabs-pad" ref={listRef}>
+    <Page cls="k-chat">
       <NavBar
+        large
         title="Chatbot"
-        left={<TextButton onClick={() => back('/fabrics')}>Back</TextButton>}
-        right={<><HelpButton topic="chatbot" /><TextButton onClick={startOver} disabled={!draft && !qdraft && !msgs.length}>Start over</TextButton></>}
+        sub={<>{assistant ? `${ai.left} of ${ai.cap} assistant messages left` : `Basic reader, ${ai.reason === 'nokey' ? 'no Claude key in the Sheet' : ai.reason === 'person' ? 'assistant off for you' : ai.reason === 'off' ? 'assistant off' : 'fixed rules only'}`}{draft && draft.total > 1 ? `. Card ${draft.index} of ${draft.total}` : ''}</>}
+        right={<><HelpButton screen="chat" /><TextButton onClick={startOver} disabled={!draft && !qdraft && !msgs.length}>Start over</TextButton></>}
       />
-      <div class="chat-top">
-        <span class={`badge ${assistant ? 'teal' : 'gray'}`}>{assistant ? 'Assistant' : 'Basic reader'}</span>
-        {assistant ? <span class="chat-left">{ai.left} of {ai.cap} messages left today</span> : <span class="chat-left">{ai.reason === 'nokey' ? 'No Claude key in the Sheet' : ai.reason === 'person' ? 'Assistant off for you' : ai.reason === 'off' ? 'Assistant off' : 'Fixed rules only'}</span>}
-        {draft && draft.total > 1 ? <span class="chat-left">{draft.index} of {draft.total}</span> : null}
-      </div>
       <div class="chat-list">
         {!msgs.length && !draft ? (
           <div class="chat-hello">
-            <p>{canAsk() ? 'Add, edit or delete fabrics and yarns here, or ask a question about the master. Type it, paste a construction, or send a picture.' : 'Add, edit or delete fabrics and yarns here. Type it, paste a construction, or send a picture.'}</p>
+            <p>{canAsk() ? 'Add, edit or delete fabrics and yarns here, or ask a question about the master. Type it, paste a construction, or send or paste a picture.' : 'Add, edit or delete fabrics and yarns here. Type it, paste a construction, or send or paste a picture.'}</p>
             <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn”{canAsk() ? ' · “realisation of Poly Crepe 60”' : ''}</p>
           </div>
         ) : null}
@@ -616,13 +646,21 @@ function Chat() {
         {draft && step ? <StepCard step={step} draft={draft} ctx={ctx} picture={picture} busy={busy} onAnswer={answer} onAnswerMany={answerMany} onTick={(key, v) => setDraft({ ...draft, ticks: { ...(draft.ticks || {}), [key]: v } })} onConfirm={(key) => setDraft(confirmValue(draft, key))} onSave={(card) => (card.kind === 'rates' ? saveRatesCard(card) : card.kind === 'yarn-new' || card.kind === 'yarn-edit' ? saveYarnCard(card) : saveFabricCard(card))} onDelete={doDelete} onDiscard={finishDraft} onEditor={openEditor} onDraft={setDraft} /> : null}
         {busy && busy !== 'save' ? <div class="chat-busy"><span class="spinner" aria-hidden="true" /> {busy === 'ai' ? 'Reading…' : busy === 'ai2' ? 'Second reading…' : busy === 'ocr' ? 'Reading the table…' : busy === 'picture' ? 'Preparing the picture…' : busy === 'log' ? 'Reading the change log…' : 'Reading…'}</div> : null}
       </div>
-      <div class="chat-compose">
+      <Compose>
+        {attached ? (
+          <div class="chat-att">
+            <img src={attached.url} alt="The picture you pasted" />
+            <span>Picture ready. Add words if you want, then tap Send.</span>
+            <IconButton label="Remove the picture" onClick={() => setAttached(null)} disabled={!!busy}><Icon.x size={20} /></IconButton>
+          </div>
+        ) : null}
         <input ref={fileRef} type="file" accept="image/*" style="display:none" onChange={(e) => { const f = e.currentTarget.files && e.currentTarget.files[0]; e.currentTarget.value = ''; if (f) send(text, f); }} />
-        <IconButton label="Send a picture" onClick={() => { if (!ai.pictures && assistant) { say('Pictures are switched off in Settings → Chatbot.', 'info'); return; } if (fileRef.current) fileRef.current.click(); }} disabled={!!busy}><Icon.camera /></IconButton>
-        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft || (qstep && qstep.type === 'question') ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text); } }} />
-        <Button onClick={() => send(text)} disabled={!!busy || !text.trim()}>Send</Button>
-      </div>
-    </div>
+        <IconButton label="Send a picture" onClick={() => { if (!picturesOff() && fileRef.current) fileRef.current.click(); }} disabled={!!busy}><Icon.camera /></IconButton>
+        {canReadClipboard() ? <IconButton label="Paste a picture" onClick={pasteButton} disabled={!!busy}><Icon.paste /></IconButton> : null}
+        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft || (qstep && qstep.type === 'question') ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendNow(); } }} />
+        <Button onClick={sendNow} disabled={!!busy || (!text.trim() && !attached)}>Send</Button>
+      </Compose>
+    </Page>
   );
 }
 

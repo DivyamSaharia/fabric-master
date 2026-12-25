@@ -1,6 +1,8 @@
 // Planner: an average day at a unit. Looms per quality per loom group → consumption of every yarn, realisation and
 // profit. At a unit with a TFO division also TFO sides per TPM yarn per TFO type and yarn bought in → balance per
 // TPM yarn (kg). "All units" adds up the latest saved plan of each unit (read-only).
+// 1.49.0: the plan's figures in one green panel, then four parts: Looms, Reeds, TFO, Yarn. A quality is one line; tap it
+// for its RPM, efficiency and reed. What is missing or short is one amber list, each with a button that goes there.
 // The open plan is a working draft kept on this device; plans are saved by date to the Sheet (TfoBalancePlans/Lines).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fmt, num } from '../calc.js';
@@ -16,7 +18,10 @@ import {
   afterNewDefault, mainReed, qualityReeds, reedChoice, reedKey, reedUse, rowReeds, withRowReeds,
 } from '../planner.js';
 import { HelpButton } from './guide.jsx';
-import { Badge, Button, Chip, Empty, Icon, IconButton, NavBar, SearchPicker, Segmented, Sheet, TextButton, Toggle, useWide } from '../ui.jsx';
+import { Badge, Button, Chip, Empty, Icon, IconButton, Link, NavBar, Page, Row, SearchPicker, Segmented, Sheet, Toggle, useWide } from '../ui.jsx';
+import { Box, Count, Fd, Fixes, List, Pick, fp, fr } from '../parts.jsx';
+import { scrollTo, scrollToEl, scroller } from '../scroller.js';
+import { openFix } from './fixSheets.jsx';
 import { SheetImport } from './sheetImport.jsx';
 
 const KEY = 'fm.planner.v1';
@@ -25,7 +30,7 @@ export const ALL = 'all';
 // ---------- the working draft, per unit, on this device ----------
 function readStore() {
   const s = local.get(KEY, null);
-  return s && typeof s === 'object' ? { unitId: s.unitId || '', drafts: s.drafts && typeof s.drafts === 'object' ? s.drafts : {}, assignedOnly: !!s.assignedOnly, showMoney: s.showMoney !== false, allFigures: !!s.allFigures } : { unitId: '', drafts: {}, assignedOnly: false, showMoney: true, allFigures: false };
+  return s && typeof s === 'object' ? { unitId: s.unitId || '', drafts: s.drafts && typeof s.drafts === 'object' ? s.drafts : {}, part: s.part || 'looms', assignedOnly: !!s.assignedOnly, showMoney: s.showMoney !== false, allFigures: !!s.allFigures } : { unitId: '', drafts: {}, part: 'looms', assignedOnly: false, showMoney: true, allFigures: false };
 }
 
 const blankDraft = (unitId) => {
@@ -51,12 +56,13 @@ const parseSummary = (s) => {
 const kg = (v, dp = 1) => (v === null || v === undefined ? '—' : `${fmt.n(v, dp)} kg`);
 const signedKg = (v) => (v === null || v === undefined ? '—' : `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${fmt.n(Math.abs(v), 1)} kg`);
 const mtr = (v) => (v === null || v === undefined ? '—' : `${fmt.int(v)} m`);
-const rs0 = (v) => (v === null || v === undefined ? '—' : fmt.rs(v, 0));
-const effText = (v) => (v === null || v === undefined ? '—' : fmt.n(v, v % 1 ? 1 : 0));
+const rs0 = (v) => fr(v, 0);
+const n0 = (v) => fmt.n(v, v % 1 ? 1 : 0);
+const plural = (n, one, many = `${one}s`) => `${fmt.int(n)} ${n === 1 ? one : many}`;
 
 // ---------- inputs ----------
 // A number box that keeps what you type while it has focus (so clearing it to type a new value does not snap back).
-function NumBox({ value, onChange, label, placeholder, need, edited, focusKey, pendingFocus, wide }) {
+function NumBox({ value, onChange, label, placeholder, need, edited, focusKey, pendingFocus }) {
   const ref = useRef(null);
   const [text, setText] = useState(null);
   useEffect(() => {
@@ -74,7 +80,7 @@ function NumBox({ value, onChange, label, placeholder, need, edited, focusKey, p
   return (
     <input
       ref={ref}
-      class={`pbox ${edited ? 'edited' : ''} ${need ? 'need' : ''} ${wide ? 'wide' : ''}`}
+      class={`pbox ${edited ? 'edited' : ''} ${need ? 'need' : ''}`}
       type="text"
       inputmode="decimal"
       aria-label={label}
@@ -88,45 +94,6 @@ function NumBox({ value, onChange, label, placeholder, need, edited, focusKey, p
       }}
       onBlur={() => setText(null)}
     />
-  );
-}
-
-// A setting box: prefilled from master, lime with "edited" when changed, Reset back to master.
-// onSave (1.39.0, loom and TFO RPM only): an edited value can also be saved to the master.
-function SettingBox({ s, label, onChange, needText = 'Enter', onSave }) {
-  return (
-    <div class="sbox">
-      <NumBox value={s.value} label={label} placeholder={s.missing ? needText : ''} need={s.missing} edited={s.edited} onChange={onChange} />
-      {s.edited ? (
-        <div class="sbox-note">
-          <span class="ed-tag">edited</span>
-          <span>{s.master === null ? 'no master' : `master ${fmt.n(s.master, s.master % 1 ? 1 : 0)}`}</span>
-          <button type="button" class="link-btn" onClick={() => onChange('')}>Reset</button>
-          {onSave && s.value !== null && s.value > 0 ? <button type="button" class="link-btn to-master" aria-label={`Save ${label} to master`} onClick={onSave}>Save to master</button> : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function Labeled({ label, children }) {
-  return (
-    <label class="lbox">
-      <span class="lbox-label">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-// The four headline figures in a slim strip under the top bar, once their tiles have scrolled away (B3).
-// Short labels, so all four fit on a small phone.
-function PlanStrip({ items }) {
-  return (
-    <div class="pstrip" aria-label="Headline figures">
-      {items.map((x) => (
-        <div><div class="r-label">{x.label}</div><div class={`r-value ${x.tone || ''}`}>{x.value}</div></div>
-      ))}
-    </div>
   );
 }
 
@@ -149,22 +116,21 @@ export function Planner() {
   const [reedSheet, setReedSheet] = useState(null); // row key whose reeds are being chosen
   const [reedMaster, setReedMaster] = useState(null); // { key, count } for Save to master
   const unsaved = planSig(plan) !== draft.savedSig || (draft.planId && !planRow);
-  const [sheet, setSheet] = useState(null); // 'save' | 'plans' | 'export' | 'reset' | 'clear' | 'import'
+  const [sheet, setSheet] = useState(null); // 'save' | 'plans' | 'export' | 'more' | 'import'
   const pendingFocus = useRef(null);
-  // the slim figures strip shows once the headline tiles have scrolled under the top bar (B3)
-  const tilesRef = useRef(null);
-  const [stripOn, setStripOn] = useState(false);
-  useEffect(() => {
-    const f = () => {
-      const el = tilesRef.current;
-      const bar = document.querySelector('.navbar .nav-row');
-      if (!el || !bar) return;
-      setStripOn(el.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
-    };
-    f();
-    window.addEventListener('scroll', f, { passive: true });
-    return () => window.removeEventListener('scroll', f);
-  }, []);
+  const part = store.part;
+  const [openRow, setOpenRow] = useState(''); // the one quality, TFO yarn or TFO type whose boxes are open
+  const setPart = (v) => {
+    setStore((x) => ({ ...x, part: v }));
+    // keep the part switch where it is when the new part is shorter or longer
+    requestAnimationFrame(() => { const b = scroller(), n = document.querySelector('.ptabs'); if (b && n && b.scrollTop > Number(n.dataset.y)) scrollTo(Number(n.dataset.y)); });
+  };
+  // go to a box that needs a figure: its part, its row open, the box ready to type in
+  const goTo = (v, row, id) => {
+    setStore((x) => ({ ...x, part: v }));
+    setOpenRow(row);
+    setTimeout(() => { const el = document.getElementById(id); if (el) { scrollToEl(el, { gap: 120 }); el.focus(); } }, 80);
+  };
 
   useEffect(() => local.set(KEY, store), [store]);
 
@@ -177,39 +143,20 @@ export function Planner() {
 
   if (!units.length) {
     return (
-      <div>
-        <NavBar large title="Planner" right={<HelpButton topic="planner" />} />
+      <Page cls="planner">
+        <NavBar large title="Planner" right={<HelpButton screen="planner" />} />
         <Empty title={st.status.loading ? 'Loading…' : 'No unit has loom groups yet'} text={st.status.loading ? '' : 'Open a unit on the Units tab, tap Edit and add its loom groups. The unit then shows here.'} />
-      </div>
+      </Page>
     );
   }
 
-  const unitPicker = units.length > 1 ? (
-    // chips, not a segmented control: full unit names (e.g. Hanuman Polyester) never get cut off on a phone
-    <div class="chips" role="group" aria-label="Unit">
-      {[...units.map((u) => ({ value: u.id, label: u.name })), { value: ALL, label: 'All units' }].map((o) => (
-        <Chip on={(showAll ? ALL : unitId) === o.value} onClick={() => setStore((s) => ({ ...s, unitId: o.value }))}>{o.label}</Chip>
-      ))}
-    </div>
-  ) : null;
+  const unitPicker = units.length > 1
+    ? <Pick label="Unit" value={showAll ? ALL : unitId} options={[...units.map((u) => ({ value: u.id, label: u.name })), { value: ALL, label: 'All units' }]} onChange={(v) => { setOpenRow(''); setStore((s) => ({ ...s, unitId: v })); }} />
+    : null;
   const showMoney = store.showMoney !== false;
-  const moneyToggle = (
-    <div class="group">
-      <Toggle label="Show revenue and ₹ figures" value={showMoney} onChange={(v) => setStore((x) => ({ ...x, showMoney: v }))} />
-    </div>
-  );
+  const moneyChip = <Chip on={showMoney} onClick={() => setStore((x) => ({ ...x, showMoney: !showMoney }))}>{showMoney ? '₹ shown' : '₹ hidden'}</Chip>;
 
-  if (showAll) {
-    return (
-      <AllUnits
-        idx={idx}
-        wide={wide}
-        showMoney={showMoney}
-        top={<div class="stack flush">{unitPicker}{moneyToggle}</div>}
-        onOpenUnit={(id) => setStore((s) => ({ ...s, unitId: id }))}
-      />
-    );
-  }
+  if (showAll) return <AllUnits idx={idx} showMoney={showMoney} chips={<div class="chips">{unitPicker}{moneyChip}</div>} onOpenUnit={(id) => setStore((s) => ({ ...s, unitId: id }))} />;
 
   // ----- edits -----
   const addLoom = (groupId, fabricId) => {
@@ -258,7 +205,6 @@ export function Planner() {
   // Save to master (1.39.0): an RPM edited in the plan becomes the master value for everyone; the plan's own edit is then
   // dropped, so the box reads the (new) master. Other saved plans keep their own edits.
   const unitName = (idx.unitsById[unitId] || {}).name || 'this unit';
-  const n0 = (v) => fmt.n(v, v % 1 ? 1 : 0);
   async function loomRpmToMaster(q, group, s) {
     const field = usesWideRpm(group) ? 'loom_rpm_dp' : 'loom_rpm';
     const names = q.members.map((m) => m.name).join(', ');
@@ -327,7 +273,7 @@ export function Planner() {
     const p = cleanPlan(linesToPlan(unitId, lines), idx);
     setDraft({ plan: p, planId: row.id, name: row.name || '', date: String(row.plan_date || '').slice(0, 10), savedSig: planSig(p) });
     setSheet(null);
-    window.scrollTo(0, 0);
+    scrollTo(0);
   };
 
   const nSettings = Object.keys(plan.settings || {}).length;
@@ -339,252 +285,88 @@ export function Planner() {
   };
   const hasInputs = plan.looms.length || plan.sides.length || plan.receipts.length || nSettings;
   const t = model.totals;
-  // 1.42.0: consumption and balance per TPM yarn beside each TFO row (whole plan, not per TFO type)
-  const balOf = (id) => (model.balance || []).find((b) => b.yarn.id === id) || null;
-  const useOf = (id) => { const b = balOf(id); return b ? b.consumption : 0; };
-  const balText = (id) => { const b = balOf(id); if (!b) return '—'; const v = b.balance; return `${v > 0.005 ? '+' : v < -0.005 ? '−' : ''}${kg(Math.abs(v))}`; };
-  const balClass = (id) => { const b = balOf(id); return b && b.balance < -0.005 ? 'bad strong' : b && b.balance > 0.005 ? 'good strong' : 'strong'; };
   const hasTfo = model.hasTfo;
-  // display only: how many planned looms each kind of tile covers (no change to any figure)
+  // how many planned looms each kind of figure covers (no change to any figure)
   const plannedRows = model.groups.flatMap((g) => g.rows).filter((r) => r.looms > 0);
   const rateLooms = plannedRows.filter((r) => r.mPerDay !== null).reduce((a, r) => a + r.looms, 0);
   const moneyPart = partOf(t.realLooms, t.looms);
   const ratePart = partOf(rateLooms, t.looms);
-  const tpmList = tpmYarns(idx);
-  const yarnOptions = (exclude) => [
-    { group: 'TPM yarns', options: tpmList.filter((y) => !exclude.includes(y.yarn.id)).map((y) => ({ value: y.yarn.id, label: y.yarn.name })) },
-  ];
 
-  // Four headline tiles; the rest open with All figures (B3). Yarns short is the Net TPM balance tile's second line (C7).
-  const shortLine = hasTfo && model.balance.length ? `${fmt.int(t.short)} of ${fmt.int(model.balance.length)} TPM ${model.balance.length === 1 ? 'yarn' : 'yarns'} short` : '';
-  const tiles = [
-    showMoney ? { key: 'real', label: 'Realisation', value: rs0(t.plantRealisation), el: <Tile label="Plant realisation" value={rs0(t.plantRealisation)} sub={!t.realLooms ? 'enter looms with a price' : moneyPart ? 'per day' : `per day · ${fmt.int(t.realLooms)} looms`} part={moneyPart} accent /> } : null,
-    showMoney ? { key: 'profit', label: 'Profit', value: rs0(t.plantProfit), tone: t.plantProfit !== null && t.plantProfit < 0 ? 'bad' : '', el: <Tile label="Plant profit" value={rs0(t.plantProfit)} sub={t.costPerPick === null ? 'set cost per pick on the unit' : `per day · at ${fmt.pick(t.costPerPick)} a pick`} part={moneyPart} tone={t.plantProfit !== null && t.plantProfit < 0 ? 'bad' : ''} accent /> } : null,
-    hasTfo ? { key: 'net', label: 'TPM balance', value: signedKg(t.net), tone: t.net < -0.05 ? 'bad' : t.net > 0.05 ? 'good' : '', el: <Tile label="Net TPM balance" value={signedKg(t.net)} sub={t.net < -0.05 ? 'short across TPM yarns' : 'surplus across TPM yarns'} second={shortLine} secondTone={t.short ? 'bad' : ''} part={ratePart} tone={t.net < -0.05 ? 'bad' : t.net > 0.05 ? 'good' : ''} accent={!showMoney} /> } : null,
-    { key: 'looms', label: 'Looms', value: `${fmt.int(t.looms)} of ${fmt.int(t.capacity)}`, tone: t.looms > t.capacity ? 'bad' : '', el: <Tile label="Looms planned" value={`${fmt.int(t.looms)} of ${fmt.int(t.capacity)}`} sub={t.looms > t.capacity ? 'more than the unit has' : 'looms in this unit'} tone={t.looms > t.capacity ? 'bad' : ''} /> },
-    showMoney ? { key: 'avgloom', el: <Tile label="Average loom" value={rs0(t.avgLoomRealisation)} sub={t.avgLoomProfit !== null ? `per loom per day · profit ${rs0(t.avgLoomProfit)}` : 'per loom per day'} part={moneyPart} /> } : null,
-    showMoney ? { key: 'avgpick', el: <Tile label="Average per pick" value={fmt.pick(t.avgPerPick)} sub="realisation with VATAV, weighted by output" part={moneyPart} /> } : null,
-    showMoney ? { key: 'ppp', el: <Tile label="Profit per pick" value={fmt.pick(t.avgProfitPerPick)} sub="average, weighted by output" part={moneyPart} tone={t.avgProfitPerPick !== null && t.avgProfitPerPick < 0 ? 'bad' : ''} /> } : null,
-    { key: 'yarn', label: 'Yarn used', value: kg(t.yarnKg, 0), el: <Tile label="Yarn used" value={kg(t.yarnKg, 0)} sub="per day, all yarns, shortage included" part={ratePart} accent={!showMoney && !hasTfo} /> },
-    { key: 'prod', label: 'Production', value: mtr(t.metresPerDay), el: <Tile label="Production" value={mtr(t.metresPerDay)} sub="greige metres per day" part={ratePart} /> },
-    hasTfo ? { key: 'tpmc', el: <Tile label="TPM consumption" value={kg(t.tpmConsumption, 0)} sub="per day, shortage included" part={ratePart} /> } : null,
-    hasTfo ? { key: 'tfo', el: <Tile label="TFO output" value={kg(t.tfoOutput, 0)} sub="per day from the sides entered" /> } : null,
-    hasTfo ? { key: 'out', el: <Tile label="From outside" value={kg(t.received, 0)} sub="average per day" /> } : null,
-  ].filter(Boolean);
-  const order = showMoney ? ['real', 'profit', 'net', 'looms', 'yarn', 'prod'] : ['yarn', 'net', 'looms', 'prod'];
-  const headKeys = order.filter((k) => tiles.some((x) => x.key === k)).slice(0, 4);
-  const headline = headKeys.map((k) => tiles.find((x) => x.key === k));
-  const rest = tiles.filter((x) => !headKeys.includes(x.key));
+  // Four headline figures; the rest open with All figures. warn: what a figure leaves out, or what is short.
+  const fig = {
+    real: { t: 'Realisation a day', v: rs0(t.plantRealisation), warn: moneyPart, s: !t.realLooms ? 'needs looms with a sale rate' : '' },
+    profit: { t: 'Profit a day', v: rs0(t.plantProfit), warn: moneyPart, s: t.costPerPick === null ? 'needs the cost per pick' : '', neg: t.plantProfit < 0 },
+    looms: { t: 'Looms planned', v: `${fmt.int(t.looms)} of ${fmt.int(t.capacity)}`, warn: t.looms > t.capacity ? 'more than the unit has' : '', s: t.looms < t.capacity ? `${fmt.int(t.capacity - t.looms)} free` : '' },
+    net: { t: 'TPM yarn, net a day', v: signedKg(t.net), neg: t.net < -0.05, warn: [t.short ? `${fmt.int(t.short)} of ${plural(model.balance.length, 'yarn')} short` : '', ratePart ? `from ${ratePart}` : ''].filter(Boolean).join(', ') },
+    yarn: { t: 'Yarn used a day', v: kg(t.yarnKg, 0), warn: ratePart },
+    prod: { t: 'Metres a day', v: mtr(t.metresPerDay), warn: ratePart },
+    avgloom: { t: 'Loom a day, average', v: rs0(t.avgLoomRealisation), warn: moneyPart },
+    avgprofit: { t: 'Profit a loom a day', v: rs0(t.avgLoomProfit), warn: moneyPart, neg: t.avgLoomProfit < 0 },
+    avgpick: { t: 'Average ₹ per pick', v: fp(t.avgPerPick), warn: moneyPart, s: moneyPart ? '' : 'with VATAV' },
+    ppp: { t: 'Profit per pick, average', v: fp(t.avgProfitPerPick), warn: moneyPart, neg: t.avgProfitPerPick < 0 },
+    cpp: { t: 'Cost per pick here', v: fp(t.costPerPick) },
+    tpmc: { t: 'TPM yarn used a day', v: kg(t.tpmConsumption, 0), warn: ratePart },
+    tfo: { t: 'TFO makes a day', v: kg(t.tfoOutput, 0) },
+    out: { t: 'Received a day', v: kg(t.received, 0) },
+  };
+  const money = ['real', 'profit', 'avgloom', 'avgprofit', 'avgpick', 'ppp', 'cpp'], tfoOnly = ['net', 'tpmc', 'tfo', 'out'];
+  const keysShown = ['real', 'profit', 'looms', 'net', 'yarn', 'prod', 'avgloom', 'avgprofit', 'avgpick', 'ppp', 'cpp', 'tpmc', 'tfo', 'out'].filter((k) => (showMoney || !money.includes(k)) && (hasTfo || !tfoOnly.includes(k)));
+  const head = keysShown.slice(0, 4).map((k) => fig[k]), rest = keysShown.slice(4).map((k) => fig[k]);
+
+  const review = showMoney ? planReview(model, idx, reviewInfo(idx).now, reviewInfo(idx).days) : [];
+  const fixes = planFixes({ model, reeds, showMoney, unitId, goTo, setPart, saveAllReeds });
+  const partProps = { model, reeds, plan, idx, wide, unitId, showMoney, openRow, setOpenRow, pendingFocus, setSetting, unitName };
+  const planText = `${units.length === 1 ? `${unitName}: ` : ''}${planRow ? `${planRow.name || 'Plan'}, ${fmt.date(planRow.plan_date)}` : 'working plan, not saved yet'}`.replace(/^w/, 'W');
 
   return (
-    <div class="planner">
+    <Page cls="planner">
       <NavBar
         large
         title="Planner"
-        right={
+        sub={<span class="plan-state">{planText}{planRow ? <span class={unsaved ? 'warnt' : ''}>{unsaved ? ', unsaved changes' : ', saved'}</span> : null}</span>}
+        right={(
           <>
-            <HelpButton topic="planner" />
-            <IconButton label="Saved plans" onClick={() => setSheet('plans')}><Icon.grid /></IconButton>
-            <IconButton label="Share plan" onClick={() => setSheet('export')}><Icon.share /></IconButton>
-            <TextButton bold onClick={() => setSheet('save')}>Save</TextButton>
+            <HelpButton screen="planner" />
+            {wide ? (
+              <>
+                <button type="button" class="btn sm secondary" onClick={() => setSheet('import')}><Icon.camera size={18} />Import sheet photo</button>
+                <button type="button" class="btn sm secondary" onClick={() => setSheet('plans')}><Icon.folder size={18} />Saved plans</button>
+                <button type="button" class="btn sm secondary" onClick={() => setSheet('export')}><Icon.share size={18} />Share</button>
+              </>
+            ) : <IconButton label="More: saved plans, share, clear" onClick={() => setSheet('more')}><Icon.dots /></IconButton>}
+            <button type="button" class="btn sm" onClick={() => setSheet('save')}>Save</button>
           </>
-        }
-        strip={stripOn ? <PlanStrip items={headline} /> : null}
-      />
-      <div class="stack flush">
-        {unitPicker}
-        <div class="plan-head">
-          <div class="plan-title">
-            <div class="plan-name">{planRow ? planRow.name || 'Plan' : 'Working plan'}</div>
-            <div class="plan-sub">
-              {model.unit ? model.unit.name : ''}
-              {planRow ? ` · ${fmt.date(planRow.plan_date)}` : ' · not saved yet'}
-              {unsaved && planRow ? <Badge kind="amber">Unsaved changes</Badge> : null}
-              {!unsaved && planRow ? <Badge kind="teal">Saved</Badge> : null}
-            </div>
-          </div>
-          <div class="plan-btns">
-            <button type="button" class="chip" onClick={() => setSheet('import')}>Import sheet photo</button>
-            <button type="button" class="chip" disabled={!nSettings} onClick={resetSettings}>Reset all{nSettings ? ` · ${nSettings}` : ''}</button>
-            <button type="button" class="chip danger" disabled={!hasInputs && !planRow} onClick={clearPlan}>Clear plan</button>
-          </div>
+        )}
+      >
+        <div class="chips">
+          {unitPicker}
+          {moneyChip}
+          {wide ? null : <button type="button" class="chip" onClick={() => setSheet('import')}><Icon.camera size={18} />Import</button>}
+          {nSettings ? <button type="button" class="chip" onClick={resetSettings}>Reset {plural(nSettings, 'edit')}</button> : null}
+          {wide ? <button type="button" class="chip" disabled={!hasInputs && !planRow} onClick={clearPlan}>Clear plan</button> : null}
         </div>
-        {moneyToggle}
-      </div>
+      </NavBar>
 
-      {/* what the tiles leave out comes first, so a part-total is never read as the whole plan */}
-      <ReviewLine model={model} showMoney={showMoney} />
-      <Notes model={model} showMoney={showMoney} />
-      <ReedSummary reeds={reeds} onSaveAll={saveAllReeds} />
+      <Figures head={head} rest={rest} all={store.allFigures} onAll={() => setStore((x) => ({ ...x, allFigures: !x.allFigures }))} />
+      <Fixes items={fixes} fold />
 
-      <div class="ptiles" ref={tilesRef}>
-        {headline.map((x) => x.el)}
-        {store.allFigures ? rest.map((x) => x.el) : null}
-      </div>
-      {rest.length ? (
-        <div class="ptiles-more">
-          <button type="button" class="chip" aria-expanded={store.allFigures ? 'true' : 'false'} onClick={() => setStore((x) => ({ ...x, allFigures: !x.allFigures }))}>
-            {store.allFigures ? 'Fewer figures' : `All figures · ${rest.length} more`}
-          </button>
-        </div>
-      ) : null}
+      <nav class="ptabs" aria-label="Parts of the plan" ref={(e) => { if (e && e.previousElementSibling && e.parentElement) { const b = e.previousElementSibling; e.dataset.y = b.offsetTop + b.offsetHeight - e.parentElement.offsetTop + 4; } }}>
+        <Segmented label="Parts of the plan" options={[{ value: 'looms', label: 'Looms' }, { value: 'reeds', label: 'Reeds' }, { value: 'tfo', label: 'TFO' }, { value: 'yarn', label: 'Yarn' }]} value={PARTS.includes(part) ? part : 'looms'} onChange={setPart} />
+      </nav>
+      {part === 'reeds' ? <ReedsPart {...partProps} />
+        : part === 'tfo' ? <TfoPart {...partProps} onAdd={addSide} onSides={setSides} onRemove={removeSide} onRpmToMaster={tfoRpmToMaster} onAddReceipt={addReceipt} onReceipt={setReceipt} onRemoveReceipt={removeReceipt} />
+          : part === 'yarn' ? <YarnPart {...partProps} />
+            : <LoomsPart {...partProps} assignedOnly={store.assignedOnly} setAssignedOnly={(v) => setStore((x) => ({ ...x, assignedOnly: v }))} onAdd={addLoom} onLooms={setLooms} onRemove={removeLoom} onSoldAs={setSoldAs} onRpmToMaster={loomRpmToMaster} onReeds={(key) => setReedSheet(key)} onReedMaster={(key, count) => setReedMaster({ key, count })} />}
+      {review.length ? <p class="note">{planReviewText(review, reviewInfo(idx).days)}. <Link onClick={() => go('/yarns/review')}>Check them</Link></p> : null}
 
-      {hasTfo ? (
-        <section class="section">
-          <h2 class="section-header">Balance by TPM yarn</h2>
-          <BalanceChart balance={model.balance} />
-        </section>
-      ) : null}
-
-      {hasTfo ? <section class="section">
-        <h2 class="section-header">TFO settings</h2>
-        <div class="group">
-          {model.types.map((b) => (
-            <div class="pline">
-              <div class="pline-top">
-                <div class="pline-name">{b.type.name}</div>
-                <div class="pline-meta">{fmt.int(b.perSide)} spindles per side</div>
-              </div>
-              <div class="pline-boxes">
-                <Labeled label="Efficiency %"><SettingBox s={b.eff} label={`TFO efficiency ${b.type.name}`} onChange={setSetting(b.eff)} /></Labeled>
-                <Labeled label="Sides available"><SettingBox s={b.avail} label={`Sides available ${b.type.name}`} onChange={setSetting(b.avail)} /></Labeled>
-              </div>
-            </div>
-          ))}
-          {!model.types.length ? <div class="pline"><div class="pline-meta">This unit has no TFO types. Add them on the Units tab.</div></div> : null}
-        </div>
-      </section> : null}
-
-      <section class="section">
-        <div class="psec-head">
-          <h2 class="section-header">Looms</h2>
-        </div>
-        <div class="group">
-          <Toggle label="Assigned to this unit only" value={store.assignedOnly} onChange={(v) => setStore((s) => ({ ...s, assignedOnly: v }))} />
-        </div>
-        {model.groups.map((b, i) => (
-          <>
-          {firstOfWidth(model.groups, i) && reeds.widths.some((w) => w.width === num(b.group.reed_width_cm)) ? <ReedCounter w={reeds.widths.find((w) => w.width === num(b.group.reed_width_cm))} unitId={unitId} /> : null}
-          <LoomGroupCard
-            block={b}
-            reeds={reeds}
-            onReeds={(key) => setReedSheet(key)}
-            onReedMaster={(key, count) => setReedMaster({ key, count })}
-            wide={wide}
-            idx={idx}
-            list={model.qualities}
-            unitId={unitId}
-            assignedOnly={store.assignedOnly}
-            showMoney={showMoney}
-            pendingFocus={pendingFocus}
-            onAdd={(fid) => addLoom(b.group.id, fid)}
-            onLooms={setLooms}
-            onRemove={removeLoom}
-            onSoldAs={setSoldAs}
-            setSetting={setSetting}
-            onRpmToMaster={loomRpmToMaster}
-          />
-          </>
-        ))}
-        {!model.groups.length ? <p class="section-footer">This unit has no loom groups. Add them on the Units tab.</p> : null}
-      </section>
-
-      {hasTfo ? <section class="section">
-        <h2 class="section-header">TFO</h2>
-        <p class="section-footer ptfo-note">Consumption = what all looms in the plan use of the yarn per day, shortage included. Balance = output on every TFO type + received − consumption.</p>
-        {model.types.map((b) => (
-          <div class="pcard">
-            <div class="pcard-head">
-              <div class="pcard-title">{b.type.name}</div>
-              <div class={`pcard-cap ${b.over ? 'bad' : ''}`}>{fmt.int(b.used)} of {b.avail.value === null ? '—' : fmt.int(b.avail.value)} sides</div>
-            </div>
-            {b.rows.length ? (
-              wide ? (
-                <table class="ftable ptable">
-                  <thead><tr><th class="txt"><span class="th">Yarn</span></th><th><span class="th">Sides</span></th><th><span class="th">TFO RPM</span></th><th><span class="th">kg / side / day</span></th><th><span class="th">Output kg/day</span></th><th><span class="th" title="What all looms in the plan use of this yarn per day, shortage included">Consumption kg/day</span></th><th><span class="th" title="Output on every TFO type + received − consumption">Balance kg/day</span></th><th><span class="th" /></th></tr></thead>
-                  <tbody>
-                    {b.rows.map((r) => {
-                      const s = r.rpm;
-                      return (
-                        <tr>
-                          <td class="txt"><div class="tname">{r.yarn.name}</div><div class="tmeta">{r.denier ? `${fmt.n(r.denier, 0)} D` : 'no count'} · {num(r.yarn.tpm) ? `${fmt.int(num(r.yarn.tpm))} TPM` : 'no TPM'}</div></td>
-                          <td><NumBox value={r.sidesRaw} label={`Sides ${r.yarn.name} ${b.type.name}`} onChange={(v) => setSides(r.yarn.id, b.type.id, v)} focusKey={`sides:${r.yarn.id}:${b.type.id}`} pendingFocus={pendingFocus} /></td>
-                          <td><SettingBox s={s} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(s)} onSave={() => tfoRpmToMaster(r.yarn, b.type, s)} /></td>
-                          <td>{kg(r.perSideKg)}</td>
-                          <td class="strong">{kg(r.output)}</td>
-                          <td>{kg(useOf(r.yarn.id))}</td>
-                          <td class={balClass(r.yarn.id)}>{balText(r.yarn.id)}</td>
-                          <td><button type="button" class="link-btn danger" onClick={() => removeSide(r.yarn.id, b.type.id)}>Remove</button></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              ) : (
-                b.rows.map((r) => (
-                  <div class="pline">
-                    <div class="pline-top">
-                      <div class="pline-name">{r.yarn.name}</div>
-                      <button type="button" class="x-btn" aria-label={`Remove ${r.yarn.name}`} onClick={() => removeSide(r.yarn.id, b.type.id)}><Icon.close size={12} /></button>
-                    </div>
-                    <div class="pline-boxes">
-                      <Labeled label="Sides"><NumBox value={r.sidesRaw} label={`Sides ${r.yarn.name} ${b.type.name}`} onChange={(v) => setSides(r.yarn.id, b.type.id, v)} focusKey={`sides:${r.yarn.id}:${b.type.id}`} pendingFocus={pendingFocus} /></Labeled>
-                      <Labeled label="TFO RPM"><SettingBox s={r.rpm} label={`TFO RPM ${r.yarn.name} ${b.type.name}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={() => tfoRpmToMaster(r.yarn, b.type, r.rpm)} /></Labeled>
-                    </div>
-                    <div class="pline-out">{kg(r.perSideKg)} per side per day · <b>{kg(r.output)}</b> a day</div>
-                    <div class="pline-out">Looms use {kg(useOf(r.yarn.id))} a day · balance <span class={balClass(r.yarn.id)}>{balText(r.yarn.id)}</span></div>
-                  </div>
-                ))
-              )
-            ) : null}
-            <div class="padd">
-              <SearchPicker value="" label={`Add a TPM yarn to ${b.type.name}`} title={`Add a yarn · ${b.type.name}`} placeholder="+ Add a TPM yarn" searchHint="Search TPM yarns" options={yarnOptions(b.rows.map((r) => r.yarn.id))} onChange={(v) => addSide(b.type.id, v)} />
-            </div>
-          </div>
-        ))}
-        <div class="pcard">
-          <div class="pcard-head">
-            <div class="pcard-title">Received from outside</div>
-            <div class="pcard-cap">average kg per day</div>
-          </div>
-          {model.receipts.map((r) => (
-            <div class="pline">
-              <div class="pline-top rec">
-                <div class="pline-name">{r.yarn.name}</div>
-                <div class="pline-right">
-                  <NumBox value={r.kgRaw} label={`kg per day ${r.yarn.name}`} onChange={(v) => setReceipt(r.yarn.id, v)} focusKey={`rec:${r.yarn.id}`} pendingFocus={pendingFocus} />
-                  <span class="unit-txt">kg/day</span>
-                  <button type="button" class="x-btn" aria-label={`Remove ${r.yarn.name}`} onClick={() => removeReceipt(r.yarn.id)}><Icon.close size={12} /></button>
-                </div>
-              </div>
-            </div>
-          ))}
-          <div class="padd">
-            <SearchPicker value="" label="Add yarn received from outside" title="Received from outside" placeholder="+ Add a TPM yarn" searchHint="Search TPM yarns" options={yarnOptions(model.receipts.map((r) => r.yarn.id))} onChange={addReceipt} />
-          </div>
-        </div>
-      </section> : null}
-
-      <section class="section">
-        <h2 class="section-header">Production by quality</h2>
-        <ProductionTable rows={model.production} total={t.metresPerDay} wide={wide} />
-        <p class="section-footer">Greige metres per day, before shortage. <button type="button" class="link-btn guide-link" onClick={() => go('/guide/planner')}>How this is worked out</button></p>
-      </section>
-
-      <section class="section">
-        <h2 class="section-header">Yarn consumption · all yarns</h2>
-        <ConsumptionTable rows={model.consumption} wide={wide} noTfo={!hasTfo} />
-        {!hasTfo && model.consumption.some((c) => c.tpm) ? <p class="section-footer">This unit has no TFO division, so its TPM yarn has to come from outside.</p> : null}
-      </section>
-
-      {hasTfo ? (
-        <section class="section">
-          <h2 class="section-header">TPM balance</h2>
-          <BalanceTable rows={model.balance} wide={wide} />
-          <p class="section-footer">Kg per day: TFO output plus received, minus consumption. The % is that balance as a share of the yarn's consumption. <button type="button" class="link-btn guide-link" onClick={() => go('/guide/planner')}>How this is worked out</button></p>
-        </section>
-      ) : null}
-
+      <Sheet open={sheet === 'more'} onClose={() => setSheet(null)} title="This plan">
+        <List>
+          <Row lead={<Icon.folder size={20} />} label="Saved plans" chevron onClick={() => setSheet('plans')} />
+          <Row lead={<Icon.share size={20} />} label="Share this plan" sub="PDF or Excel, with or without ₹" chevron onClick={() => setSheet('export')} />
+          <Row lead={<Icon.camera size={20} />} label="Import a sheet photo" chevron onClick={() => setSheet('import')} />
+          {hasInputs || planRow ? <Row lead={<Icon.trash size={20} />} label="Clear plan" danger onClick={() => { setSheet(null); clearPlan(); }} /> : null}
+        </List>
+      </Sheet>
       <ReedSheet open={!!reedSheet && !!reeds.rows[reedSheet]} onClose={() => setReedSheet(null)} row={reedSheet ? reeds.rows[reedSheet] : null} reeds={reeds} plan={plan} unitId={unitId} idx={idx} setPlan={setPlan} />
       <ReedMasterSheet target={reedMaster && reeds.rows[reedMaster.key] ? { ...reedMaster, row: reeds.rows[reedMaster.key] } : null} onClose={() => setReedMaster(null)} plan={plan} setPlan={setPlan} />
       <SaveSheet open={sheet === 'save'} onClose={() => setSheet(null)} draft={draft} planRow={planRow} unitId={unitId} model={model} onSaved={(d) => setDraft(d)} />
@@ -600,278 +382,218 @@ export function Planner() {
         onApply={(next, n) => {
           // an imported day is a new plan: Save offers today's date and a new name
           setDraft((d) => ({ ...d, plan: next, planId: null, name: '', date: '', savedSig: '' }));
-          window.scrollTo(0, 0);
+          scrollTo(0);
           toast(`Imported ${n.qualities} ${n.qualities === 1 ? 'quality' : 'qualities'}, ${n.looms} looms${n.stopped ? ` · ${n.stopped} stopped` : ''}. Save to keep it.`);
         }}
       />
-    </div>
+    </Page>
   );
 }
 
-// part: "12 of 40 looms" when the figure covers only some of the planned looms (shown in amber)
-function Tile({ label, value, sub, tone, accent, part, second, secondTone }) {
-  return (
-    <div class={`tile ${accent ? 'accent' : ''}`}>
-      <div class="t-label">{label}</div>
-      <div class={`t-value ${tone || ''}`}>{value}</div>
-      <div class="t-sub">{sub}</div>
-      {second ? <div class={`t-second ${secondTone || ''}`}>{second}</div> : null}
-      {part ? <div class="t-part">{part}</div> : null}
-    </div>
-  );
-}
+const PARTS = ['looms', 'reeds', 'tfo', 'yarn'];
+const domId = (k) => `box-${k.replace(/[^\w-]/g, '_')}`;
 
-// Looms planned vs looms a figure covers: money tiles need RPM, efficiency and a price; kg and metres need RPM and efficiency.
+// Looms planned vs looms a figure covers: money needs RPM, efficiency and a price; kg and metres need RPM and efficiency.
 export function partOf(covered, total) {
   return total > 0 && covered < total ? `${fmt.int(covered)} of ${fmt.int(total)} looms` : '';
 }
 
-// One amber line when the plan's fabrics use yarn rates that need review (₹ view only; 1.36.0).
-function ReviewLine({ model, showMoney }) {
-  if (!showMoney) return null;
-  const idx = getIndex();
-  const info = reviewInfo(idx);
-  const list = planReview(model, idx, info.now, info.days);
-  if (!list.length) return null;
-  return <button type="button" class="notice rv-note" onClick={() => go('/yarns/review')}>{planReviewText(list, info.days)} · Review ›</button>;
-}
-
-function Notes({ model, showMoney }) {
-  const n = model.notes;
-  const where = (r) => `${r.q.label} on ${groupLabel(r.group)}`;
-  const items = [];
-  if (n.needRpm.length) items.push(`Enter the loom RPM for ${n.needRpm.map(where).join(', ')}. Until then their consumption${showMoney ? ' and realisation' : ''} are left out.`);
-  if (n.needEff.length) items.push(`Enter the loom efficiency for ${n.needEff.map(where).join(', ')}.`);
-  if (n.needTfo.length) items.push(`Enter the TFO RPM for ${n.needTfo.map((r) => `${r.yarn.name} on ${r.type.name}`).join(', ')}. Until then that output is left out.`);
-  if (showMoney && n.noReal.length) items.push(`No realisation for ${[...new Set(n.noReal.map((r) => r.q.label + (r.soldAs === 'rfd' && r.q.both ? ' (RFD)' : '')))].join(', ')} (no selling price or cost): left out of the realisation tiles.`);
-  if (showMoney && n.noCost) items.push(`Set the cost per pick on ${model.unit ? model.unit.name : 'this unit'} (Units tab) to see profit.`);
-  const tp = (getIndex().tempPrices) || {};
-  const temps = [...new Set(model.groups.flatMap((g) => g.rows).filter((r) => r.looms > 0 && r.record && tp[r.record.id]).map((r) => `${r.record.name} ${fmt.rs(tp[r.record.id])}/m`))];
-  if (showMoney && temps.length) items.push(`Temporary sale rate used (this device only, not the fabric master): ${temps.join(', ')}. Reset it from the strip at the top.`);
-  if (n.noCount.length) items.push(`${n.noCount.map((y) => y.name).join(', ')} ${n.noCount.length === 1 ? 'has' : 'have'} no count, so ${n.noCount.length === 1 ? 'it is' : 'they are'} left out of the kg.`);
-  if (!items.length) return null;
-  return <div class="notice"><ul class="pnotes">{items.map((x) => <li>{x}</li>)}</ul></div>;
-}
-
-function BalanceChart({ balance }) {
-  if (!balance.length) return <div class="group"><div class="pline"><div class="pline-meta">Add looms that use TPM yarn, or TFO sides, to see the balance.</div></div></div>;
-  const max = Math.max(...balance.map((b) => Math.abs(b.balance)), 1);
+// The plan's answer: four figures, the rest behind "All figures".
+function Figures({ head, rest, all, onAll }) {
+  const F = (x) => <div><dt>{x.t}</dt><dd class={x.neg ? 'neg' : ''}>{x.v}</dd>{x.warn ? <small>{x.warn}</small> : x.s ? <small class="soft">{x.s}</small> : null}</div>;
   return (
-    <div class="group bchart" role="img" aria-label="Balance by TPM yarn">
-      <div class="bchart-axis"><span>Short</span><span>Surplus</span></div>
-      {balance.map((b) => {
-        const w = `${Math.min(50, (Math.abs(b.balance) / max) * 50)}%`;
-        const short = b.balance < -0.05;
+    <div class="answer flat plan">
+      <dl class="pf">{head.map(F)}</dl>
+      {all && rest.length ? <dl class="pm">{rest.map(F)}</dl> : null}
+      {rest.length ? <button type="button" class="more" aria-expanded={all ? 'true' : 'false'} onClick={onAll}>{all ? 'Fewer figures' : 'All figures'}</button> : null}
+    </div>
+  );
+}
+
+// What the plan leaves out or is short of, as one list. Worst first; each with a button that goes to it.
+function planFixes({ model, reeds, showMoney, unitId, goTo, setPart, saveAllReeds }) {
+  const n = model.notes, idx = getIndex(), out = [];
+  const rowKey = (r) => reedKey(r.fabricId, r.group.id);
+  const where = (r) => `${r.q.label} on ${groupLabel(r.group)}`;
+  for (const g of model.groups) if (g.over) out.push({ bad: true, t: `${groupLabel(g.group)}: ${fmt.int(g.used)} looms planned, only ${fmt.int(g.capacity)} there`, a: 'Show', run: () => setPart('looms') });
+  for (const r of n.needRpm) out.push({ t: `${where(r)} has no RPM, so its ${plural(r.looms, 'loom')} ${r.looms === 1 ? 'is' : 'are'} left out`, a: 'Enter RPM', run: () => goTo('looms', rowKey(r), domId(`rpm-${rowKey(r)}`)) });
+  for (const r of n.needEff) out.push({ t: `${where(r)} has no loom efficiency, so it is left out`, a: 'Enter it', run: () => goTo('looms', rowKey(r), domId(`eff-${rowKey(r)}`)) });
+  for (const x of model.types) if (x.over) out.push({ bad: true, t: `${x.type.name}: ${fmt.int(x.used)} sides planned, only ${fmt.int(x.avail.value)} there`, a: 'Show', run: () => setPart('tfo') });
+  for (const r of n.needTfo) out.push({ t: `${r.yarn.name} on ${r.type.name} has no TFO RPM, so its output is left out`, a: 'Enter RPM', run: () => goTo('tfo', `tfo:${r.yarn.id}:${r.type.id}`, domId(`tfo-${r.yarn.id}-${r.type.id}`)) });
+  if (showMoney) {
+    const seen = new Set();
+    for (const r of n.noReal) {
+      const name = r.q.label + (r.soldAs === 'rfd' && r.q.both ? ' (RFD)' : '');
+      if (seen.has(name)) continue;
+      seen.add(name);
+      out.push({ t: `${name} has no sale rate or cost, so it is left out of the ₹ figures`, a: 'Open', run: () => go(`/fabric/${(r.record || { id: r.fabricId }).id}`) });
+    }
+    if (n.noCost) out.push({ t: `${model.unit ? model.unit.name : 'This unit'} has no cost per pick, so profit is not shown`, a: 'Set it', run: () => go(`/unit/${unitId}/edit`) });
+  }
+  for (const y of n.noCount) out.push({ t: `${y.name} has no count, so it is left out of the kg`, a: 'Edit yarn', run: () => go(`/yarn/${y.id}/edit`) });
+  for (const w of reeds.widths) {
+    for (const l of w.lines) {
+      const stock = () => openFix({ kind: 'stock', unitId, width: w.width, count: l.count });
+      if (l.short) out.push({ bad: true, t: `Reed ${l.count}, ${fmt.int(w.width)} cm: ${fmt.int(l.used)} needed, ${fmt.int(l.stock)} in stock`, a: 'Stock', run: stock });
+      else if (l.noStock) out.push({ t: `Reed ${l.count}, ${fmt.int(w.width)} cm: no stock entered`, a: 'Stock', run: stock });
+    }
+    if (w.noReed) out.push({ t: `${fmt.int(w.width)} cm: ${plural(w.noReed.looms, 'loom')} with no reed (${w.noReed.qualities.join(', ')})`, a: 'Show', run: () => setPart('looms') });
+  }
+  const m = reeds.notInMaster.length;
+  if (m) out.push({ t: `${plural(m, 'reed')} not in master: ${reeds.notInMaster.map((x) => `${x.count} for ${x.q.label}`).join(', ')}`, a: 'Save all', run: saveAllReeds });
+  for (const b of model.balance || []) if (b.balance < -0.05) out.push({ bad: true, t: `${b.yarn.name}: short by ${kg(-b.balance)} a day`, a: 'TFO', run: () => setPart('tfo') });
+  const tp = idx.tempPrices || {};
+  const temps = [...new Set(model.groups.flatMap((g) => g.rows).filter((r) => r.looms > 0 && r.record && tp[r.record.id]).map((r) => `${r.record.name} ${fmt.rs(tp[r.record.id])}/m`))];
+  if (showMoney && temps.length) out.push({ t: `A tried sale rate is in these figures, on this device only: ${temps.join(', ')}` });
+  return out;
+}
+
+// A box that starts from the master figure. Edited: the master figure and a Reset show beside its name.
+function SetBox({ s, id, name, label, post, onChange, onEdit, onSave }) {
+  const [text, setText] = useState(null);
+  const shown = text !== null ? text : s.value === null || s.value === undefined ? '' : String(s.value);
+  return (
+    <div class="fd">
+      <span>{name}{s.edited ? <small>{s.master === null ? 'no master' : `master ${n0(s.master)}`} · <Link label={`Reset ${label}`} onClick={() => { setText(null); onChange(''); }}>Reset</Link></small> : null}
+        {s.edited && onSave && s.value !== null && s.value > 0 ? <small><Link label={`Save ${label} to master`} onClick={onSave}>Save to master</Link></small> : null}
+      </span>
+      <Box id={id} label={label} post={post} bad={s.missing} ph={s.missing ? 'Enter' : ''} value={shown} onFocus={(e) => setText(e.currentTarget.value)} onBlur={() => setText(null)} onInput={(v) => { if (onEdit) onEdit(); setText(v); onChange(v); }} />
+    </div>
+  );
+}
+// − and + for looms or TFO sides; takes the focus when its row was just added.
+function PlanCount({ label, value, onChange, focusKey, pendingFocus }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (pendingFocus.current !== focusKey) return;
+    pendingFocus.current = null;
+    setTimeout(() => { if (ref.current) ref.current.focus(); }, 80);
+  }, []);
+  return <Count label={label} value={value} onChange={onChange} inputRef={ref} />;
+}
+const Cap = ({ used, total, over }) => <div class="cap" aria-hidden="true"><i class={over ? 'over' : ''} style={{ width: `${Math.min(100, total ? (used / total) * 100 : used ? 100 : 0)}%` }} /></div>;
+
+// ---------- Looms ----------
+const AGAIN = 'again:'; // Add quality value for a quality already in the loom group (1.43.1)
+const reedPlural = (n) => plural(n, 'loom');
+const pannaText = (r) => (r.panna === 2 ? 'double panna' : 'single panna');
+
+function LoomsPart({ model, reeds, idx, unitId, showMoney, openRow, setOpenRow, pendingFocus, setSetting, assignedOnly, setAssignedOnly, onAdd, onLooms, onRemove, onSoldAs, onRpmToMaster, onReeds, onReedMaster }) {
+  if (!model.groups.length) return <Empty title="No looms in this unit" text="Add loom groups on the unit page first." action={<Button onClick={() => go(`/unit/${unitId}/edit`)}>Edit the unit</Button>} />;
+  return (
+    <div class="pgrid">
+      {model.groups.map((b) => {
+        const g = b.group, name = groupLabel(g);
+        const opts = groupOptions(model.qualities, g, idx, { assignedOnly, unitId, exclude: b.rows.map((r) => r.fabricId) });
+        const label = (q) => `${q.label}, ${q.fabric.weave || 'Plain'}${q.both ? ', greige and RFD' : ''}`;
+        // a quality already in this group stays in the list (1.43.1): picking it opens its row's reed pop-up, so the same
+        // quality can run on another reed. One row per quality and loom group stays the rule.
+        const again = b.rows.map((r) => ({ value: `${AGAIN}${r.fabricId}`, label: `${label(r.q)}: add on another reed` }));
+        const options = [
+          ...(opts.tpm.length ? [{ group: 'Uses TPM yarn', options: opts.tpm.map((q) => ({ value: q.id, label: label(q) })) }] : []),
+          ...(opts.other.length ? [{ group: 'Other qualities', options: opts.other.map((q) => ({ value: q.id, label: label(q) })) }] : []),
+          ...(again.length ? [{ group: 'Already in this group', options: again }] : []),
+        ];
+        const pick = (v) => {
+          if (v && v.startsWith(AGAIN)) onReeds(reedKey(v.slice(AGAIN.length), g.id));
+          else onAdd(g.id, v);
+        };
         return (
-          <div class="brow" title={`${b.yarn.name}: consumption ${fmt.n(b.consumption, 1)} kg, TFO ${fmt.n(b.output, 1)} kg, outside ${fmt.n(b.received, 1)} kg`}>
-            <div class="brow-name">{b.yarn.name}</div>
-            <div class="brow-track">
-              <div class="brow-mid" />
-              <div class={`brow-bar ${short ? 'short' : 'surplus'}`} style={short ? { right: '50%', width: w } : { left: '50%', width: w }} />
+          <section class="section">
+            <div class="sec-h"><h2>{name}</h2><span class={b.over ? 'dn' : 'mut'}>{fmt.int(b.used)} of {b.capacity === null ? '—' : fmt.int(b.capacity)} looms</span></div>
+            <div class="card">
+              <Cap used={b.used} total={b.capacity} over={b.over} />
+              {b.rows.map((r) => {
+                const key = reedKey(r.fabricId, g.id), rr = reeds.rows[key], open = openRow === key || r.rpm.missing || r.eff.missing, tail = `${r.q.label} ${name}`;
+                const reedText = !rr || rr.mode === 'none' ? 'no reed' : `reed ${rr.parts.map((x) => x.count).join(' + ')}`;
+                const shorts = rr ? rr.parts.filter((x) => x.short).map((x) => x.count) : [];
+                const reedBad = [shorts.length ? (rr.parts.length > 1 ? `, ${shorts.join(' and ')} short` : ' short') : '', rr && rr.over > 0 ? `, ${reedPlural(rr.over)} too many` : '', rr && rr.mode === 'split' && rr.missing > 0 ? `, ${reedPlural(rr.missing)} without a reed` : ''].join('');
+                const reedAmb = rr && rr.parts.some((x) => !x.inMaster) ? ', not in master' : '';
+                return (
+                  <div class={`lr ${open ? 'open' : ''}`}>
+                    <div class="l1">
+                      <button type="button" class="ln-b" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpenRow(openRow === key ? '' : key)}>
+                        <b>{r.q.label}</b>
+                        <small>{r.mPerDay === null ? <span class="dn">{r.rpm.missing ? 'needs an RPM' : 'needs an efficiency'}</span> : <>{fmt.int(r.mTotal)} m a day{showMoney ? `, ${rs0(r.realPerLoom)} a loom` : ''}</>}, <span class={reedBad ? 'dn' : reedAmb || !rr || rr.mode === 'none' ? 'warnt' : ''}>{reedText}{reedBad}{reedAmb}</span></small>
+                      </button>
+                      <PlanCount label={`Looms ${tail}`} value={r.loomsRaw} onChange={(v) => onLooms(r.fabricId, g.id, v)} focusKey={`looms:${r.fabricId}:${g.id}`} pendingFocus={pendingFocus} />
+                    </div>
+                    {open ? (
+                      <div class="l2">
+                        <div class="two">
+                          <SetBox id={domId(`rpm-${key}`)} s={r.rpm} name="RPM" label={`RPM ${tail}`} onEdit={() => setOpenRow(key)} onChange={setSetting(r.rpm)} onSave={() => onRpmToMaster(r.q, g, r.rpm)} />
+                          <SetBox id={domId(`eff-${key}`)} s={r.eff} name="Efficiency" label={`Efficiency ${tail}`} post="%" onEdit={() => setOpenRow(key)} onChange={setSetting(r.eff)} />
+                        </div>
+                        {r.q.both ? <Fd label="Sold as"><Segmented small label={`Sold as ${r.q.label}`} options={[{ value: 'greige', label: 'Greige' }, { value: 'rfd', label: 'RFD' }]} value={r.soldAs} onChange={(v) => onSoldAs(r.soldKey, v)} /></Fd> : null}
+                        <ReedChips rr={rr} label={r.q.label} onChange={() => onReeds(key)} onMaster={(c) => onReedMaster(key, c)} />
+                        {r.mPerDay === null ? null : <dl class="lfig">
+                          <div><dt>Metres a loom a day</dt><dd>{fmt.int(r.mPerDay)}</dd></div>
+                          <div><dt>Runs as</dt><dd>{pannaText(r)}</dd></div>
+                          {r.tpm ? <div><dt>TPM yarn a day</dt><dd>{kg(r.tpmKg)}</dd></div> : null}
+                          {showMoney ? <div><dt>Realisation a loom</dt><dd>{rs0(r.realPerLoom)}</dd></div> : null}
+                          {showMoney ? <div><dt>Profit a loom</dt><dd class={r.profitPerLoom < 0 ? 'dn' : ''}>{rs0(r.profitPerLoom)}</dd></div> : null}
+                          {showMoney ? <div><dt>₹ per pick</dt><dd>{fp(r.perPick)}</dd></div> : null}
+                        </dl>}
+                        <div class="lx">
+                          <Link label={`Open ${r.q.label}`} onClick={() => go(`/fabric/${(r.record || { id: r.fabricId }).id}`)}>Open fabric</Link>
+                          <Link red label={`Remove ${r.q.label}`} onClick={() => onRemove(r.fabricId, g.id)}>Remove</Link>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+              <SearchPicker add value="" label={`Add a quality to ${name}`} title={`Add to ${name}`} placeholder="+ Add a quality" searchHint="Search qualities" options={options} onChange={pick} extra={<Chip on={assignedOnly} onClick={() => setAssignedOnly(!assignedOnly)}>Assigned to this unit only</Chip>} />
             </div>
-            <div class={`brow-val ${short ? 'bad' : b.balance > 0.05 ? 'good' : ''}`}>{signedKg(b.balance)}{b.pct !== null ? <span class="brow-pct"> · {signedPct(b.pct)}</span> : null}</div>
-          </div>
+          </section>
         );
       })}
     </div>
   );
 }
 
-function LoomGroupCard({ block, wide, idx, list, unitId, assignedOnly, showMoney, pendingFocus, onAdd, onLooms, onRemove, onSoldAs, setSetting, onRpmToMaster, reeds, onReeds, onReedMaster }) {
-  const rr = (r) => (reeds ? reeds.rows[reedKey(r.fabricId, g.id)] : null);
-  const g = block.group;
-  const opts = groupOptions(list, g, idx, { assignedOnly, unitId, exclude: block.rows.map((r) => r.fabricId) });
-  const label = (q) => `${q.label} · ${q.fabric.weave || 'Plain'}${q.both ? ' · Greige + RFD' : ''}`;
-  // a quality already in this group stays in the list (1.43.1): picking it opens its row's reed pop-up, so the same
-  // quality can run on another reed. One row per quality and loom group stays the rule.
-  const again = block.rows.map((r) => ({ value: `${AGAIN}${r.fabricId}`, label: `${label(r.q)} · add on another reed` }));
-  const options = [
-    ...(opts.tpm.length ? [{ group: 'Uses TPM yarn', options: opts.tpm.map((q) => ({ value: q.id, label: label(q) })) }] : []),
-    ...(opts.other.length ? [{ group: 'Other qualities', options: opts.other.map((q) => ({ value: q.id, label: label(q) })) }] : []),
-    ...(again.length ? [{ group: 'Already in this group: add on another reed', options: again }] : []),
-  ];
-  const pick = (v) => {
-    if (v && v.startsWith(AGAIN)) onReeds(reedKey(v.slice(AGAIN.length), g.id));
-    else onAdd(v);
-  };
-  const pannaText = (r) => (r.panna === 2 ? 'double panna' : 'single panna');
-  const sold = (r) => (r.q.both ? (
-    <Segmented small label={`Sold as ${r.q.label}`} options={[{ value: 'greige', label: 'Greige' }, { value: 'rfd', label: 'RFD' }]} value={r.soldAs} onChange={(v) => onSoldAs(r.soldKey, v)} />
-  ) : null);
+// ---------- Reeds (1.43.0, design section 7) ----------
+// Each loom width: every reed in stock plus any reed the plan uses, lowest first. Tap a reed to change its stock.
+function ReedsPart({ reeds, unitId }) {
   return (
-    <div class="pcard">
-      <div class="pcard-head">
-        <div class="pcard-title">{groupLabel(g)}{g.make ? <span class="pcard-make"> · {g.make}</span> : null}</div>
-        <div class={`pcard-cap ${block.over ? 'bad' : ''}`}>{fmt.int(block.used)} of {block.capacity === null ? '—' : fmt.int(block.capacity)} looms</div>
-      </div>
-      {block.rows.length ? (
-        wide ? (
-          <table class="ftable ptable">
-            <thead>
-              <tr>
-                <th class="txt"><span class="th">Quality</span></th>
-                <th><span class="th">Looms</span></th>
-                <th class="txt"><span class="th">Reed</span></th>
-                <th><span class="th">RPM</span></th>
-                <th><span class="th">Eff %</span></th>
-                <th><span class="th">m / day / loom</span></th>
-                <th><span class="th">m / day, all looms</span></th>
-                <th><span class="th">TPM kg/day</span></th>
-                {showMoney ? <th><span class="th">₹ / loom / day</span></th> : null}
-                {showMoney ? <th><span class="th">Profit / loom / day</span></th> : null}
-                <th><span class="th" /></th>
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((r) => (
-                <tr>
-                  <td class="txt">
-                    <div class="tname">{r.q.label}</div>
-                    <div class="tmeta">{r.q.fabric.weave || 'Plain'} · {pannaText(r)}{r.tpm ? ' · TPM' : ''}</div>
-                    {sold(r) ? <div class="sold">{sold(r)}</div> : null}
-                  </td>
-                  <td><NumBox value={r.loomsRaw} label={`Looms ${r.q.label} ${groupLabel(g)}`} onChange={(v) => onLooms(r.fabricId, g.id, v)} focusKey={`looms:${r.fabricId}:${g.id}`} pendingFocus={pendingFocus} /></td>
-                  <td class="txt reed-cell"><ReedChips rr={rr(r)} label={r.q.label} onChange={() => onReeds(reedKey(r.fabricId, g.id))} onMaster={(c) => onReedMaster(reedKey(r.fabricId, g.id), c)} /></td>
-                  <td><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={onRpmToMaster ? () => onRpmToMaster(r.q, g, r.rpm) : undefined} /></td>
-                  <td><SettingBox s={r.eff} label={`Efficiency ${r.q.label} ${groupLabel(g)}`} onChange={setSetting(r.eff)} /></td>
-                  <td>{fmt.int(r.mPerDay)}</td>
-                  <td class="strong">{fmt.int(r.mTotal)}</td>
-                  <td>{r.tpm ? kg(r.tpmKg) : '—'}</td>
-                  {showMoney ? <td class="strong" title={r.realPerLoom !== null ? `${fmt.pick(r.perPick)} per pick × ${fmt.int(r.mPerDay)} m × ${r.ppi} PPI` : undefined}>{rs0(r.realPerLoom)}</td> : null}
-                  {showMoney ? <td class={r.profitPerLoom !== null && r.profitPerLoom < 0 ? 'bad' : ''} title={r.profitPerLoom !== null ? `${fmt.pick(r.profitPerPick)} profit per pick × ${fmt.int(r.mPerDay)} m × ${r.ppi} PPI` : undefined}>{rs0(r.profitPerLoom)}</td> : null}
-                  <td><button type="button" class="link-btn danger" onClick={() => onRemove(r.fabricId, g.id)}>Remove</button></td>
-                </tr>
+    <>
+      <div class="pgrid">
+        {reeds.widths.map((w) => (
+          <section class="section" aria-label={`Reeds ${fmt.int(w.width)} cm`}>
+            <div class="sec-h"><h2>Reeds, {fmt.int(w.width)} cm looms</h2><Link label={`Change reed stock, ${fmt.int(w.width)} cm`} onClick={() => openFix({ kind: 'stock', unitId, width: w.width })}>Change stock</Link></div>
+            <div class="card pad">
+              {w.lines.map((l) => (
+                <button type="button" class="reed" title={l.qualities.join(', ')} aria-label={`Reed ${l.count}: ${l.noStock ? `${l.used} used, no stock entered` : l.short ? `${l.used} of ${l.stock}, ${-l.left} short` : `${l.used} of ${l.stock}, ${l.left} left`}`} onClick={() => openFix({ kind: 'stock', unitId, width: w.width, count: l.count })}>
+                  <b>{l.count}</b>
+                  <span class="rt"><i class={l.short ? 'over' : l.noStock ? 'amb' : ''} style={{ width: `${l.noStock ? 100 : l.stock > 0 ? Math.min(100, (l.used / l.stock) * 100) : l.used > 0 ? 100 : 0}%` }} /></span>
+                  <span class={l.short ? 'dn' : l.noStock ? 'warnt' : ''}>{l.noStock ? `${fmt.int(l.used)} used, no stock entered` : l.short ? `${fmt.int(l.used)} of ${fmt.int(l.stock)}, ${fmt.int(-l.left)} short` : `${fmt.int(l.used)} of ${fmt.int(l.stock)}, ${fmt.int(l.left)} left`}</span>
+                </button>
               ))}
-            </tbody>
-          </table>
-        ) : (
-          block.rows.map((r) => (
-            <div class="pline">
-              <div class="pline-top">
-                <div>
-                  <div class="pline-name">{r.q.label}</div>
-                  <div class="pline-meta">{r.q.fabric.weave || 'Plain'} · {pannaText(r)}{r.tpm ? ' · TPM' : ''}</div>
-                </div>
-                <button type="button" class="x-btn" aria-label={`Remove ${r.q.label}`} onClick={() => onRemove(r.fabricId, g.id)}><Icon.close size={12} /></button>
-              </div>
-              <div class="pline-boxes three">
-                <Labeled label="Looms"><NumBox value={r.loomsRaw} label={`Looms ${r.q.label} ${groupLabel(g)}`} onChange={(v) => onLooms(r.fabricId, g.id, v)} focusKey={`looms:${r.fabricId}:${g.id}`} pendingFocus={pendingFocus} /></Labeled>
-                <Labeled label="RPM"><SettingBox s={r.rpm} label={`RPM ${r.q.label} ${groupLabel(g)}`} needText="Enter RPM" onChange={setSetting(r.rpm)} onSave={onRpmToMaster ? () => onRpmToMaster(r.q, g, r.rpm) : undefined} /></Labeled>
-                <Labeled label="Eff %"><SettingBox s={r.eff} label={`Efficiency ${r.q.label} ${groupLabel(g)}`} onChange={setSetting(r.eff)} /></Labeled>
-              </div>
-              <ReedChips rr={rr(r)} label={r.q.label} onChange={() => onReeds(reedKey(r.fabricId, g.id))} onMaster={(c) => onReedMaster(reedKey(r.fabricId, g.id), c)} />
-              {sold(r) ? <div class="sold">{sold(r)}</div> : null}
-              <div class="pline-out">
-                {r.mPerDay === null ? 'm/day needs RPM and efficiency' : `${fmt.int(r.mPerDay)} m/day per loom · ${fmt.int(r.mTotal)} m/day for ${fmt.int(r.looms)} ${r.looms === 1 ? 'loom' : 'looms'}`}
-                {r.tpm ? ` · TPM ${kg(r.tpmKg)}/day` : ''}
-                {showMoney ? <>{' · '}<b>{r.realPerLoom === null ? '₹ —' : `${rs0(r.realPerLoom)}/loom/day`}</b>{r.profitPerLoom !== null ? ` · profit ${rs0(r.profitPerLoom)}` : ''}</> : null}
-              </div>
+              {w.noReed ? <p class="warnt">{reedPlural(w.noReed.looms)} with no reed: {w.noReed.qualities.join(', ')}</p> : null}
+              {!w.lines.length && !w.noReed ? <p class="mut">No reeds used yet</p> : null}
             </div>
-          ))
-        )
-      ) : null}
-      <div class="padd">
-        <SearchPicker value="" label={`Add a quality to ${groupLabel(g)}`} title={`Add a quality · ${groupLabel(g)}`} placeholder="+ Add a quality" searchHint="Search qualities" options={options} onChange={pick} />
+          </section>
+        ))}
       </div>
-    </div>
+      {reeds.widths.length ? <p class="note">One reed for each running loom, all looms of a width together. A shortage is a warning only: the plan still saves.</p> : <Empty title="No reeds to show" text="Add looms to the plan first." />}
+    </>
   );
 }
 
-// ---------- reeds (1.43.0, design section 7) ----------
-const AGAIN = 'again:'; // Add quality value for a quality already in the loom group (1.43.1)
-const firstOfWidth = (blocks, i) => i === 0 || num(blocks[i - 1].group.reed_width_cm) !== num(blocks[i].group.reed_width_cm);
-const reedPlural = (n) => `${fmt.int(n)} ${n === 1 ? 'loom' : 'looms'}`;
-
-// One line at the top of the Planner when a reed is short, has no stock entered, or looms have no reed, so it is seen
-// without scrolling. Also offers Save all for reeds the plan uses that are not in master.
-function ReedSummary({ reeds, onSaveAll }) {
-  // one line per problem, loom width first: shortages, then reeds with no stock, then looms with no reed
-  const shorts = [], noStock = [], noReed = [];
-  for (const w of reeds.widths) {
-    const at = `${fmt.int(w.width)} cm`;
-    for (const l of w.lines) {
-      if (l.short) shorts.push({ t: `${at}: reed ${l.count} short by ${fmt.int(-l.left)}`, bad: true });
-      else if (l.noStock) noStock.push({ t: `${at}: reed ${l.count} has no stock entered` });
-    }
-    if (w.noReed) noReed.push({ t: `${at}: ${reedPlural(w.noReed.looms)} with no reed` });
-  }
-  const bits = [...shorts, ...noStock, ...noReed];
-  const bad = shorts.length > 0;
-  const n = reeds.notInMaster.length;
-  if (!bits.length && !n) return null;
-  const jump = () => { const el = document.querySelector('.reedcard'); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
-  return (
-    <div class={`notice reed-sum ${bad ? 'bad' : ''}`}>
-      {bits.length ? (
-        <button type="button" class="link-btn reed-sum-text" onClick={jump}>
-          <span class="reed-sum-title">Reeds</span>
-          {bits.map((x) => <span class={`reed-sum-line ${x.bad ? 'bad' : ''}`}>{x.t}</span>)}
-        </button>
-      ) : null}
-      {n ? <div class="reed-sum-save">{n} {n === 1 ? 'reed' : 'reeds'} not in master · <button type="button" class="link-btn" onClick={onSaveAll}>Save all ›</button></div> : null}
-    </div>
-  );
-}
-
-// The reed counter of one loom width: every reed in stock plus any reed the plan uses, lowest first; "No reed set" last.
-function ReedCounter({ w, unitId }) {
-  const toStock = () => go(`/unit/${unitId}/edit?focus=reeds`);
-  const head = w.worst
-    ? <div class="pcard-cap bad">{w.worst.count} short by {fmt.int(-w.worst.left)}</div>
-    : w.noStockAtAll
-      ? <button type="button" class="link-btn pcard-cap amber-text" onClick={toStock}>Enter reed stock ›</button>
-      : <div class="pcard-cap">{w.lines.some((l) => l.noStock) || w.noReed ? 'check the amber lines' : 'none short'}</div>;
-  return (
-    <div class="pcard reedcard" aria-label={`Reeds ${fmt.int(w.width)} cm`}>
-      <div class="pcard-head">
-        <div class="pcard-title">Reeds · {fmt.int(w.width)} cm</div>
-        {head}
-      </div>
-      {w.lines.map((l) => (
-        <div class={`rrow ${l.short ? 'bad' : l.noStock ? 'amb' : ''}`} title={l.qualities.join(', ')}>
-          <div class="rno">{l.count}</div>
-          <div class="rtrack" aria-hidden="true">{l.stock !== null ? <i class={l.short ? 'over' : ''} style={{ width: `${l.stock > 0 ? Math.min(100, (l.used / l.stock) * 100) : l.used > 0 ? 100 : 0}%` }} /> : null}</div>
-          <div class="rtxt">
-            {l.noStock
-              ? <><b>{fmt.int(l.used)}</b> used · <button type="button" class="link-btn" onClick={toStock}>no stock entered ›</button></>
-              : l.short
-                ? <><b>{fmt.int(l.used)}</b> of {fmt.int(l.stock)} · {fmt.int(-l.left)} short</>
-                : <><b>{fmt.int(l.used)}</b> of {fmt.int(l.stock)} · {fmt.int(l.left)} left</>}
-          </div>
-        </div>
-      ))}
-      {w.noReed ? (
-        <div class="rrow amb none">
-          <div class="rno">—</div>
-          <div class="rtxt">No reed set · <b>{reedPlural(w.noReed.looms)}</b> <span class="rq">{w.noReed.qualities.join(', ')}</span></div>
-        </div>
-      ) : null}
-      {!w.lines.length && !w.noReed ? <div class="rrow none"><div class="rtxt">No reeds used yet.</div></div> : null}
-      <div class="rnote">One reed per running loom, Dobby and Plain looms of this width together. A warning only: the plan still saves.</div>
-    </div>
-  );
-}
-
-// The reed line of a row: one chip per reed (looms shown when split), amber "not in master" with Save to master,
-// amber "Set reed" when the quality has no reed, Change › and "+ Another reed" (1.43.1; both open the reed pop-up).
+// The reeds of an open row: one chip per reed (looms shown when split), "not in master" with Save to master, Set reed when
+// the quality has none, Change and Another reed (1.43.1; both open the reed pop-up).
 function ReedChips({ rr, label, onChange, onMaster }) {
   if (!rr) return null;
+  const extra = rr.parts.filter((x) => !x.inMaster);
   return (
-    <div class="reedline">
-      <span class="reed-k">Reed</span>
-      {rr.mode === 'none' ? <button type="button" class="rchip amb" onClick={onChange} aria-label={`Set reed ${label}`}>Set reed</button> : null}
-      {rr.parts.map((p) => (
-        <span class={`rchip ${!p.inMaster ? 'amb' : p.short ? 'bad' : ''}`}>
-          <b>{p.count}</b>{rr.mode === 'split' ? ` · ${reedPlural(p.looms)}` : ''}{!p.inMaster ? ' · not in master' : ''}
-        </span>
-      ))}
-      <button type="button" class="link-btn" aria-label={`Change reed ${label}`} onClick={onChange}>Change ›</button>
-      {rr.mode !== 'none' ? <button type="button" class="link-btn" aria-label={`Another reed ${label}`} onClick={onChange}>+ Another reed</button> : null}
-      {rr.parts.filter((p) => !p.inMaster).map((p) => (
-        <button type="button" class="link-btn to-master" aria-label={`Save reed ${p.count} of ${label} to master`} onClick={() => onMaster(p.count)}>{rr.parts.filter((x) => !x.inMaster).length > 1 ? `Save ${p.count} to master` : 'Save to master'}</button>
-      ))}
-      {rr.missing > 0 && rr.mode === 'split' ? <span class="reed-warn amb">{reedPlural(rr.missing)} without a reed</span> : null}
-      {rr.over > 0 ? <span class="reed-warn bad">{reedPlural(rr.over)} too many for this row's {fmt.int(rr.looms)}</span> : null}
+    <div class="fd reedline">
+      <span>Reed</span>
+      <div class="wrap">
+        {rr.mode === 'none' ? <button type="button" class="chip warnt" onClick={onChange} aria-label={`Set reed ${label}`}>Set reed</button> : null}
+        {rr.parts.map((x) => <span class={`rchip ${!x.inMaster ? 'warnt' : x.short ? 'dn' : ''}`}><b>{x.count}</b>{rr.mode === 'split' ? `, ${reedPlural(x.looms)}` : ''}{!x.inMaster ? ', not in master' : ''}</span>)}
+        {rr.mode !== 'none' ? <Link label={`Change reed ${label}`} onClick={onChange}>Change or split</Link> : null}
+        {extra.map((x) => <Link label={`Save reed ${x.count} of ${label} to master`} onClick={() => onMaster(x.count)}>{extra.length > 1 ? `Save ${x.count} to master` : 'Save to master'}</Link>)}
+      </div>
     </div>
   );
 }
@@ -929,7 +651,7 @@ function ReedSheet({ open, onClose, row, reeds, plan, unitId, idx, setPlan }) {
   const sub = (o) => {
     const l = o.line;
     const used = l ? l.used : 0;
-    if (!o.stock) return <span class="amber-text">No stock entered{used ? ` · ${reedPlural(used)} on it in this plan` : ''}</span>;
+    if (!o.stock) return <span class="warnt">No stock entered{used ? ` · ${reedPlural(used)} on it in this plan` : ''}</span>;
     const left = o.stock.qty - used;
     return left < 0 ? <span>Stock {fmt.int(o.stock.qty)} · <span class="bad strong">{fmt.int(-left)} short in this plan</span></span> : <span>Stock {fmt.int(o.stock.qty)} · {fmt.int(left)} left after this plan</span>;
   };
@@ -1037,153 +759,158 @@ function ReedMasterSheet({ target, onClose, plan, setPlan }) {
   );
 }
 
-function ProductionTable({ rows, total, wide }) {
-  if (!rows.length) return <div class="group"><div class="pline"><div class="pline-meta">Enter looms to see production per quality.</div></div></div>;
-  const where = (r) => r.byGroup.map((x) => `${groupLabel(x.group)} ${fmt.int(x.looms)}`).join(' · ');
-  const looms = rows.reduce((s, r) => s + r.looms, 0);
-  const note = (r) => (r.loomsNoRate ? ` · ${fmt.int(r.loomsNoRate)} without RPM or efficiency` : '');
-  if (!wide) {
-    return (
-      <div class="group">
-        {rows.map((r) => (
-          <div class="pline">
-            <div class="pline-top">
-              <div class="pline-name">{r.q.label}</div>
-              <div class="pline-val">{mtr(r.metres)}</div>
-            </div>
-            <div class="pline-meta">{fmt.int(r.looms)} {r.looms === 1 ? 'loom' : 'looms'} · {where(r)}{note(r)}</div>
-          </div>
-        ))}
-        <div class="pline"><div class="pline-top"><div class="pline-name">Total</div><div class="pline-val">{mtr(total)}</div></div><div class="pline-meta">{fmt.int(looms)} looms</div></div>
-      </div>
-    );
-  }
+// ---------- TFO ----------
+function TfoPart({ model, idx, unitId, openRow, setOpenRow, pendingFocus, setSetting, unitName, onAdd, onSides, onRemove, onRpmToMaster, onAddReceipt, onReceipt, onRemoveReceipt }) {
+  if (!model.hasTfo) return <Empty title="No TFO in this unit" text={`TPM yarn for ${unitName} comes from outside, so it is not balanced here.`} />;
+  const list = tpmYarns(idx);
+  const choices = (exclude) => list.filter((y) => !exclude.includes(y.yarn.id)).map((y) => ({ value: y.yarn.id, label: y.yarn.name }));
+  const mx = Math.max(1, ...model.balance.map((b) => Math.abs(b.balance)));
   return (
-    <div class="table-wrap">
-      <table class="ftable">
-        <thead><tr><th class="txt"><span class="th">Quality</span></th><th><span class="th">Looms</span></th><th><span class="th">Metres / day</span></th><th><span class="th">Share</span></th><th class="txt"><span class="th">Running on</span></th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr>
-              <td class="txt strong">{r.q.label}</td>
-              <td>{fmt.int(r.looms)}</td>
-              <td class="strong">{fmt.int(r.metres)}</td>
-              <td>{total ? `${fmt.n((r.metres / total) * 100, 1)}%` : '—'}</td>
-              <td class="txt muted">{where(r)}{note(r)}</td>
-            </tr>
-          ))}
-          <tr><td class="txt strong">Total</td><td class="strong">{fmt.int(looms)}</td><td class="strong">{fmt.int(total)}</td><td /><td /></tr>
-        </tbody>
-      </table>
-    </div>
+    <>
+      <section class="section">
+        <h2>TPM yarn, kg a day</h2>
+        <div class="card pad">
+          {model.balance.map((b) => {
+            const short = b.balance < -0.05, spare = b.balance > 0.05;
+            return (
+              <div class="bal">
+                <div><b>{b.yarn.name}</b><span class={short ? 'dn b' : spare ? 'up b' : 'b'}>{short ? `${kg(-b.balance)} short` : spare ? `${kg(b.balance)} spare` : 'balanced'}{b.pct !== null ? ` (${signedPct(b.pct)})` : ', nothing used'}</span></div>
+                <div class="dv" aria-hidden="true"><i class={b.balance < 0 ? 'minus' : 'plus'} style={{ width: `${(Math.abs(b.balance) / mx) * 48}%` }} /></div>
+                <small>looms use {kg(b.consumption)}, TFO makes {kg(b.output)}{b.received ? `, received ${kg(b.received)}` : ''}</small>
+              </div>
+            );
+          })}
+          {!model.balance.length ? <p class="mut">Add looms that use TPM yarn, or TFO sides, to see the balance.</p> : null}
+        </div>
+        <p class="note">Balance is what the TFO makes plus what is received, less what the looms use, shortage included. The % is of the yarn used.</p>
+      </section>
+      <div class="pgrid">
+        {model.types.map((b) => {
+          const typeKey = `type:${b.type.id}`, typeOpen = openRow === typeKey || b.eff.missing || b.avail.missing;
+          return (
+            <section class="section">
+              <div class="sec-h"><h2>{b.type.name}</h2><span class={b.over ? 'dn' : 'mut'}>{fmt.int(b.used)} of {b.avail.value === null ? '—' : fmt.int(b.avail.value)} sides</span></div>
+              <div class="card">
+                <Cap used={b.used} total={b.avail.value} over={b.over} />
+                {b.rows.map((r) => {
+                  const key = `tfo:${r.yarn.id}:${b.type.id}`, open = openRow === key || r.rpm.missing;
+                  return (
+                    <div class={`lr ${open ? 'open' : ''}`}>
+                      <div class="l1">
+                        <button type="button" class="ln-b" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpenRow(openRow === key ? '' : key)}>
+                          <b>{r.yarn.name}</b>
+                          <small>{r.output === null ? <span class="dn">{r.rpm.missing ? 'needs a TFO RPM' : num(r.yarn.tpm) ? 'no count' : 'no TPM'}</span> : `${kg(r.perSideKg)} a side, ${kg(r.output)} a day`}</small>
+                        </button>
+                        <PlanCount label={`Sides ${r.yarn.name} ${b.type.name}`} value={r.sidesRaw} onChange={(v) => onSides(r.yarn.id, b.type.id, v)} focusKey={`sides:${r.yarn.id}:${b.type.id}`} pendingFocus={pendingFocus} />
+                      </div>
+                      {open ? (
+                        <div class="l2">
+                          <SetBox id={domId(`tfo-${r.yarn.id}-${b.type.id}`)} s={r.rpm} name="TFO RPM" label={`TFO RPM ${r.yarn.name} ${b.type.name}`} onEdit={() => setOpenRow(key)} onChange={setSetting(r.rpm)} onSave={() => onRpmToMaster(r.yarn, b.type, r.rpm)} />
+                          <p class="note">Already multiplied by 2. {r.denier ? `${fmt.n(r.denier, 0)} D` : 'No count'}, {num(r.yarn.tpm) ? `${num(r.yarn.tpm)} TPM` : 'no TPM'}.</p>
+                          <div class="lx"><Link label={`Open ${r.yarn.name}`} onClick={() => go(`/yarn/${r.yarn.id}`)}>Open yarn</Link><Link red label={`Remove ${r.yarn.name}`} onClick={() => onRemove(r.yarn.id, b.type.id)}>Remove</Link></div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {typeOpen ? (
+                  <div class="lr">
+                    <SetBox s={b.eff} name="Efficiency" label={`TFO efficiency ${b.type.name}`} post="%" onEdit={() => setOpenRow(typeKey)} onChange={setSetting(b.eff)} />
+                    <SetBox s={b.avail} name="Sides available" label={`Sides available ${b.type.name}`} onEdit={() => setOpenRow(typeKey)} onChange={setSetting(b.avail)} />
+                    <p class="note">{fmt.int(b.perSide)} spindles a side.</p>
+                  </div>
+                ) : null}
+                <div class="lr"><Link label={`${typeOpen ? 'Hide' : 'Change'} efficiency or sides, ${b.type.name}`} onClick={() => setOpenRow(openRow === typeKey ? '' : typeKey)}>{typeOpen ? 'Hide' : 'Change'} efficiency or sides</Link></div>
+                <SearchPicker add value="" label={`Add a TPM yarn to ${b.type.name}`} title={`Add to ${b.type.name}`} placeholder="+ Add a TPM yarn" searchHint="Search TPM yarns" options={choices(b.rows.map((r) => r.yarn.id))} onChange={(v) => onAdd(b.type.id, v)} />
+              </div>
+            </section>
+          );
+        })}
+        {!model.types.length ? <Empty title="No TFO types" text="Add them on the unit page." action={<Button onClick={() => go(`/unit/${unitId}/edit`)}>Edit the unit</Button>} /> : null}
+        <section class="section">
+          <h2>Received from outside</h2>
+          <div class="card">
+            {model.receipts.map((r) => (
+              <div class="lr">
+                <div class="l1">
+                  <div class="ln-b"><b>{r.yarn.name}</b><small>average a day</small></div>
+                  <ReceiptBox label={`kg per day ${r.yarn.name}`} value={r.kgRaw} onChange={(v) => onReceipt(r.yarn.id, v)} focusKey={`rec:${r.yarn.id}`} pendingFocus={pendingFocus} />
+                  <IconButton label={`Remove ${r.yarn.name}`} onClick={() => onRemoveReceipt(r.yarn.id)}><Icon.x size={18} /></IconButton>
+                </div>
+              </div>
+            ))}
+            <SearchPicker add value="" label="Add yarn received from outside" title="Received from outside" placeholder="+ Add yarn received" searchHint="Search TPM yarns" options={choices(model.receipts.map((r) => r.yarn.id))} onChange={onAddReceipt} />
+          </div>
+        </section>
+      </div>
+    </>
   );
 }
+function ReceiptBox({ label, value, onChange, focusKey, pendingFocus }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (pendingFocus.current !== focusKey) return;
+    pendingFocus.current = null;
+    setTimeout(() => { if (ref.current) ref.current.focus(); }, 80);
+  }, []);
+  return <Box inputRef={ref} label={label} post="kg" ph="0" value={value} onInput={onChange} />;
+}
 
+// ---------- Yarn: what the plan uses and what it makes ----------
 // Kind filter (1.39.0): Both, Base or TPM yarns; screen only, totals follow the filter. Shared files are not changed.
 const KIND_OPTIONS = [{ value: 'both', label: 'Both' }, { value: 'base', label: 'Base' }, { value: 'tpm', label: 'TPM' }];
 const byKind = (rows, kind) => (kind === 'base' ? rows.filter((r) => !r.tpm) : kind === 'tpm' ? rows.filter((r) => r.tpm) : rows);
-function KindFilter({ value, onChange }) {
-  return (
-    <div class="kind-filter">
-      <span class="kind-label">Kind</span>
-      <Segmented small label="Show yarn kind" options={KIND_OPTIONS} value={value} onChange={onChange} />
-    </div>
-  );
-}
-const kindEmpty = (kind) => <div class="group"><div class="pline"><div class="pline-meta">{kind === 'tpm' ? 'No TPM yarn in this plan.' : 'No base yarn in this plan.'}</div></div></div>;
-
-function ConsumptionTable({ rows: allRows, wide, noTfo }) {
+function UseList({ rows: all, title, note, tag, detail, empty }) {
   const [kind, setKind] = useState('both');
-  const tag = (r) => (r.tpm ? <Badge kind="amber">{noTfo ? 'TPM · no TFO here' : 'TPM'}</Badge> : null);
-  if (!allRows.length) return <div class="group"><div class="pline"><div class="pline-meta">Enter looms to see what they consume.</div></div></div>;
-  const rows = byKind(allRows, kind);
-  const filter = <KindFilter value={kind} onChange={setKind} />;
-  if (!rows.length) return <>{filter}{kindEmpty(kind)}</>;
-  const tot = (k) => rows.reduce((s, r) => s + r[k], 0);
-  if (!wide) {
-    return (
-      <>
-      {filter}
-      <div class="group">
+  const rows = byKind(all, kind), mx = Math.max(1, ...rows.map((r) => r.total)), tot = (k) => rows.reduce((a, r) => a + r[k], 0);
+  return (
+    <section class="section">
+      <h2>{title}</h2>
+      {all.length ? <Segmented small label="Show yarn kind" options={KIND_OPTIONS} value={kind} onChange={setKind} /> : null}
+      <div class="card pad mt8">
         {rows.map((r) => (
-          <div class="pline">
-            <div class="pline-top">
-              <div class="pline-name">{r.yarn.name} {tag(r)}</div>
-              <div class="pline-val">{kg(r.total)}</div>
-            </div>
-            <div class="pline-meta">Warp {kg(r.warp)} · Weft {kg(r.weft)}{r.used.length ? ` · ${r.used.join(', ')}` : ''}</div>
+          <div class="use">
+            <div><b>{r.yarn.name}{r.tpm ? <Badge>{tag || 'TPM'}</Badge> : null}</b><b>{kg(r.total)}</b></div>
+            <span class="rt" aria-hidden="true"><i style={{ width: `${(r.total / mx) * 100}%` }} /></span>
+            <small>{detail(r)}</small>
           </div>
         ))}
-        <div class="pline"><div class="pline-top"><div class="pline-name">Total{kind !== 'both' ? (kind === 'tpm' ? ' · TPM' : ' · base') : ''}</div><div class="pline-val">{kg(tot('total'))}</div></div></div>
+        {rows.length ? <div class="use"><div><b>Total{kind === 'tpm' ? ', TPM' : kind === 'base' ? ', base' : ''}</b><b>{kg(tot('total'))}</b></div>{rows[0].warp !== undefined ? <small>warp {kg(tot('warp'))}, weft {kg(tot('weft'))}</small> : null}</div>
+          : <p class="mut">{!all.length ? empty : kind === 'tpm' ? 'No TPM yarn in this plan.' : 'No base yarn in this plan.'}</p>}
       </div>
-      </>
-    );
-  }
+      {note ? <p class="note">{note}</p> : null}
+    </section>
+  );
+}
+const warpWeft = (r) => [r.warp > 0 ? `warp ${kg(r.warp)}` : '', r.weft > 0 ? `weft ${kg(r.weft)}` : ''].filter(Boolean).join(', ');
+
+function YarnPart({ model }) {
+  const noTfo = !model.hasTfo, total = model.totals.metresPerDay, rows = model.production;
+  const where = (r) => r.byGroup.map((x) => `${groupLabel(x.group)} ${fmt.int(x.looms)}`).join(', ');
   return (
-    <>
-    {filter}
-    <div class="table-wrap">
-      <table class="ftable">
-        <thead><tr><th class="txt"><span class="th">Yarn</span></th><th class="txt"><span class="th">Kind</span></th><th><span class="th">Warp kg/day</span></th><th><span class="th">Weft kg/day</span></th><th><span class="th">Total kg/day</span></th><th class="txt"><span class="th">Used in</span></th></tr></thead>
-        <tbody>
+    <div class="pgrid">
+      <UseList rows={model.consumption} title="Yarn used, kg a day" tag={noTfo ? 'TPM, no TFO here' : 'TPM'} empty="Enter looms to see what they use."
+        detail={(r) => [warpWeft(r), r.used.length ? `for ${r.used.join(', ')}` : ''].filter(Boolean).join(', ')}
+        note={`Shortage included. Looms with no RPM are left out.${noTfo && model.consumption.some((c) => c.tpm) ? ' This unit has no TFO, so its TPM yarn comes from outside.' : ''}`} />
+      <section class="section">
+        <h2>Production by quality</h2>
+        <div class="card pad">
           {rows.map((r) => (
-            <tr>
-              <td class="txt strong">{r.yarn.name}</td>
-              <td class="txt">{r.tpm ? tag(r) : <Badge>Base</Badge>}</td>
-              <td>{fmt.n(r.warp, 1)}</td>
-              <td>{fmt.n(r.weft, 1)}</td>
-              <td class="strong">{fmt.n(r.total, 1)}</td>
-              <td class="txt muted">{r.used.join(', ')}</td>
-            </tr>
+            <div class="use">
+              <div><b>{r.q.label}</b><b>{mtr(r.metres)}</b></div>
+              <small>{plural(r.looms, 'loom')}{total ? `, ${fmt.n((r.metres / total) * 100, 1)}% of the metres` : ''}. {where(r)}{r.loomsNoRate ? <span class="warnt"> {fmt.int(r.loomsNoRate)} without RPM or efficiency</span> : null}</small>
+            </div>
           ))}
-          <tr><td class="txt strong">Total</td><td class="txt muted">{kind === 'both' ? '' : kind === 'tpm' ? 'TPM' : 'Base'}</td><td class="strong">{fmt.n(tot('warp'), 1)}</td><td class="strong">{fmt.n(tot('weft'), 1)}</td><td class="strong">{fmt.n(tot('total'), 1)}</td><td /></tr>
-        </tbody>
-      </table>
+          {rows.length ? <div class="use"><div><b>Total</b><b>{mtr(total)}</b></div><small>{plural(rows.reduce((a, r) => a + r.looms, 0), 'loom')}</small></div> : <p class="mut">Enter looms to see production.</p>}
+        </div>
+        <p class="note">Greige metres a day, before shortage.</p>
+      </section>
     </div>
-    </>
   );
 }
 
 // Balance as a % of the yarn's consumption (1.39.0): +12.5% surplus, −8.0% short; none used → no %.
 export const signedPct = (v) => (v === null || v === undefined ? '—' : `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${fmt.n(Math.abs(v), 1)}%`);
-const pctText = (r) => (r.pct === null ? 'nothing used' : `${signedPct(r.pct)} of use`);
-function BalanceTable({ rows, wide }) {
-  if (!rows.length) return <div class="group"><div class="pline"><div class="pline-meta">No TPM yarn in this plan yet.</div></div></div>;
-  if (!wide) {
-    return (
-      <div class="group">
-        {rows.map((r) => (
-          <div class="pline">
-            <div class="pline-top">
-              <div class="pline-name">{r.yarn.name}</div>
-              <div class={`pline-val ${r.balance < -0.05 ? 'bad' : r.balance > 0.05 ? 'good' : ''}`}>{signedKg(r.balance)}</div>
-            </div>
-            <div class="pline-meta">{pctText(r)} · use {kg(r.consumption)} · TFO {kg(r.output)} · outside {kg(r.received)}</div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return (
-    <div class="table-wrap">
-      <table class="ftable">
-        <thead><tr><th class="txt"><span class="th">TPM yarn</span></th><th><span class="th">Consumption</span></th><th><span class="th">TFO output</span></th><th><span class="th">From outside</span></th><th><span class="th">Balance kg/day</span></th><th><span class="th">% of consumption</span></th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr>
-              <td class="txt strong">{r.yarn.name}</td>
-              <td>{fmt.n(r.consumption, 1)}</td>
-              <td>{fmt.n(r.output, 1)}</td>
-              <td>{fmt.n(r.received, 1)}</td>
-              <td class={`strong ${r.balance < -0.05 ? 'bad' : r.balance > 0.05 ? 'good' : ''}`}>{signedKg(r.balance)}</td>
-              <td class={r.balance < -0.05 ? 'bad' : r.balance > 0.05 ? 'good' : ''}>{signedPct(r.pct)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 // ---------- save ----------
 function SaveSheet({ open, onClose, draft, planRow, unitId, model, onSaved }) {
@@ -1383,104 +1110,34 @@ function ExportSheet({ open, onClose, model, reeds, planRow, unsaved, showMoney 
 }
 
 // ---------- All units (read-only) ----------
-function AllUnits({ idx, wide, showMoney, top, onOpenUnit }) {
+function AllUnits({ idx, showMoney, chips, onOpenUnit }) {
   const r = useMemo(() => allUnitsRollup(idx), [idx]);
   const t = r.totals;
+  const head = [
+    showMoney ? { t: 'Realisation a day', v: rs0(t.plantRealisation) } : null,
+    showMoney ? { t: 'Profit a day', v: rs0(t.plantProfit), neg: t.plantProfit < 0 } : null,
+    { t: 'Looms planned', v: `${fmt.int(t.looms ?? 0)} of ${fmt.int(t.capacity)}` },
+    { t: 'Yarn used a day', v: kg(t.yarnKg, 0) },
+    { t: 'Metres a day', v: mtr(t.metresPerDay) },
+  ].filter(Boolean);
   return (
-    <div class="planner">
-      <NavBar large title="Planner" right={<HelpButton topic="planner" />} />
-      {top}
-      <div class="ptiles">
-        {showMoney ? <Tile label="Group realisation" value={rs0(t.plantRealisation)} sub="per day, all units" accent /> : null}
-        {showMoney ? <Tile label="Group profit" value={rs0(t.plantProfit)} sub="per day, each unit at its own cost per pick" tone={t.plantProfit !== null && t.plantProfit < 0 ? 'bad' : ''} accent /> : null}
-        <Tile label="Yarn used" value={kg(t.yarnKg, 0)} sub="per day, all units" accent={!showMoney} />
-        <Tile label="Looms planned" value={`${fmt.int(t.looms ?? 0)} of ${fmt.int(t.capacity)}`} sub="all units" />
-        <Tile label="Production" value={mtr(t.metresPerDay)} sub="greige metres per day" />
-      </div>
+    <Page cls="planner">
+      <NavBar large title="Planner" sub="All units, from the latest saved plan of each" right={<HelpButton screen="planner" />}>{chips}</NavBar>
+      <Figures head={head} rest={[]} />
       <section class="section">
-        <h2 class="section-header">Latest saved plan of each unit</h2>
-        <div class="group">
+        <h2>Latest saved plan of each unit</h2>
+        <List>
           {r.units.map((u) => {
             const ut = u.model ? u.model.totals : null;
             return (
-              <div class="plan-item">
-                <div class="plan-item-top">
-                  <div class="min0">
-                    <div class="pline-name">{u.unit.name}</div>
-                    <div class="pline-meta">{u.row ? `${u.row.name || 'Plan'} · ${fmt.date(u.row.plan_date)}` : 'No saved plan yet'}</div>
-                  </div>
-                  {ut ? (
-                    <div class="plan-item-figs">
-                      <div>{fmt.int(ut.looms)} looms · {kg(ut.yarnKg, 0)}</div>
-                      {showMoney ? <div class="pline-meta">{rs0(ut.plantRealisation)} · profit {rs0(ut.plantProfit)}</div> : null}
-                    </div>
-                  ) : null}
-                </div>
-                <div class="plan-item-btns">
-                  <button type="button" class="link-btn" onClick={() => { onOpenUnit(u.unit.id); window.scrollTo(0, 0); }}>{u.row ? 'Go to unit' : 'Make a plan'}</button>
-                </div>
-              </div>
+              <Row strong label={u.unit.name} sub={<>{u.row ? `${u.row.name || 'Plan'}, ${fmt.date(u.row.plan_date)}` : 'No saved plan yet'}{ut && showMoney ? <><br />{rs0(ut.plantRealisation)}, profit {rs0(ut.plantProfit)}</> : null}</>}
+                value={ut ? `${fmt.int(ut.looms)} looms` : 'Make a plan'} valueSub={ut ? kg(ut.yarnKg, 0) : undefined} chevron onClick={() => { onOpenUnit(u.unit.id); scrollTo(0); }} />
             );
           })}
-        </div>
-        <p class="section-footer">Only saved plans count here. Save a plan in each unit to see the group's totals. To change a figure, open the unit and save its plan again.</p>
+        </List>
+        <p class="note">Only saved plans count here. To change a figure, open the unit and save its plan again. Profit uses each unit's own cost per pick.</p>
       </section>
-      <section class="section">
-        <h2 class="section-header">Yarn consumption · all units</h2>
-        <AllUnitsYarn rows={r.consumption} wide={wide} />
-      </section>
-    </div>
-  );
-}
-
-function AllUnitsYarn({ rows: allRows, wide }) {
-  const [kind, setKind] = useState('both');
-  if (!allRows.length) return <div class="group"><div class="pline"><div class="pline-meta">No saved plans with looms yet.</div></div></div>;
-  const rows = byKind(allRows, kind);
-  const filter = <KindFilter value={kind} onChange={setKind} />;
-  if (!rows.length) return <>{filter}{kindEmpty(kind)}</>;
-  const by = (r) => r.byUnit.map((x) => `${x.unit.name} ${fmt.n(x.kg, 1)}`).join(' · ');
-  const total = rows.reduce((s, r) => s + r.total, 0);
-  if (!wide) {
-    return (
-      <>
-      {filter}
-      <div class="group">
-        {rows.map((r) => (
-          <div class="pline">
-            <div class="pline-top">
-              <div class="pline-name">{r.yarn.name} {r.tpm ? <Badge kind="amber">TPM</Badge> : null}</div>
-              <div class="pline-val">{kg(r.total)}</div>
-            </div>
-            <div class="pline-meta">{by(r)}</div>
-          </div>
-        ))}
-        <div class="pline"><div class="pline-top"><div class="pline-name">Total{kind !== 'both' ? (kind === 'tpm' ? ' · TPM' : ' · base') : ''}</div><div class="pline-val">{kg(total)}</div></div></div>
-      </div>
-      </>
-    );
-  }
-  return (
-    <>
-    {filter}
-    <div class="table-wrap">
-      <table class="ftable">
-        <thead><tr><th class="txt"><span class="th">Yarn</span></th><th class="txt"><span class="th">Kind</span></th><th><span class="th">Warp kg/day</span></th><th><span class="th">Weft kg/day</span></th><th><span class="th">Total kg/day</span></th><th class="txt"><span class="th">By unit, kg/day</span></th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr>
-              <td class="txt strong">{r.yarn.name}</td>
-              <td class="txt">{r.tpm ? <Badge kind="amber">TPM</Badge> : <Badge>Base</Badge>}</td>
-              <td>{fmt.n(r.warp, 1)}</td>
-              <td>{fmt.n(r.weft, 1)}</td>
-              <td class="strong">{fmt.n(r.total, 1)}</td>
-              <td class="txt muted">{by(r)}</td>
-            </tr>
-          ))}
-          <tr><td class="txt strong">Total</td><td class="txt muted">{kind === 'both' ? '' : kind === 'tpm' ? 'TPM' : 'Base'}</td><td /><td /><td class="strong">{fmt.n(total, 1)}</td><td /></tr>
-        </tbody>
-      </table>
-    </div>
-    </>
+      <UseList rows={r.consumption} title="Yarn used, all units" empty="No saved plans with looms yet." detail={(x) => [warpWeft(x), x.byUnit.map((z) => `${z.unit.name} ${fmt.n(z.kg, 1)}`).join(', ')].filter(Boolean).join('. ')} />
+    </Page>
   );
 }

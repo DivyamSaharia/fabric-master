@@ -135,82 +135,78 @@ describe('calc', () => {
 async function open(hash, t) {
   if (t) localStorage.setItem('fm.demo.v1', JSON.stringify(t));
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
 const colTexts = (row) => [...row.querySelectorAll('td')].map((x) => x.textContent.trim());
-// 1.44.0 added the Warp TFO / Weft TFO picker rows and two total rows: the old rows are found by their label
-// 1.44.1 removed the warp and weft per side realisation rows (his ask)
-const OLD_ROWS = ['Warp spindles', 'Weft spindles', 'Realisation per pick', 'Warp TPM yarn', 'Weft TPM yarn'];
-const bodyRows = () => {
-  const all = [...document.querySelectorAll('.cmp-table tbody tr')];
-  return OLD_ROWS.map((l) => all.find((r) => r.querySelector('th .sr-name').textContent === l));
-};
+const rowOf = (l) => [...document.querySelectorAll('.cmp tbody tr')].find((r) => r.querySelector('th').childNodes[0].textContent === l);
+const bodyRows = () => ['Warp spindles', 'Weft spindles', '₹ per pick', 'Warp TPM yarn', 'Weft TPM yarn'].map(rowOf);
 
 describe('the screen', () => {
-  it('"Compare ›" on the fabric page unit card opens Compare with that fabric, unit, width and type', async () => {
-    await open('#/fabric/f_geo', tables());
-    await screen.findByText('Units · profit per pick');
-    const card = document.querySelector('#sec-spindles .unit-head');
-    fireEvent.click(within(card).getByRole('button', { name: /Compare/ }));
+  it('"Compare fabrics" on the Production tab opens Compare with that fabric, unit, width and type', async () => {
+    await open('#/fabric/f_geo/production', tables());
+    const sec = await waitFor(() => { const s = document.querySelector('#sec-spindles'); expect(s).toBeTruthy(); return s; });
+    fireEvent.click(within(sec).getByRole('button', { name: 'Compare fabrics' }));
     await waitFor(() => expect(location.hash).toBe('#/fabrics/compare?f=f_geo&unit=u_2&width=190&type=tt1'));
-    await screen.findByText('Compare spindle requirement');
+    await screen.findByText('Compare spindles');
   });
 
   it('shows one column per fabric with spindles and realisation per pick; no warp or weft per side realisation rows (1.44.1)', async () => {
     const t = tables();
     await open('#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=190&type=tt1', t);
-    await screen.findByText('Compare spindle requirement');
+    await screen.findByText('Compare spindles');
     const idx = buildIndex(t);
     const geo = cmp(idx, 'f_geo', 190, 'tt1');
     const crepe = cmp(idx, 'f_crepe', 190, 'tt1');
-    const heads = [...document.querySelectorAll('.cmp-table thead .cmp-name')].map((x) => x.textContent);
+    const heads = [...document.querySelectorAll('.cmp thead .cmp-name')].map((x) => x.textContent);
     expect(heads.length).toBe(2);
-    expect([...document.querySelectorAll('.cmp-table tbody tr')].map((r) => r.querySelector('th .sr-name').textContent)).toEqual(['Warp TFO', 'Weft TFO', 'Warp spindles', 'Weft spindles', 'Total spindles', 'Realisation per pick', 'Total per side realisation', 'Warp TPM yarn', 'Weft TPM yarn']);
+    // what a TFO side earns comes first (1.49.0)
+    expect([...document.querySelectorAll('.cmp tbody tr')].map((r) => r.querySelector('th').childNodes[0].textContent)).toEqual(['Earned per TFO side', 'Warp spindles', 'Weft spindles', 'Total spindles', 'Warp runs on', 'Weft runs on', '₹ per pick', 'Warp TPM yarn', 'Weft TPM yarn']);
     const rows = bodyRows();
     const int = (v) => Math.round(v).toLocaleString('en-IN');
     expect(colTexts(rows[0])).toEqual([int(geo.spindles.warp.value), '—']);
     expect(colTexts(rows[1])).toEqual([int(geo.spindles.weft.value), int(crepe.spindles.weft.value)]);
     expect(colTexts(rows[2])[0]).toBe(`₹${geo.realisationPerPick.toFixed(3)}`);
-    expect(document.body.textContent).not.toContain('Per side realisation ·');
-    expect(document.body.textContent).not.toContain('Per side realisation = realisation per kg');
-    expect(document.body.textContent).toContain('Total per side realisation = loom realisation per day');
+    expect(document.body.textContent).toContain('Earned per TFO side is what a loom earns in a day, divided by the TFO sides it needs');
   });
 
   it('Looms multiplies the spindles only and goes into the address', async () => {
     const t = tables();
     await open('#/fabrics/compare?f=f_geo&unit=u_2&width=190&type=tt1&looms=40', t);
-    await screen.findByText('Compare spindle requirement');
+    await screen.findByText('Compare spindles');
     const geo = cmp(buildIndex(t), 'f_geo', 190, 'tt1');
     const rows = bodyRows();
     expect(colTexts(rows[0])).toEqual([Math.round(geo.spindles.warp.value * 40).toLocaleString('en-IN')]);
-    expect(rows[0].querySelector('th').textContent).toContain('for 40 looms per day');
+    expect(document.querySelector('.cmp thead th').textContent).toBe('For 40 looms a day');
     expect(colTexts(rows[2])[0]).toBe(`₹${geo.realisationPerPick.toFixed(3)}`);
-    fireEvent.click(screen.getByRole('button', { name: 'One loom' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to one loom' }));
     await waitFor(() => expect(location.hash).toBe('#/fabrics/compare?f=f_geo&unit=u_2&width=190&type=tt1'));
   });
 
-  it('gaps are links: double panna RPM across both spindle rows, Set speed in its cell; ✕ takes a fabric off', async () => {
+  it('gaps are links: the 280 cm RPM across the spindle rows, Set speed in its cell; ✕ takes a fabric off', async () => {
     const t = tables((x) => { x.TfoSpeeds = x.TfoSpeeds.filter((s) => !(s.tfo_type_id === 'tt2' && s.yarn_id === 'y_tpm60')); });
     await open('#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=280&type=tt1', t);
-    await screen.findByText('Compare spindle requirement');
+    await screen.findByText('Compare spindles');
     let rows = bodyRows();
     const span = rows[0].querySelector('td[rowspan="3"]');
-    expect(span.textContent).toContain('Set double panna RPM');
+    expect(span.textContent).toContain('Set 280 cm RPM');
     fireEvent.click(screen.getByRole('button', { name: /Remove Poly Crepe/ }));
     await waitFor(() => expect(location.hash).toBe('#/fabrics/compare?f=f_geo&unit=u_2&width=280&type=tt1'));
     // switch to 190 and the type with no speed for the TPM yarn
     window.location.hash = '#/fabrics/compare?f=f_geo&unit=u_2&width=190&type=tt2';
-    await waitFor(() => expect(bodyRows()[0].querySelector('td:not([rowspan]) .fix-link')).not.toBeNull());
+    await waitFor(() => expect(bodyRows()[0].querySelector('td:not([rowspan]) button')).not.toBeNull());
     rows = bodyRows();
     expect(rows[0].querySelector('td[rowspan]')).toBeNull();
-    fireEvent.click(rows[0].querySelector('.fix-link'));
-    await waitFor(() => expect(location.hash).toBe('#/unit/u_2?speedYarn=y_tpm60&speedType=tt2'));
+    fireEvent.click(rows[0].querySelector('td button'));
+    const sheet = await screen.findByRole('dialog', { name: 'Add speed' });
+    expect([within(sheet).getByLabelText('TPM yarn').value, within(sheet).getByLabelText('TFO type').value]).toEqual(['y_tpm60', 'tt2']);
   });
 
-  it('with no fabrics it asks to add one; the spindle button on Fabrics opens it', async () => {
+  it('with no fabrics it asks to add one; More on Fabrics opens it', async () => {
     await open('#/fabrics', tables());
-    fireEvent.click(await screen.findByRole('button', { name: 'Compare spindles' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More: search, settings, compare, export' }));
+    fireEvent.click(await screen.findByText('Compare spindles'));
     await waitFor(() => expect(location.hash).toBe('#/fabrics/compare'));
     await screen.findByText('Add fabrics to compare');
   });

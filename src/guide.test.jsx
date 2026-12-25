@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/preact';
 import { App } from './app.jsx';
-import { SCREEN_TOPIC, TOPICS, WHATS_NEW, WORDS, searchTopics, topicById, wordFor } from './guide/topics.js';
+import { HELP } from './guide/help.js';
+import { TOPICS, WHATS_NEW, WORDS, searchTopics, topicById, wordFor } from './guide/topics.js';
 import { APP_VERSION } from './screens/settings.jsx';
 import { resetListState } from './listState.js';
 
@@ -17,6 +18,7 @@ beforeEach(() => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -25,9 +27,15 @@ const sentences = (s) => String(s).replace(/\*\*|\[\[|\]\]/g, '').split(/(?<=[.!
 const words = (s) => s.split(/\s+/).filter(Boolean).length;
 
 describe('guide content', () => {
-  it('every screen with a ? button has a topic', () => {
-    for (const screenId of ['fabrics', 'fabric', 'yarns', 'units', 'ranking', 'planner', 'settings']) {
-      expect(topicById(SCREEN_TOPIC[screenId]), screenId).toBeTruthy();
+  it('every ? button has its short help, and every help pop-up opens a real topic', () => {
+    const src = fs.readdirSync('src/screens').filter((f) => f.endsWith('.jsx') && !f.includes('.test.')).map((f) => fs.readFileSync(`src/screens/${f}`, 'utf8')).join('\n');
+    const ids = [...src.matchAll(/<HelpButton screen=(?:"([\w-]+)"|\{([^}]+)\})/g)].flatMap((m) => (m[1] ? [m[1]] : [...m[2].replace(/=== '[\w-]+'/g, '').matchAll(/'([\w-]+)'/g)].map((x) => x[1])));
+    expect(ids.length).toBeGreaterThan(12);
+    for (const id of ids) expect(HELP[id], id).toBeTruthy();
+    for (const [id, [title, lines, topic]] of Object.entries(HELP)) {
+      expect(topicById(topic), id).toBeTruthy();
+      expect(title && lines.length >= 1 && lines.length <= 4, id).toBe(true);
+      for (const l of lines) for (const s of sentences(l)) expect(words(s) <= 18, `${id}: ${s}`).toBe(true);
     }
   });
 
@@ -63,10 +71,13 @@ describe('guide content', () => {
 });
 
 describe('guide screens', () => {
-  it('opens from the ? button on the planner, shows steps and a word meaning', async () => {
+  it('the ? on a screen opens a short pop-up; its button opens the full topic', async () => {
     await open('#/planner');
     await screen.findByRole('heading', { name: 'Planner' });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Guide' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Help for this screen' }));
+    expect((await screen.findByRole('dialog')).querySelectorAll('.help li').length).toBeGreaterThan(1);
+    expect(window.location.hash).toBe('#/planner'); // help does not leave the screen
+    fireEvent.click(screen.getByRole('button', { name: 'Open the full guide' }));
     await waitFor(() => expect(window.location.hash).toBe('#/guide/planner'));
     await screen.findByText('Steps');
     expect(screen.getByText('Good to know')).toBeTruthy();
@@ -79,7 +90,7 @@ describe('guide screens', () => {
     expect(screen.getByText('Words used in this app')).toBeTruthy();
     fireEvent.input(screen.getByLabelText('Search the guide'), { target: { value: 'loom group' } });
     await screen.findByText(/topics?$/);
-    expect(screen.getByText('Units')).toBeTruthy();
+    expect(screen.getByText('Units', { selector: '.row-label' })).toBeTruthy();
     cleanup();
     await open('#/guide/find');
     fireEvent.click(await screen.findByRole('button', { name: 'realisation' }));

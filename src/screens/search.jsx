@@ -5,11 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { getIndex, useStore } from '../store.js';
 import { go, parse } from '../router.js';
 import { buildSearchIndex, favourites, notePlace, recentPlaces, searchPlaces } from '../search.js';
+import { scrollToEl } from '../scroller.js';
 import { Icon, openSection, useWide } from '../ui.jsx';
+import { sheetClosed, sheetOpened } from '../sheetHistory.js';
 
 const currentFabric = () => {
   const r = parse(typeof location !== 'undefined' ? location.hash : '');
-  return r.path[0] === 'fabric' && r.path[1] && r.path[1] !== 'new' && !r.path[2] ? r.path[1] : null;
+  return r.path[0] === 'fabric' && r.path[1] && r.path[1] !== 'new' && r.path[2] !== 'edit' ? r.path[1] : null;
 };
 
 // Open a place: its screen, then (for a fabric section) open and scroll to the section.
@@ -27,11 +29,7 @@ export function openPlace(it) {
         return;
       }
       openSection(it.section);
-      requestAnimationFrame(() => {
-        const h = document.querySelector('.navbar');
-        const top = el.getBoundingClientRect().top + window.scrollY - (h ? h.offsetHeight : 0) - 6;
-        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-      });
+      requestAnimationFrame(() => scrollToEl(el, { smooth: true }));
     };
     tryScroll(0);
   }
@@ -178,7 +176,10 @@ export function SearchSheet() {
     return () => window.removeEventListener('fm-open-search', f);
   }, [wide]);
   useEffect(() => {
-    if (open) requestAnimationFrame(() => ref.current && ref.current.focus());
+    if (!open) return undefined;
+    requestAnimationFrame(() => ref.current && ref.current.focus());
+    const entry = sheetOpened(() => () => setOpen(false)); // Back closes the search, as any pop-up (1.49.0)
+    return () => sheetClosed(entry);
   }, [open]);
   if (!open || wide) return null;
   return (

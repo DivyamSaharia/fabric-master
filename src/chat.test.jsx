@@ -21,6 +21,7 @@ beforeEach(async () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -36,10 +37,9 @@ const card = () => document.querySelector('.chat-card');
 describe('Chatbot screen', () => {
   it('has a way in from Fabrics and the search, and opens on #/chat with the Assistant label', async () => {
     await open('#/fabrics');
-    fireEvent.click(await screen.findByRole('button', { name: 'Chatbot' }));
+    fireEvent.click((await screen.findByText('Chatbot', { selector: '.tabbar span' })).closest('button'));
     await waitFor(() => expect(window.location.hash).toBe('#/chat'));
-    expect(await screen.findByText('Assistant', {}, { timeout: 4000 })).toBeTruthy();
-    expect(screen.getByText(/60 of 60 messages left today/)).toBeTruthy();
+    expect(await screen.findByText(/60 of 60 assistant messages left/, {}, { timeout: 4000 })).toBeTruthy();
   });
 
   it('reads a construction, asks for the gaps, shows the card and saves the fabric on Save (I1); learned names and units kept', async () => {
@@ -130,7 +130,7 @@ describe('Chatbot screen', () => {
     await waitFor(() => expect(local.get('fm.chat.draft.v1')).toBe(true));
     cleanup();
     await open('#/fabrics');
-    expect((await screen.findByRole('button', { name: 'Chatbot' })).querySelector('.chat-dot')).toBeTruthy();
+    expect(await screen.findByLabelText('A draft is open')).toBeTruthy();
     cleanup();
     await open('#/chat');
     await screen.findByText('Still needed');
@@ -149,7 +149,7 @@ describe('Chatbot screen', () => {
     await screen.findByText('Assistant off: the basic reader stays');
     cleanup();
     await open('#/chat');
-    expect(await screen.findByText('Basic reader')).toBeTruthy();
+    expect(await screen.findByText(/^Basic reader/)).toBeTruthy();
     await send('Quality: X\nWarp: 75D polyester fdy 6000\nRS: 60\nWeft: 30s viscose\nPick: 72');
     await screen.findByText('Still needed'); // the basic reader still reads constructions (I9)
   });

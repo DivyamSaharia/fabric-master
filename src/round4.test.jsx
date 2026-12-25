@@ -30,6 +30,7 @@ beforeEach(async () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -108,32 +109,29 @@ describe('Save to master: saves what was typed', () => {
 });
 
 describe('screens: TPM rate typed as delta and base', () => {
-  it('fabric page: two boxes, then Save to master from the strip', async () => {
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
+  it('fabric page: the base yarn and the delta are tried apart; Save to master lists the change first', async () => {
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
     const delta = screen.getByLabelText('Temporary delta for 75D Polyester FDY 2000 TPM S/Z');
     expect(delta.getAttribute('placeholder')).toBe('50');
-    const base = screen.getByLabelText('Temporary base rate for 75D Polyester FDY 2000 TPM S/Z (75D Polyester FDY)');
-    expect(base.getAttribute('placeholder')).toBe('118');
+    expect(screen.getByLabelText('Temporary rate for 75D Polyester FDY').getAttribute('placeholder')).toBe('118');
     fireEvent.input(delta, { target: { value: '62' } });
     fireEvent.blur(delta);
-    await waitFor(() => expect(document.querySelector('.temp-strip').textContent).toMatch(/1 temporary yarn rate active/));
-    expect(document.querySelector('.temp-note').textContent).toMatch(/75D Polyester FDY 2000 TPM S\/Z delta ₹62\/kg/);
-    expect(document.body.textContent).toMatch(/₹118 \+ ₹62 = ₹180\/kg \(temp\)/);
+    await waitFor(() => expect(document.querySelector('.dock').textContent).toMatch(/Trying 75D Polyester FDY 2000 TPM S\/Z delta ₹62\/kg/));
+    expect(document.body.textContent).toMatch(/₹118 \+ ₹62 = ₹180/);
     expect(getState().tempDeltas).toEqual({ y_tpm75: 62 });
     expect(local.get('fm.tempDeltas.v1')).toBeNull(); // memory only (1.39.0)
-    fireEvent.click(document.querySelector('.temp-strip'));
-    await screen.findByText('Temporary rates');
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Temporary rates' })).getByRole('button', { name: 'Save to master' }));
-    await waitFor(() => expect(document.body.textContent).toMatch(/For everyone: only 75D Polyester FDY 2000 TPM S\/Z changes, in 1 fabric/));
-    const btns = screen.getAllByRole('button', { name: 'Save to master' });
-    fireEvent.click(btns[btns.length - 1]);
-    await waitFor(() => expect(document.querySelector('.temp-strip')).toBeNull());
+    fireEvent.click(within(document.querySelector('.dock')).getByRole('button', { name: 'Save to master' }));
+    const pop = await screen.findByRole('dialog', { name: 'Save this change to master?' });
+    expect(pop.textContent).toContain('₹50 to ₹62/kg');
+    expect(getIndex().yarnsById.y_tpm75.tpm_delta).toBe(50);
+    fireEvent.click(within(pop).getByRole('button', { name: 'Save to master' }));
+    await waitFor(() => expect(getState().tempDeltas).toEqual({}));
     expect(getIndex().yarnsById.y_tpm75.tpm_delta).toBe(62);
   });
   it('1.39.0: a temporary delta is cleared once the fabric page is left, so the yarn pages show the master', async () => {
     await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
+    await screen.findByText('What each unit earns');
     setTempDelta('y_tpm75', 62);
     expect(getState().tempDeltas).toEqual({ y_tpm75: 62 });
     window.location.hash = '#/yarn/y_tpm75';
@@ -186,22 +184,28 @@ describe('temporary loom RPM', () => {
     expect(after.base_name).toBe(before.base_name);
     expect(getState().tempRpms).toEqual({});
   });
-  it('fabric page: type an RPM, see the change, reset', async () => {
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Try a loom RPM');
+  it('Production: type an RPM, see the change, reset', async () => {
+    await open('#/fabric/f_crepe/production');
+    await screen.findByText('190 cm looms');
     const sp = screen.getByLabelText(`Temporary single panna RPM for ${getIndex().fabricsById.f_crepe.name}`);
     fireEvent.input(sp, { target: { value: '900' } });
     fireEvent.blur(sp);
-    await waitFor(() => expect(document.querySelector('.temp-strip').textContent).toMatch(/1 temporary loom RPM active/));
-    expect(document.body.textContent).toMatch(/Using a temporary loom RPM on this device: single panna 900/);
-    expect(document.body.textContent).toMatch(/vs master/);
+    const dock = () => document.querySelector('.dock').textContent;
+    await waitFor(() => expect(dock()).toMatch(/Trying Loom RPM, 190 cm 900/));
+    expect(dock()).toMatch(/Loom a day₹[\d,]+\+₹\d/); // the change against master
     const dp = screen.getByLabelText(`Temporary double panna RPM for ${getIndex().fabricsById.f_crepe.name}`);
-    expect(dp.getAttribute('placeholder')).toBe('—');
+    expect(dp.getAttribute('placeholder')).toBe('type to try');
     fireEvent.input(dp, { target: { value: '700' } });
     fireEvent.blur(dp);
-    await waitFor(() => expect(document.body.textContent).toMatch(/single panna 900 \(master 800\), double panna 700 \(master not set\)/));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to master' }));
-    await waitFor(() => expect(document.querySelector('.temp-strip')).toBeNull());
+    await waitFor(() => expect(dock()).toMatch(/190 cm 900, Loom RPM, 280 cm 700/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save to master' }));
+    const pop = await screen.findByRole('dialog', { name: 'Save 2 changes to master?' });
+    expect(pop.textContent).toContain('800 to 900');
+    expect(pop.textContent).toContain('not set to 700');
+    fireEvent.click(within(pop).getByRole('button', { name: 'Not yet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(getState().tempRpms).toEqual({}));
+    expect(dock()).not.toMatch(/Trying/);
   });
 });
 
@@ -225,8 +229,9 @@ describe('TPM yarn production per spindle and machine', () => {
   });
   it('shows on the TPM yarn page', async () => {
     await open('#/yarn/y_tpm75');
-    await screen.findByText('Production per spindle and machine · kg per day');
-    expect(document.body.textContent).toMatch(/kg per machine/);
+    await screen.findByText('TFO speeds, Unit 2');
+    expect(document.body.textContent).toMatch(/24\.5 kg a side/);
+    expect(document.body.textContent).toMatch(/0\.097 a spindle, 49\.0 a machine/);
   });
 });
 
@@ -253,7 +258,9 @@ describe('search', () => {
     fireEvent.input(box, { target: { value: 'ranking' } });
     await waitFor(() => expect(document.querySelector('.gs-results').textContent).toMatch(/Ranking/));
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(window.location.hash).toBe('#/ranking'));
+    // Ranking is a view of Fabrics now
+    await waitFor(() => expect(window.location.hash).toBe('#/fabrics'));
+    await screen.findByText(/best first/);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     await screen.findByText('Recent');
     expect(document.querySelector('.gs-panel').textContent).toMatch(/Ranking/);
@@ -263,8 +270,10 @@ describe('search', () => {
     await open('#/fabrics');
     fireEvent.keyDown(window, { key: '2' });
     await waitFor(() => expect(window.location.hash).toBe('#/yarns'));
-    fireEvent.keyDown(window, { key: '5' });
+    fireEvent.keyDown(window, { key: '4' });
     await waitFor(() => expect(window.location.hash).toBe('#/planner'));
+    fireEvent.keyDown(window, { key: '5' });
+    await waitFor(() => expect(window.location.hash).toBe('#/chat'));
   });
   it('g then f opens the search on fabrics', async () => {
     await open('#/yarns');

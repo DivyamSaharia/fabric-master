@@ -134,8 +134,8 @@ describe('Export sheet', () => {
   it('Detailed shows Advanced with six switches, all on; Sale rate drives the price line; reopening resets', async () => {
     window.location.hash = '#/fabric/f_crepe';
     render(<App />);
-    await screen.findByText('Finishing · RFD');
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await screen.findByText('What each unit earns');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await screen.findByText('PDF spec sheet');
     const preview = () => document.querySelector('.wa-bubble').textContent;
     expect(preview()).not.toMatch(/₹/);
@@ -159,7 +159,7 @@ describe('Export sheet', () => {
     // close and open again: Basic, Advanced shut, all on
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
     await waitFor(() => expect(screen.queryByText('PDF spec sheet')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await screen.findByText('PDF spec sheet');
     expect(screen.getByRole('button', { name: 'Basic' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Detailed' }));

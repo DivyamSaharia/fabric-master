@@ -133,8 +133,8 @@ describe('Export sheet', () => {
   it('has two kinds only: Basic with no ₹ and no Advanced, and Detailed', async () => {
     window.location.hash = '#/fabric/f_crepe';
     render(<App />);
-    await screen.findByText('Finishing · RFD');
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await screen.findByText('What each unit earns');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await screen.findByText('PDF spec sheet');
     expect(screen.getByRole('button', { name: 'Basic' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('button', { name: 'Includes ₹' })).toBeNull();

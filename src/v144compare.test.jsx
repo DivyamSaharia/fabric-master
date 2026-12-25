@@ -1,7 +1,7 @@
 // 1.44.0 Compare: a TFO type per fabric for warp and for weft, Total spindles and Total per side realisation
 // (spindleCompareSides), the address keeping the choices, and the Chatbot's C2 card showing the same totals.
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/preact';
+import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/preact';
 import { App } from './app.jsx';
 import { sampleTables } from './sampleData.js';
 import { buildIndex, fabricCalc, loomRealisationForUnit, spindleCompare, spindleCompareSides, totalSpindlesShown } from './calc.js';
@@ -149,31 +149,33 @@ describe('the address', () => {
 async function open(hash, t) {
   if (t) localStorage.setItem('fm.demo.v1', JSON.stringify(t));
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
-  await screen.findByText('Compare spindle requirement');
+  await screen.findByText('Compare spindles');
 }
-const rowOf = (label) => [...document.querySelectorAll('.cmp-table tbody tr')].find((r) => r.querySelector('th .sr-name').textContent === label);
+// 1.49.0 names the rows in plainer words; the labels below are the 1.44.0 ones
+const NOW = { 'Warp TFO': 'Warp runs on', 'Weft TFO': 'Weft runs on', 'Total per side realisation': 'Earned per TFO side' };
+const rowOf = (label) => [...document.querySelectorAll('.cmp tbody tr')].find((r) => r.querySelector('th').childNodes[0].textContent === (NOW[label] || label));
 const texts = (label) => [...rowOf(label).querySelectorAll('td')].map((x) => x.textContent.trim());
 const rs0 = (v) => `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 const int = (v) => Math.round(v).toLocaleString('en-IN');
 
 describe('the screen', () => {
-  it('own types: pickers per side (— with no TPM yarn), totals from them, address updated; the default keeps own choices', async () => {
+  it('own types: pickers per side ("no TPM" with no TPM yarn), totals from them, address updated; the default keeps own choices', async () => {
     const t = tables();
     await open('#/fabrics/compare?f=f_geo,f_crepe&unit=u_2&width=190&type=tt1&wt=f_geo%3Att2', t);
-    expect(screen.getByText('Each fabric can use its own type for warp and weft below.')).toBeTruthy();
     const idx = buildIndex(t);
     let geo = both(idx, 'f_geo', 'tt2', 'tt1');
     const crepe = both(idx, 'f_crepe', 'tt1', 'tt1');
     expect(screen.getByLabelText(/Warp TFO for Georgette/).value).toBe('tt2');
     expect(screen.getByLabelText(/Weft TFO for Georgette/).value).toBe('tt1');
     expect(screen.queryByLabelText(/Warp TFO for Poly Crepe/)).toBeNull();
-    expect(texts('Warp TFO')[1]).toBe('—');
+    expect(texts('Warp TFO')[1]).toBe('no TPM');
     expect(texts('Warp spindles')[0]).toBe(int(geo.spindles.warp.value));
     expect(texts('Total spindles')).toEqual([int(Math.round(geo.spindles.warp.value) + Math.round(geo.spindles.weft.value)), int(crepe.spindles.weft.value)]);
-    expect(texts('Total per side realisation')).toEqual([`${rs0(geo.total.perSide.value)}/ side / day`, `${rs0(crepe.sideReal.weft.value)}/ side / day`]);
-    expect(rowOf('Total per side realisation').querySelector('th').textContent).toContain('Loom realisation ÷ total sides');
+    expect(texts('Total per side realisation')).toEqual([`${rs0(geo.total.perSide.value)}`, `${rs0(crepe.sideReal.weft.value)}`]);
+    expect(rowOf('Total per side realisation').querySelector('th').textContent).toContain('loom realisation ÷ sides');
     // weft of Georgette onto tt2
     fireEvent.change(screen.getByLabelText(/Weft TFO for Georgette/), { target: { value: 'tt2' } });
     await waitFor(() => expect(location.hash).toBe('#/fabrics/compare?f=f_geo%2Cf_crepe&unit=u_2&width=190&type=tt1&wt=f_geo%3Att2&ft=f_geo%3Att2'));
@@ -198,21 +200,22 @@ describe('the screen', () => {
     const idx = buildIndex(t);
     const geo = both(idx, 'f_geo', 'tt1', 'tt1');
     expect(texts('Total spindles')[0]).toBe(int(Math.round(geo.spindles.warp.value * 40) + Math.round(geo.spindles.weft.value * 40)));
-    expect(texts('Total per side realisation')[0]).toBe(`${rs0(geo.total.perSide.value)}/ side / day`);
+    expect(texts('Total per side realisation')[0]).toBe(`${rs0(geo.total.perSide.value)}`);
     fireEvent.change(screen.getByLabelText(/Weft TFO for Georgette/), { target: { value: 'tt2' } });
-    await waitFor(() => expect(rowOf('Total per side realisation').querySelector('.fix-link')).not.toBeNull());
+    await waitFor(() => expect(rowOf('Total per side realisation').querySelector('td button')).not.toBeNull());
     expect(texts('Total spindles')[0]).toContain('Set speed');
-    fireEvent.click(rowOf('Total per side realisation').querySelector('.fix-link'));
-    await waitFor(() => expect(location.hash).toBe('#/unit/u_2?speedYarn=y_tpm60&speedType=tt2'));
+    fireEvent.click(rowOf('Total per side realisation').querySelector('td button'));
+    const sheet = await screen.findByRole('dialog', { name: 'Add speed' });
+    expect(within(sheet).getByLabelText('TFO type').value).toBe('tt2');
   });
 
   it('no double panna RPM: one link across the three spindle rows; the per side total still shows', async () => {
     const t = tables();
     await open('#/fabrics/compare?f=f_geo&unit=u_2&width=280&type=tt1', t);
     const span = rowOf('Warp spindles').querySelector('td[rowspan="3"]');
-    expect(span.textContent).toContain('Set double panna RPM');
+    expect(span.textContent).toContain('Set 280 cm RPM');
     expect(rowOf('Total spindles').querySelectorAll('td').length).toBe(0);
-    expect(texts('Total per side realisation')[0]).toBe(`${rs0(both(buildIndex(t), 'f_geo', 'tt1', 'tt1', 280).total.perSide.value)}/ side / day`);
+    expect(texts('Total per side realisation')[0]).toBe(`${rs0(both(buildIndex(t), 'f_geo', 'tt1', 'tt1', 280).total.perSide.value)}`);
   });
 });
 
@@ -230,6 +233,6 @@ describe('Chatbot C2 card', () => {
     const to = c.links.find((l) => l.label === 'Open Compare').to;
     await open(`#${to}`, tb);
     expect(texts('Total spindles')).toEqual(card.spin);
-    expect(texts('Total per side realisation').map((x) => x.replace('/ side / day', ' / side / day'))).toEqual(card.per);
+    expect(texts('Total per side realisation')).toEqual(card.per.map((x) => x.replace(' / side / day', '')));
   });
 });

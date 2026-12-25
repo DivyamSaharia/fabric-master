@@ -1,458 +1,478 @@
 WEBVTT
 
 1
-00:00:02.754 --> 00:00:04.485 position:50% align:center size:90%
+00:00:02.150 --> 00:00:03.895 line:0 position:50% align:center size:94%
 This is the Fabric Database.
 
 2
-00:00:04.485 --> 00:00:08.614 position:50% align:center size:90%
+00:00:03.895 --> 00:00:07.695 line:0 position:50% align:center size:94%
 It keeps every fabric and yarn
-of Hanuman Group in one place.
+of Hanuman Group in one place,
 
 3
-00:00:08.814 --> 00:00:13.241 position:50% align:center size:90%
-For each fabric it works out
-realisation per pick: the selling price,
+00:00:07.695 --> 00:00:10.301 line:0 position:50% align:center size:94%
+and works out what each fabric earns.
 
 4
-00:00:13.241 --> 00:00:17.573 position:50% align:center size:90%
-less the yarn cost with shortage,
-less finishing if it is RFD.
+00:00:10.451 --> 00:00:13.930 line:0 position:50% align:center size:94%
+The prices in this video
+are samples, not real rates.
 
 5
-00:00:17.773 --> 00:00:23.119 position:50% align:center size:90%
-This video uses demo data. The prices
-you see are samples, not real rates.
+00:00:14.079 --> 00:00:18.458 line:0 position:50% align:center size:94%
+One rule holds on every screen.
+The dark green panel is the answer.
 
 6
-00:00:23.319 --> 00:00:27.427 position:50% align:center size:90%
+00:00:18.458 --> 00:00:22.614 line:0 position:50% align:center size:94%
+White is what you read or type.
+Amber needs your attention.
+
+7
+00:00:22.764 --> 00:00:27.003 line:0 position:50% align:center size:94%
 Five tabs at the bottom take you
 everywhere: Fabrics, Yarns, Units,
 
-7
-00:00:27.427 --> 00:00:29.608 position:50% align:center size:90%
-Ranking and Planner.
-
 8
-00:00:32.419 --> 00:00:36.036 position:50% align:center size:90%
-The Fabrics tab lists every
-quality, best earning first.
+00:00:27.003 --> 00:00:28.568 line:0 position:50% align:center size:94%
+Planner and Chatbot.
 
 9
-00:00:36.036 --> 00:00:39.137 position:50% align:center size:90%
-The figure on the right
-is realisation per pick,
+00:00:31.117 --> 00:00:34.403 line:0 position:50% align:center size:94%
+Fabrics starts with the
+quality that earns the most.
 
 10
-00:00:39.137 --> 00:00:42.011 position:50% align:center size:90%
-after the VATAV discount off the price.
+00:00:34.403 --> 00:00:37.500 line:0 position:50% align:center size:94%
+The large figure is rupees
+per pick, after VATAV.
 
 11
-00:00:42.211 --> 00:00:45.529 position:50% align:center size:90%
-Type in the search box to
-find a quality or a yarn.
+00:00:37.500 --> 00:00:39.822 line:0 position:50% align:center size:94%
+The sale rate is right below it.
 
 12
-00:00:45.729 --> 00:00:48.841 position:50% align:center size:90%
-Tap a unit at the top
-to see only its fabrics.
+00:00:39.972 --> 00:00:44.602 line:0 position:50% align:center size:94%
+The small green line is its profit per
+pick, and the unit that profit is for.
 
 13
-00:00:48.841 --> 00:00:52.779 position:50% align:center size:90%
-Chips like Plain, Cam or
-RFD narrow the list further.
+00:00:44.753 --> 00:00:47.485 line:0 position:50% align:center size:94%
+Type part of a name or a yarn to search.
 
 14
-00:00:52.979 --> 00:00:58.617 position:50% align:center size:90%
-Filters holds more: ranges for GSM,
-RS and rupees per pick, yarns used,
+00:00:47.635 --> 00:00:50.210 line:0 position:50% align:center size:94%
+Choose a unit to see only its fabrics.
 
 15
-00:00:58.617 --> 00:01:00.476 position:50% align:center size:90%
-and old yarn rates.
+00:00:50.210 --> 00:00:53.695 line:0 position:50% align:center size:94%
+Filters, RFD and Dobby
+narrow the list further.
 
 16
-00:01:00.676 --> 00:01:03.507 position:50% align:center size:90%
-Tap a fabric to open its page.
+00:00:53.845 --> 00:00:56.191 line:0 position:50% align:center size:94%
+Rank shows the same fabrics, best first,
 
 17
-00:01:06.318 --> 00:01:10.833 position:50% align:center size:90%
-Each fabric has one page. The tiles
-at the top hold the main figures:
+00:00:56.191 --> 00:00:58.838 line:0 position:50% align:center size:94%
+with how far each one is below the best.
 
 18
-00:01:10.833 --> 00:01:16.424 position:50% align:center size:90%
-realisation with and without VATAV, the
-sale rate, and loom realisation per day.
+00:01:01.383 --> 00:01:02.949 line:0 position:50% align:center size:94%
+Tap a fabric to open it.
 
 19
-00:01:16.624 --> 00:01:20.217 position:50% align:center size:90%
-The buttons under the title
-jump to each part of the page.
+00:01:02.949 --> 00:01:06.603 line:0 position:50% align:center size:94%
+Realisation per pick and the
+sale rate are side by side.
 
 20
-00:01:20.417 --> 00:01:25.090 position:50% align:center size:90%
-Construction gives the reed,
-PPI, reed space, ends and GSM.
+00:01:06.603 --> 00:01:10.622 line:0 position:50% align:center size:94%
+Under them are the profit,
+and what one loom earns a day.
 
 21
-00:01:25.090 --> 00:01:28.217 position:50% align:center size:90%
-The folded parts open with one tap.
+00:01:10.772 --> 00:01:15.941 line:0 position:50% align:center size:94%
+The bar shows where each rupee of the
+sale rate goes: yarn, finishing, VATAV,
 
 22
-00:01:28.417 --> 00:01:31.815 position:50% align:center size:90%
-Warp and weft lists each yarn
-with its weight and cost.
+00:01:15.941 --> 00:01:18.390 line:0 position:50% align:center size:94%
+and what is left as realisation.
 
 23
-00:01:31.815 --> 00:01:35.320 position:50% align:center size:90%
-Production gives metres
-and kilos per loom per day.
+00:01:18.539 --> 00:01:21.848 line:0 position:50% align:center size:94%
+Anything missing or old is
+listed under things to fix.
 
 24
-00:01:35.520 --> 00:01:41.020 position:50% align:center size:90%
-Units shows the profit per pick in each
-unit, using that unit's cost per pick.
+00:01:21.848 --> 00:01:24.109 line:0 position:50% align:center size:94%
+The button fixes it right there.
 
 25
-00:01:43.852 --> 00:01:46.934 position:50% align:center size:90%
-To add a quality, tap
-plus on the Fabrics tab.
+00:01:24.258 --> 00:01:27.929 line:0 position:50% align:center size:94%
+What each unit earns compares
+the units that run this fabric.
 
 26
-00:01:47.134 --> 00:01:52.416 position:50% align:center size:90%
-Type the quality name without the RS.
-The app adds the RS to the name for you.
+00:01:28.079 --> 00:01:30.363 line:0 position:50% align:center size:94%
+Costing shows the cost of one metre.
 
 27
-00:01:52.616 --> 00:01:57.703 position:50% align:center size:90%
-Fill in the PPI and reed space, then
-each warp and weft yarn with its ends.
+00:01:30.363 --> 00:01:35.419 line:0 position:50% align:center size:94%
+Construction has the ends, pick and
+reeds. Production is one loom, one day.
 
 28
-00:01:57.903 --> 00:02:00.985 position:50% align:center size:90%
-Add the selling price
-and VATAV, then tap Save.
+00:01:37.983 --> 00:01:42.939 line:0 position:50% align:center size:94%
+To test a price, open Costing. Tap
+plus or minus, or type a sale rate.
 
 29
-00:02:01.185 --> 00:02:04.078 position:50% align:center size:90%
-To change a fabric,
-open it and tap Edit.
+00:01:42.939 --> 00:01:44.726 line:0 position:50% align:center size:94%
+Nothing is saved yet.
 
 30
-00:02:04.078 --> 00:02:09.264 position:50% align:center size:90%
-Duplicate for new RS copies a
-quality to another reed space.
+00:01:44.876 --> 00:01:47.042 line:0 position:50% align:center size:94%
+The green bar names what you are trying,
 
 31
-00:02:12.085 --> 00:02:16.534 position:50% align:center size:90%
-To test a price without touching the
-master, scroll to Try a sale rate.
+00:01:47.042 --> 00:01:49.507 line:0 position:50% align:center size:94%
+and shows the change against the master.
 
 32
-00:02:16.734 --> 00:02:18.635 position:50% align:center size:90%
-Tap the plus and minus buttons.
+00:01:49.656 --> 00:01:53.207 line:0 position:50% align:center size:94%
+No profit jumps to the sale
+rate where the profit is zero.
 
 33
-00:02:18.635 --> 00:02:22.973 position:50% align:center size:90%
-Every figure on the page moves at
-once, shown against the master.
+00:01:53.207 --> 00:01:57.914 line:0 position:50% align:center size:94%
+Or type the rupees per pick you want,
+and the sale rate fills itself in.
 
 34
-00:02:23.173 --> 00:02:27.195 position:50% align:center size:90%
-No profit jumps to the price
-where profit is zero in the unit.
+00:01:58.064 --> 00:02:03.122 line:0 position:50% align:center size:94%
+Yarn rates work the same way. Every
+figure moves at once, on all four tabs.
 
 35
-00:02:27.395 --> 00:02:29.088 position:50% align:center size:90%
-Yarn rates work the same way.
+00:02:03.271 --> 00:02:07.498 line:0 position:50% align:center size:94%
+Save to master lists every change
+first, then saves it for everyone.
 
 36
-00:02:29.088 --> 00:02:32.823 position:50% align:center size:90%
-Try a rate on any yarn and see
-what it does to the fabric.
+00:02:07.498 --> 00:02:12.211 line:0 position:50% align:center size:94%
+Reset puts the master figures back.
+Leaving the fabric clears them too.
 
 37
-00:02:33.023 --> 00:02:36.872 position:50% align:center size:90%
-An amber strip at the top reminds
-you a temporary rate is on.
+00:02:14.750 --> 00:02:18.775 line:0 position:50% align:center size:94%
+When warping is done outside,
+its cost belongs in the fabric.
 
 38
-00:02:36.872 --> 00:02:39.523 position:50% align:center size:90%
-Save to master makes
-it real for everyone.
+00:02:18.775 --> 00:02:22.837 line:0 position:50% align:center size:94%
+In Costing, scroll to Outside
+warping and tap Add charge.
 
 39
-00:02:39.523 --> 00:02:44.456 position:50% align:center size:90%
-Reset to master drops it, and
-leaving the fabric clears it too.
+00:02:22.987 --> 00:02:25.981 line:0 position:50% align:center size:94%
+If you buy ready warp,
+type what one kilo costs,
 
 40
-00:02:47.286 --> 00:02:48.466 position:50% align:center size:90%
-For TPM fabrics,
+00:02:25.981 --> 00:02:28.215 line:0 position:50% align:center size:94%
+with yarn and warping together.
 
 41
-00:02:48.466 --> 00:02:53.703 position:50% align:center size:90%
-Spindle requirement shows the spindles
-one loom needs on each TFO type,
+00:02:28.365 --> 00:02:32.648 line:0 position:50% align:center size:94%
+The app takes off the yarn's own rate.
+What is left is the warping charge.
 
 42
-00:02:53.703 --> 00:02:55.533 position:50% align:center size:90%
-warp and weft apart.
+00:02:32.648 --> 00:02:35.726 line:0 position:50% align:center size:94%
+You see the new rupees
+per pick before you save.
 
 43
-00:02:55.733 --> 00:02:59.679 position:50% align:center size:90%
-A missing TFO speed or loom
-RPM shows as a green link.
+00:02:35.876 --> 00:02:39.560 line:0 position:50% align:center size:94%
+If the warper bills you for the
+job only, choose job charge,
 
 44
-00:02:59.679 --> 00:03:02.444 position:50% align:center size:90%
-Tap it to go straight to the box.
+00:02:39.560 --> 00:02:41.701 line:0 position:50% align:center size:94%
+per kilo of warp or per metre.
 
 45
-00:03:02.644 --> 00:03:05.363 position:50% align:center size:90%
-Tap Compare to set this
-fabric beside others.
+00:02:41.851 --> 00:02:44.003 line:0 position:50% align:center size:94%
+Pick the date it starts from, and save.
 
 46
-00:03:05.563 --> 00:03:09.565 position:50% align:center size:90%
-Pick the unit, the loom width
-and the TFO type at the top.
+00:02:44.003 --> 00:02:47.228 line:0 position:50% align:center size:94%
+When you warp in-house again,
+choose Warped in-house.
 
 47
-00:03:09.565 --> 00:03:13.574 position:50% align:center size:90%
-Add fabric puts another TPM
-fabric in its own column.
+00:02:49.783 --> 00:02:53.684 line:0 position:50% align:center size:94%
+To add a quality, tap plus. Type
+its name without the reed space.
 
 48
-00:03:13.774 --> 00:03:17.910 position:50% align:center size:90%
-Each fabric can run its warp and
-weft on a different TFO type.
+00:02:53.684 --> 00:02:55.545 line:0 position:50% align:center size:94%
+The app adds that for you.
 
 49
-00:03:17.910 --> 00:03:23.136 position:50% align:center size:90%
-Total spindles and total per side
-realisation sit at the bottom.
+00:02:55.694 --> 00:02:57.840 line:0 position:50% align:center size:94%
+Choose the yarns and their ends.
 
 50
-00:03:25.953 --> 00:03:29.006 position:50% align:center size:90%
-The Yarns tab holds
-every yarn and its rate.
+00:02:57.840 --> 00:03:01.393 line:0 position:50% align:center size:94%
+Then fill in the pick, reed
+space, sale rate and RPM.
 
 51
-00:03:29.006 --> 00:03:33.732 position:50% align:center size:90%
-A TPM yarn costs its base yarn's
-rate plus the twisting charge.
+00:03:01.393 --> 00:03:04.442 line:0 position:50% align:center size:94%
+The buttons at the top jump to each part.
 
 52
-00:03:33.932 --> 00:03:37.507 position:50% align:center size:90%
-To add a yarn, tap plus. A
-base yarn needs only a name,
+00:03:04.592 --> 00:03:08.903 line:0 position:50% align:center size:94%
+The green bar works out the result as
+you type, and says what is still needed.
 
 53
-00:03:37.507 --> 00:03:41.238 position:50% align:center size:90%
-but add its count and rate
-so fabrics can be costed.
+00:03:09.053 --> 00:03:11.984 line:0 position:50% align:center size:94%
+To change a fabric, open
+it and tap the pencil.
 
 54
-00:03:41.438 --> 00:03:44.063 position:50% align:center size:90%
-For a TPM yarn, choose TPM yarn.
+00:03:11.984 --> 00:03:15.028 line:0 position:50% align:center size:94%
+More details holds what
+you need less often.
 
 55
-00:03:44.063 --> 00:03:48.958 position:50% align:center size:90%
-Pick its base yarn, then
-type the TPM and the twist.
+00:03:15.178 --> 00:03:19.483 line:0 position:50% align:center size:94%
+With no signal, an edit waits on
+your phone and goes by itself later.
 
 56
-00:03:49.158 --> 00:03:52.967 position:50% align:center size:90%
-The name is built for you from
-the base yarn, TPM and twist.
+00:03:19.483 --> 00:03:22.902 line:0 position:50% align:center size:94%
+If one can't be saved, a
+strip at the top says so.
 
 57
-00:03:52.967 --> 00:03:57.446 position:50% align:center size:90%
-Its rate is the base rate plus
-the twisting charge, called delta.
+00:03:25.450 --> 00:03:27.694 line:0 position:50% align:center size:94%
+For a quality that is not in the master,
 
 58
-00:03:57.646 --> 00:04:05.209 position:50% align:center size:90%
-Open a yarn. Used in fabrics
-lists every fabric that uses it.
+00:03:27.694 --> 00:03:30.294 line:0 position:50% align:center size:94%
+tap the calculator beside the search box.
 
 59
-00:04:05.409 --> 00:04:09.326 position:50% align:center size:90%
-Rates nobody has checked for 30
-days, by default, turn amber.
+00:03:30.444 --> 00:03:32.347 line:0 position:50% align:center size:94%
+Choose each yarn from the master.
 
 60
-00:04:09.326 --> 00:04:12.374 position:50% align:center size:90%
-The number on the Yarns
-tab says how many.
+00:03:32.347 --> 00:03:36.973 line:0 position:50% align:center size:94%
+For one that is not there, tap Type a
+new yarn and give its count and rate.
 
 61
-00:04:12.574 --> 00:04:16.835 position:50% align:center size:90%
-Rate still right? Tap Same rate. It
-is marked checked today. Rate changed?
+00:03:37.123 --> 00:03:39.453 line:0 position:50% align:center size:94%
+Then the pick, reed space and sale rate.
 
 62
-00:04:16.835 --> 00:04:20.037 position:50% align:center size:90%
-Tap New rate and type it with its date.
+00:03:39.453 --> 00:03:43.482 line:0 position:50% align:center size:94%
+The bar shows rupees per pick,
+and what a loom would earn a day.
 
 63
-00:04:22.852 --> 00:04:24.786 position:50% align:center size:90%
-Units holds each weaving unit.
+00:03:43.823 --> 00:03:47.663 line:0 position:50% align:center size:94%
+If you like the result, Push to
+master adds it as a new fabric.
 
 64
-00:04:24.786 --> 00:04:29.199 position:50% align:center size:90%
-Its cost per pick sets the profit
-of every fabric in that unit.
+00:03:47.663 --> 00:03:49.670 line:0 position:50% align:center size:94%
+Until then nothing is saved.
 
 65
-00:04:29.399 --> 00:04:31.003 position:50% align:center size:90%
-Below are the loom groups,
+00:03:52.217 --> 00:03:55.392 line:0 position:50% align:center size:94%
+Yarns shows the count and
+denier first, then the rate.
 
 66
-00:04:31.003 --> 00:04:34.334 position:50% align:center size:90%
-the reed stock and the TFO
-machines with their speeds.
+00:03:55.392 --> 00:03:59.045 line:0 position:50% align:center size:94%
+Twisted yarns sit under the
+base yarn they are made from.
 
 67
-00:04:34.334 --> 00:04:36.599 position:50% align:center size:90%
-Tap Edit to change any of them.
+00:03:59.195 --> 00:04:04.017 line:0 position:50% align:center size:94%
+Tap a yarn to read its rate, how it has
+moved, and every fabric that uses it.
 
 68
-00:04:36.799 --> 00:04:39.914 position:50% align:center size:90%
-Ranking puts every fabric
-in order of what it earns.
+00:04:04.168 --> 00:04:06.243 line:0 position:50% align:center size:94%
+New rate adds a rate with its date.
 
 69
-00:04:39.914 --> 00:04:43.383 position:50% align:center size:90%
-Green makes a profit in
-that unit, red makes a loss.
+00:04:06.243 --> 00:04:10.398 line:0 position:50% align:center size:94%
+The old one stays in the history,
+and every fabric moves with it.
 
 70
-00:04:43.583 --> 00:04:47.545 position:50% align:center size:90%
-Tap a Profit chip to rank
-by profit in one unit.
+00:04:10.548 --> 00:04:13.663 line:0 position:50% align:center size:94%
+A rate nobody has checked
+for 30 days turns amber.
 
 71
-00:04:50.354 --> 00:04:54.993 position:50% align:center size:90%
-The Planner shows what one normal day
-of weaving uses and earns in a unit.
+00:04:13.663 --> 00:04:17.888 line:0 position:50% align:center size:94%
+Tap Same rate if it still holds,
+or New rate if it has changed.
 
 72
-00:04:55.193 --> 00:04:59.172 position:50% align:center size:90%
-In each loom group, tap Add a quality
-and type how many looms run it.
+00:04:20.450 --> 00:04:25.499 line:0 position:50% align:center size:94%
+Units holds the cost per pick, looms,
+TFO machines and reeds of each unit.
 
 73
-00:04:59.372 --> 00:05:03.766 position:50% align:center size:90%
-Each row shows its reed. Another reed
-runs some looms on a second reed,
+00:04:25.499 --> 00:04:29.347 line:0 position:50% align:center size:94%
+Cost per pick sets the
+profit of every fabric there.
 
 74
-00:05:03.766 --> 00:05:07.215 position:50% align:center size:90%
-and the Reeds card shows
-reeds used against stock.
+00:04:29.497 --> 00:04:31.371 line:0 position:50% align:center size:94%
+On a fabric's Production tab,
 
 75
-00:05:07.415 --> 00:05:08.784 position:50% align:center size:90%
-For units with TFO,
+00:04:31.371 --> 00:04:36.325 line:0 position:50% align:center size:94%
+you see the spindles one loom needs
+on each TFO type, for warp and weft.
 
 76
-00:05:08.784 --> 00:05:14.038 position:50% align:center size:90%
-the TPM balance shows the surplus
-or shortfall of each twisted yarn.
+00:04:36.475 --> 00:04:40.004 line:0 position:50% align:center size:94%
+Compare fabrics puts twisted
+qualities side by side.
 
 77
-00:05:14.238 --> 00:05:18.704 position:50% align:center size:90%
-Import sheet photo fills the plan from
-a photo of the daily planning sheet.
+00:04:40.004 --> 00:04:44.647 line:0 position:50% align:center size:94%
+The first row is what each one
+earns for every TFO side it uses.
 
 78
-00:05:18.704 --> 00:05:21.438 position:50% align:center size:90%
-Tap Save to keep the plan with its date.
+00:04:47.183 --> 00:04:50.255 line:0 position:50% align:center size:94%
+The Planner works out one
+normal day for a unit.
 
 79
-00:05:21.638 --> 00:05:26.177 position:50% align:center size:90%
-Turn off Show revenue before you
-show the screen to anyone outside.
+00:04:50.255 --> 00:04:55.419 line:0 position:50% align:center size:94%
+The panel shows realisation, profit,
+looms, and the balance of twisted yarn.
 
 80
-00:05:28.985 --> 00:05:33.538 position:50% align:center size:90%
-The Chatbot adds, edits or deletes
-fabrics and yarns from plain words,
+00:04:55.569 --> 00:04:59.424 line:0 position:50% align:center size:94%
+Add a quality, then set its
+looms with plus and minus.
 
 81
-00:05:33.538 --> 00:05:36.038 position:50% align:center size:90%
-a pasted construction or a photo.
+00:04:59.424 --> 00:05:03.293 line:0 position:50% align:center size:94%
+Tap its row to change the
+RPM, efficiency or reed.
 
 82
-00:05:36.238 --> 00:05:37.867 position:50% align:center size:90%
-It also answers questions.
+00:05:03.443 --> 00:05:05.888 line:0 position:50% align:center size:94%
+Things to fix lists what
+is missing or short,
 
 83
-00:05:37.867 --> 00:05:43.672 position:50% align:center size:90%
-Ask the realisation of a fabric and it shows
-an answer card worked out from the master.
+00:05:05.888 --> 00:05:08.415 line:0 position:50% align:center size:94%
+such as a reed you do not have enough of.
 
 84
-00:05:43.872 --> 00:05:48.428 position:50% align:center size:90%
-For a change, type it in words. A card
-shows exactly what will be written,
+00:05:08.565 --> 00:05:12.725 line:0 position:50% align:center size:94%
+The other parts are Reeds against
+your stock, TFO sides to twist,
 
 85
-00:05:48.428 --> 00:05:51.242 position:50% align:center size:90%
-and nothing is saved until you tap Save.
+00:05:12.725 --> 00:05:14.881 line:0 position:50% align:center size:94%
+and kilos of each Yarn a day.
 
 86
-00:05:51.442 --> 00:05:53.889 position:50% align:center size:90%
-Only the owner can delete through chat.
+00:05:15.031 --> 00:05:18.378 line:0 position:50% align:center size:94%
+Import fills the plan from a
+photo of your planning sheet.
 
 87
-00:05:53.889 --> 00:05:57.668 position:50% align:center size:90%
-Anything deleted can be
-restored for 30 days.
+00:05:18.378 --> 00:05:19.994 line:0 position:50% align:center size:94%
+Save keeps it with its date.
 
 88
-00:06:00.486 --> 00:06:03.505 position:50% align:center size:90%
-To send a fabric, tap the
-share button at the top.
+00:05:19.994 --> 00:05:23.353 line:0 position:50% align:center size:94%
+Hide the rupees before you
+show the screen to anyone.
 
 89
-00:06:03.705 --> 00:06:07.674 position:50% align:center size:90%
+00:05:25.917 --> 00:05:29.866 line:0 position:50% align:center size:94%
+The Chatbot adds or changes
+fabrics and yarns from plain words,
+
+90
+00:05:29.866 --> 00:05:32.297 line:0 position:50% align:center size:94%
+a pasted construction, or a photo.
+
+91
+00:05:32.447 --> 00:05:35.592 line:0 position:50% align:center size:94%
+Ask it a question, like the
+realisation of a fabric.
+
+92
+00:05:35.592 --> 00:05:37.525 line:0 position:50% align:center size:94%
+It answers from the master.
+
+93
+00:05:37.676 --> 00:05:41.117 line:0 position:50% align:center size:94%
+For a change, a card shows
+exactly what will be written.
+
+94
+00:05:41.117 --> 00:05:43.629 line:0 position:50% align:center size:94%
+Nothing is saved until you tap Save.
+
+95
+00:05:46.183 --> 00:05:48.725 line:0 position:50% align:center size:94%
+To send a fabric, tap the share button.
+
+96
+00:05:48.725 --> 00:05:52.635 line:0 position:50% align:center size:94%
 Basic has no rupee figures, so
 it is safe to send to anyone.
 
-90
-00:06:07.674 --> 00:06:12.593 position:50% align:center size:90%
-Detailed is for internal use, and
-Advanced lets you switch parts off.
+97
+00:05:52.635 --> 00:05:54.825 line:0 position:50% align:center size:94%
+Detailed is for your own use.
 
-91
-00:06:12.793 --> 00:06:14.996 position:50% align:center size:90%
-Then pick PDF, Excel or WhatsApp.
+98
+00:05:54.974 --> 00:05:58.504 line:0 position:50% align:center size:94%
+The three dots on Fabrics hold
+search, Compare, this video,
 
-92
-00:06:14.996 --> 00:06:18.821 position:50% align:center size:90%
-Plans share the same way,
-with a no-revenue version.
+99
+00:05:58.504 --> 00:06:00.480 line:0 position:50% align:center size:94%
+the guide and your settings.
 
-93
-00:06:19.021 --> 00:06:22.914 position:50% align:center size:90%
-Settings holds your connection,
-the Chatbot switches and the Guide.
+100
+00:06:00.630 --> 00:06:04.089 line:0 position:50% align:center size:94%
+On any screen, the question mark
+gives you a few lines of help,
 
-94
-00:06:23.114 --> 00:06:24.157 position:50% align:center size:90%
-Stuck on a screen?
+101
+00:06:04.089 --> 00:06:05.432 line:0 position:50% align:center size:94%
+and the full guide.
 
-95
-00:06:24.157 --> 00:06:28.160 position:50% align:center size:90%
-Tap the question mark at the top
-to open its page in the Guide.
+102
+00:06:05.581 --> 00:06:07.217 line:0 position:50% align:center size:94%
+That is the Fabric Database.
 
-96
-00:06:28.360 --> 00:06:33.881 position:50% align:center size:90%
-That is the Fabric Database. Use the
-chapter list to jump back to any part.
+103
+00:06:07.217 --> 00:06:10.553 line:0 position:50% align:center size:94%
+Tap a chapter under the
+video to see any part again.
 

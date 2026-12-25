@@ -3,9 +3,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { back, go } from '../router.js';
 import { local } from '../storage.js';
-import { Button, NavBar, useWide } from '../ui.jsx';
-import { HelpButton } from './guide.jsx';
-import { CHAPTERS, SPEEDS, VIDEO_ID, VIDEO_MINUTES, VIDEO_SRC, VIDEO_VTT, chapterAt, clock } from '../guide/video.js';
+import { Button, NavBar, Page, useWide } from '../ui.jsx';
+import { CHAPTERS, SPEEDS, VIDEO_ID, VIDEO_MINUTES, VIDEO_POSTER, VIDEO_SRC, VIDEO_VTT, chapterAt, clock } from '../guide/video.js';
 
 const PREF_KEY = 'fm.video.v1';
 export const WELCOME_KEY = 'fm.welcome.v1';
@@ -22,13 +21,12 @@ export function VideoGuide({ query = {} }) {
   const [now, setNow] = useState(Number(query.t) || 0);
   const [failed, setFailed] = useState(false);
   const [cue, setCue] = useState('');
-  const [paused, setPaused] = useState(true);
   const fsRef = useRef(false);
   const ccRef = useRef(cc);
   const save = (p) => local.set(PREF_KEY, { rate, cc, ...p });
 
-  // Subtitles are drawn by the app at the foot of the picture (the browser's own subtitles move up to make room for
-  // its controls and cover the app's tab bar). In full screen the app can't draw, so the browser's own take over.
+  // Subtitles are written under the picture, so they never cover the app in it or sit behind the player's controls.
+  // In full screen the page can't be seen, so the browser's own subtitles take over, at the top of the picture.
   const showCc = (on) => {
     ccRef.current = on;
     const v = ref.current;
@@ -51,8 +49,6 @@ export function VideoGuide({ query = {} }) {
       }
     };
     const onTime = () => setNow(v.currentTime);
-    const onPlay = () => setPaused(false);
-    const onPause = () => setPaused(true);
     // the player's own menus can change these too; keep the buttons in step
     const onRate = () => setRate(v.playbackRate);
     const track = v.textTracks && v.textTracks[0];
@@ -75,8 +71,6 @@ export function VideoGuide({ query = {} }) {
     v.addEventListener('loadedmetadata', onMeta);
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('ratechange', onRate);
-    v.addEventListener('play', onPlay);
-    v.addEventListener('pause', onPause);
     v.addEventListener('webkitbeginfullscreen', fsOn);
     v.addEventListener('webkitendfullscreen', fsOff);
     document.addEventListener('fullscreenchange', onDocFs);
@@ -87,8 +81,6 @@ export function VideoGuide({ query = {} }) {
       v.removeEventListener('loadedmetadata', onMeta);
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('ratechange', onRate);
-      v.removeEventListener('play', onPlay);
-      v.removeEventListener('pause', onPause);
       v.removeEventListener('webkitbeginfullscreen', fsOn);
       v.removeEventListener('webkitendfullscreen', fsOff);
       document.removeEventListener('fullscreenchange', onDocFs);
@@ -136,8 +128,8 @@ export function VideoGuide({ query = {} }) {
   );
 
   return (
-    <div class="video-page">
-      <NavBar title="Video guide" backLabel="Back" onBack={() => back('/guide')} right={<HelpButton topic="video" />} />
+    <Page>
+      <NavBar title="Video guide" sub={`${VIDEO_MINUTES} minutes, ${CHAPTERS.length} chapters`} backLabel="Back" onBack={() => back('/guide')} />
       <div class={`video-wrap ${wide ? 'wide' : ''}`}>
         <div class="video-main">
           {failed ? (
@@ -154,19 +146,20 @@ export function VideoGuide({ query = {} }) {
               playsInline
               preload="metadata"
               src={VIDEO_SRC}
+              poster={VIDEO_POSTER}
               aria-label="Video guide"
               onError={() => setFailed(true)}
             >
               <track kind="subtitles" src={VIDEO_VTT} srclang="en" label="English" default />
             </video>
-            {cc && cue ? <div class={`video-cue ${paused ? 'lift' : ''}`} aria-live="off">{cue.split('\n').map((l) => <span>{l}</span>)}</div> : null}
             </div>
           )}
+          {cc && !failed ? <p class="video-cue" aria-live="off">{cue.replace(/\n/g, ' ')}</p> : null}
           {wide ? null : controlsBox}
         </div>
         <div class="video-side">
           {wide ? controlsBox : null}
-          <div class="video-chapters-head">Chapters · tap to jump</div>
+          <div class="video-chapters-head">Chapters, tap to jump</div>
           <ol class="video-chapters">
             {CHAPTERS.map((c, i) => (
               <li>
@@ -180,7 +173,7 @@ export function VideoGuide({ query = {} }) {
           <p class="video-note">Recorded with demo data, so the prices are samples. Needs a connection to play.</p>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }
 

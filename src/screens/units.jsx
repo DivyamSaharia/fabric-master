@@ -1,50 +1,59 @@
+// Units (1.49.0): a card for each unit, a page to read with the cost per pick first, and Edit for everything it is made of.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fabricCalc, fmt, isTpm, num, spindlesForUnit, tfoEff, tfoOutput, truthy, yarnDenier } from '../calc.js';
+import { fabricCalc, fmt, isTpm, num, spindlesForUnit, tfoEff, tfoOutput, truthy, unitProfit, yarnDenier } from '../calc.js';
 import { deleteSpeed, deleteUnit, getIndex, saveSpeed, saveUnit, toast, useStore, takeDraft } from '../store.js';
 import { back, go, replace, useLeaveGuard } from '../router.js';
 import { askConfirm } from '../confirm.js';
-import { PanBlocks } from './fabrics.jsx';
 import { DEFAULT_SPINDLES_PER_SIDE, typeCapacity } from '../machines.js';
-import { Button, Empty, Field, Icon, IconButton, NavBar, NumField, Row, Section, Segmented, SelectField, Sheet, TextButton, Toggle, classBadge, History } from '../ui.jsx';
+import { scrollToEl } from '../scroller.js';
+import { Button, Empty, Icon, IconButton, Link, NavBar, NumField, Page, Row, Section, Segmented, SelectField, Sheet, TextButton, Toggle, classBadge, History, useWide } from '../ui.jsx';
+import { Box, Fd, Swatch, fp } from '../parts.jsx';
 import { HelpButton } from './guide.jsx';
+import { PanBlocks, coverOf, speedFix } from './fabrics.jsx';
+import { openFix } from './fixSheets.jsx';
 import { stockByWidth, stockLine, unitWidths } from '../reeds.js';
+
+const sum = (rows, f) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
 
 export function UnitList() {
   const st = useStore();
   const idx = getIndex();
+  const wide = useWide();
   const units = (st.tables.Units || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   return (
-    <div>
-      <NavBar large title="Units" left={<HelpButton screen="units" />} right={<IconButton label="Add unit" onClick={() => go('/unit/new')}><Icon.plus size={26} /></IconButton>} />
-      <div class="list-meta"><span>{units.length} units</span><span>Cost per pick</span></div>
+    <Page>
+      <NavBar large title="Units" right={<><HelpButton screen="units" />{wide ? <button type="button" class="btn sm" onClick={() => go('/unit/new')}><Icon.plus size={18} />New unit</button> : <IconButton solid label="Add unit" onClick={() => go('/unit/new')}><Icon.plus /></IconButton>}</>} />
       {units.length ? (
-        <div class="group">
+        <div class="ucards">
           {units.map((u) => {
-            const n = (idx.assignmentsByUnit[u.id] || []).length;
-            const types = (idx.tfoTypesByUnit[u.id] || []).length;
+            const looms = sum(idx.loomGroupsByUnit[u.id] || [], (g) => num(g.looms)), types = idx.tfoTypesByUnit[u.id] || [];
+            const machines = sum(types, (t) => typeCapacity(t).machines);
             return (
-              <Row
-                label={u.name}
-                sub={[u.type, `${n} ${n === 1 ? 'fabric' : 'fabrics'}`, truthy(u.has_tfo) ? `TFO · ${types} ${types === 1 ? 'type' : 'types'}` : 'No TFO'].filter(Boolean).join(' · ')}
-                value={<span class="strong">{fmt.pick(num(u.cost_per_pick))}</span>}
-                onClick={() => go(`/unit/${u.id}`)}
-                chevron
-              />
+              <button type="button" class="ucard" onClick={() => go(`/unit/${u.id}`)}>
+                <b>{u.name}</b><small>{u.notes || u.type || 'Unit'}</small>
+                <dl>
+                  <div><dt>Cost per pick</dt><dd>{fp(num(u.cost_per_pick))}</dd></div>
+                  <div><dt>Looms</dt><dd>{looms ? fmt.int(looms) : '—'}</dd></div>
+                  <div><dt>TFO machines</dt><dd>{!truthy(u.has_tfo) ? 'None' : machines ? fmt.int(machines) : '—'}</dd></div>
+                  <div><dt>Fabrics</dt><dd>{(idx.assignmentsByUnit[u.id] || []).length}</dd></div>
+                </dl>
+              </button>
             );
           })}
         </div>
       ) : (
-        <Empty title="No units yet" text="Add each airjet or waterjet unit with its cost per pick." action={<div class="btn-narrow"><Button onClick={() => go('/unit/new')}>Add unit</Button></div>} />
+        <Empty title={st.status.loading ? 'Loading…' : 'No units yet'} text="Add each airjet or waterjet unit with its cost per pick." action={<Button onClick={() => go('/unit/new')}>Add unit</Button>} />
       )}
-    </div>
+    </Page>
   );
 }
 
 // query.speedYarn / query.speedType (1.39.0): a "Set TFO speed" link opens Add speed with that yarn and TFO type filled in.
 export function UnitDetail({ id, query = {} }) {
-  useStore();
+  const st = useStore();
   const idx = getIndex();
   const unit = idx.unitsById[id];
+  const [allFabrics, setAllFabrics] = useState(false);
   const [speed, setSpeed] = useState(() => {
     if (!query.speedYarn) return null;
     const have = (idx.speedsByUnit[id] || []).find((s) => s.yarn_id === query.speedYarn && s.tfo_type_id === query.speedType);
@@ -52,18 +61,21 @@ export function UnitDetail({ id, query = {} }) {
   });
   if (!unit) {
     return (
-      <div>
+      <Page>
         <NavBar title="Unit" backLabel="Units" backTo="/units" />
-        <Empty title="Unit not found" />
-      </div>
+        <Empty title={st.status.loading ? 'Loading…' : 'Unit not found'} text={st.status.loading ? '' : 'It may have been deleted.'} />
+      </Page>
     );
   }
-  const fabrics = (idx.assignmentsByUnit[id] || []).map((a) => idx.fabricsById[a.fabric_id]).filter(Boolean);
   const types = idx.tfoTypesByUnit[id] || [];
   const speeds = idx.speedsByUnit[id] || [];
   const groups = idx.loomGroupsByUnit[id] || [];
   const hasTfo = truthy(unit.has_tfo);
-  const tpmFabrics = fabrics.map((f) => ({ f, c: fabricCalc(f, idx) })).filter((x) => x.c.tpmLines.length).sort((a, b) => String(a.f.name).localeCompare(String(b.f.name)));
+  const eff = num(unit.loom_eff_pct);
+  const fabrics = (idx.assignmentsByUnit[id] || []).map((a) => idx.fabricsById[a.fabric_id]).filter(Boolean).map((f) => { const c = fabricCalc(f, idx); return { f, c, p: unitProfit(c, unit).profitPerPick }; });
+  const best = fabrics.slice().sort((a, b) => (b.p ?? -1e9) - (a.p ?? -1e9) || String(a.f.name).localeCompare(String(b.f.name)));
+  const shown = allFabrics ? best : best.slice(0, 12);
+  const tpmFabrics = fabrics.filter((x) => x.c.tpmLines.length).sort((a, b) => String(a.f.name).localeCompare(String(b.f.name)));
 
   // speed table grouped by TPM yarn
   const byYarn = {};
@@ -75,49 +87,32 @@ export function UnitDetail({ id, query = {} }) {
   const needYarns = new Map();
   for (const { c } of tpmFabrics) for (const x of c.tpmLines) needYarns.set(x.yarn.id, x.yarn);
   for (const y of needYarns.values()) for (const t of types) if (!speeds.some((s) => s.yarn_id === y.id && s.tfo_type_id === t.id)) missing.push({ y, t });
+  const openEdit = (part) => go(`/unit/${id}/edit${part ? `?focus=${part}` : ''}`);
 
   return (
-    <div>
-      <NavBar title={unit.name} backLabel="Units" backTo="/units" right={<><HelpButton screen="units" /><TextButton onClick={() => go(`/unit/${id}/edit`)}>Edit</TextButton></>} />
-      <div class="title-block pt4">
-        <h1>{unit.name}</h1>
-        <div class="title-sub">{[unit.type, unit.notes].filter(Boolean).join(' · ') || 'Unit'}</div>
+    <Page cls="k-narrow">
+      <NavBar title={unit.name} sub={[unit.type, unit.notes].filter(Boolean).join(', ') || 'Unit'} backLabel="Units" backTo="/units" right={<><HelpButton screen="units" /><IconButton label="Edit" onClick={() => openEdit()}><Icon.edit /></IconButton></>} />
+      <div class="answer flat">
+        <p>Cost per pick</p>
+        <div class="hero"><b>{fp(num(unit.cost_per_pick))}</b><span>{eff === null ? 'loom efficiency not set' : `looms run at ${fmt.n(eff, eff % 1 ? 1 : 0)}% efficiency`}</span></div>
       </div>
 
-      <div class="detail-cols">
-      <div class="col">
-      <Section>
-        <Row label="Cost per pick" value={<span class="strong">{fmt.pick(num(unit.cost_per_pick))}</span>} />
-        <Row label="Loom efficiency" value={num(unit.loom_eff_pct) === null ? '—' : `${num(unit.loom_eff_pct)}%`} />
-        <Row label="Fabric database" value={`${fabrics.length} ${fabrics.length === 1 ? 'fabric' : 'fabrics'}`} onClick={() => go(`/fabrics?unit=${id}`)} chevron />
+      <Section header="Looms" footer={groups.length ? null : 'Add loom groups from Edit to plan this unit in the Planner.'}>
+        {groups.map((g) => <Row label={[num(g.reed_width_cm) ? `${fmt.int(num(g.reed_width_cm))} cm` : null, g.shedding].filter(Boolean).join(', ') || 'Loom group'} sub={g.make} value={num(g.looms) ? `${fmt.int(num(g.looms))} looms` : '—'} />)}
+        {!groups.length ? <Row label="No loom groups yet" /> : null}
       </Section>
-
-      <Section header="Loom groups" footer={groups.length ? 'The Planner uses these groups and loom counts.' : 'Add loom groups to plan this unit in the Planner.'}>
-        {groups.map((g) => <Row label={[g.make, g.reed_width_cm ? `${g.reed_width_cm} cm` : null, g.shedding].filter(Boolean).join(' · ') || 'Loom group'} value={num(g.looms) ? `${g.looms} looms` : '—'} />)}
-        {!groups.length ? <Row label="None added" sub="Add them from Edit." /> : null}
-      </Section>
-
-      {groups.length ? (
-        <Section id="sec-reed-stock" header="Reed stock" footer="Every usable reed the unit owns, on a loom or in the store. The Planner shows reeds left from it." guide="units">
-          {unitWidths(groups).map((w) => {
-            const rows = stockByWidth(id, idx)[w] || [];
-            return <Row label={`${fmt.int(w)} cm`} value={rows.length ? stockLine(rows) : 'None entered'} sub={rows.length ? `${fmt.int(rows.reduce((a, r) => a + r.qty, 0))} reeds` : 'Add it from Edit.'} />;
-          })}
-        </Section>
-      ) : null}
 
       {hasTfo ? (
         <>
-          <Section header="TFO types" footer={types.length ? `Efficiency per TFO type; a type without one uses the unit default of ${num(unit.tfo_default_eff) ?? '—'}%. A speed can still set its own.` : 'Add a TFO type from Edit, e.g. M/C 1–12 and M/C 13–16, for each set of machines that runs at its own speed.'}>
+          <Section header="TFO machines" footer={types.length ? null : 'Add a TFO type from Edit for each set of machines that runs at its own speed, e.g. M/C 1–12 and M/C 13–16.'}>
             {types.map((t) => {
               const cap = typeCapacity(t);
-              return <Row label={t.name} sub={[cap.machines === null ? 'Machines not set' : `${cap.machines} machines · ${cap.sides} sides · ${fmt.int(cap.spindles)} spindles`, `${tfoEff(null, t, unit) ?? '—'}% efficiency${num(t.efficiency) === null ? ' (unit default)' : ''}`].join(' · ')} value={`${speeds.filter((s) => s.tfo_type_id === t.id).length} speeds`} />;
+              return <Row label={t.name} sub={cap.machines === null ? 'number of machines not set' : `${fmt.int(cap.machines)} machines, ${fmt.int(cap.sides)} sides, ${fmt.int(cap.spindles)} spindles`} value={`${tfoEff(null, t, unit) ?? '—'}%`} valueSub={num(t.efficiency) === null ? 'unit default' : 'efficiency'} />;
             })}
             {!types.length ? <Row label="No TFO types yet" /> : null}
           </Section>
 
-
-          <Section header="TFO speed table" footer={<strong class="note-strong">Enter RPM already multiplied by 2. The app does not double it.</strong>} guide="units">
+          <Section header="TFO speeds" side={types.length ? <Link onClick={() => setSpeed({ unit_id: id })}>Add speed</Link> : null} footer="RPM is entered already multiplied by 2. The app does not double it.">
             {yarnIds.map((yid) =>
               byYarn[yid]
                 .slice()
@@ -125,70 +120,85 @@ export function UnitDetail({ id, query = {} }) {
                 .map((s) => {
                   const y = idx.yarnsById[yid];
                   const t = types.find((x) => x.id === s.tfo_type_id);
-                  const eff = tfoEff(s, t, unit);
-                  const q = y ? tfoOutput(s.rpm, y.tpm, eff, yarnDenier(y, idx)) : null;
+                  const e = tfoEff(s, t, unit);
+                  const q = y ? tfoOutput(s.rpm, y.tpm, e, yarnDenier(y, idx)) : null;
                   return (
                     <Row
                       label={y ? y.name : 'Yarn deleted'}
-                      sub={`${t ? t.name : 'Type deleted'} · ${fmt.int(num(s.rpm))} RPM · ${eff ?? '—'}%`}
-                      value={<span class="strong">{q === null ? '—' : `${fmt.n(q, 3)} kg`}</span>}
-                      valueSub="per spindle-day"
+                      sub={`${t ? t.name : 'Type deleted'}, ${fmt.int(num(s.rpm))} RPM, ${e ?? '—'}%`}
+                      value={q === null ? '—' : `${fmt.n(q, 3)} kg`}
+                      valueSub="a spindle, a day"
                       onClick={() => setSpeed(s)}
                     />
                   );
                 }),
             )}
-            {!speeds.length ? <Row label="No speeds yet" sub="Add a speed for each TPM yarn on each TFO type." /> : null}
-            <button type="button" class="add-row" onClick={() => setSpeed({ unit_id: id })} disabled={!types.length}><Icon.plus size={20} />Add speed</button>
+            {!speeds.length ? <Row label="No speeds yet" sub="Each TPM yarn needs one on each TFO type." /> : null}
           </Section>
           {missing.length ? (
-            <div class="notice">Missing speeds for this unit's fabrics: {missing.map((m) => `${m.y.name} on ${m.t.name}`).join('; ')}.</div>
+            <details class="fixes" open={missing.length < 4}>
+              <summary><h2>{missing.length} TFO {missing.length === 1 ? 'speed' : 'speeds'} to add</h2><Icon.down size={18} /></summary>
+              {missing.map((m) => <div><span>{m.y.name} on {m.t.name}</span><button type="button" onClick={() => openFix(speedFix(id, m.y.id, m.t.id))}>Set speed</button></div>)}
+            </details>
           ) : null}
         </>
-      ) : (
-        <Section footer="Turn on the TFO division from Edit to add TFO types, speeds and spindle requirement.">
-          <Row label="TFO division" value="No" />
-        </Section>
-      )}
-      <History row={unit} what="unit" />
-      </div>
-      {hasTfo ? (
-        <div class="col">
-          <Section header="Spindle requirement · per loom" footer={tpmFabrics.length ? 'Per loom, for each TFO type, single and double panna.' : null} guide={tpmFabrics.length ? 'units' : undefined}>
-            {tpmFabrics.map(({ f, c }) => <SpindleCard fabric={f} calc={c} unit={unit} idx={idx} />)}
-            {!tpmFabrics.length ? <Row label="No TPM fabrics in this unit" /> : null}
-          </Section>
-        </div>
       ) : null}
-      </div>
+
+      {groups.length ? (
+        <Section id="sec-reed-stock" header="Reeds in stock" side={<Link label="Change reed stock" onClick={() => openEdit('reeds')}>Change</Link>} footer="Every usable reed the unit owns, on a loom or in the store.">
+          {unitWidths(groups).map((w) => {
+            const rows = stockByWidth(id, idx)[w] || [];
+            return <Row label={`${fmt.int(w)} cm`} sub={rows.length ? `${fmt.int(sum(rows, (r) => r.qty))} reeds` : 'The Planner can then warn you when reeds run short.'} value={rows.length ? stockLine(rows) : 'None entered'} />;
+          })}
+        </Section>
+      ) : null}
+
+      <Section header="Fabrics here, best profit first" side={fabrics.length ? <Link onClick={() => go(`/fabrics?unit=${id}`)}>Open in Fabrics</Link> : null} footer={fabrics.length ? 'Profit per pick, on master rates.' : null}>
+        {shown.map(({ f, c, p }) => (
+          <button type="button" class="row frow" onClick={() => go(`/fabric/${f.id}`)}>
+            <Swatch fabric={f} ends={c.totalEnds} size={36} photo={coverOf(f.id, idx)} />
+            <span class="row-main"><span class="row-label f-name">{f.name}</span><span class="row-sub">{fp(c.realisationNetPerPick)} a pick</span></span>
+            <span class={`row-value f-val ${p === null ? '' : p >= 0 ? 'up' : 'dn'}`}>{fmt.signedPick(p)}</span>
+          </button>
+        ))}
+        {best.length > shown.length ? <button type="button" class="add-row" onClick={() => setAllFabrics(true)}>Show all {best.length}</button> : null}
+        {!fabrics.length ? <Row label="No fabric runs here yet" sub="Choose units on a fabric's Edit page." /> : null}
+      </Section>
+
+      {hasTfo && tpmFabrics.length ? (
+        <details class="moref out">
+          <summary><span>Spindles for one loom, by fabric</span><small>{tpmFabrics.length} TPM {tpmFabrics.length === 1 ? 'fabric' : 'fabrics'}</small><Icon.down size={16} /></summary>
+          <Section footer="For each TFO type, single and double panna.">
+            {tpmFabrics.map(({ f, c }) => <SpindleCard fabric={f} calc={c} unit={unit} idx={idx} />)}
+          </Section>
+        </details>
+      ) : null}
+      {!hasTfo ? <p class="note">This unit has no TFO division. Turn it on from Edit to add TFO types and speeds.</p> : null}
+      <History row={unit} what="unit" />
 
       <SpeedSheet speed={speed} unit={unit} idx={idx} onClose={() => setSpeed(null)} />
-    </div>
+    </Page>
   );
 }
 
 function SpindleCard({ fabric, calc, unit, idx }) {
   const spins = spindlesForUnit(calc, fabric, unit, idx);
-  const multi = calc.tpmLines.length > 1;
   return (
-    <button type="button" class="unit-card row-btn" onClick={() => go(`/fabric/${fabric.id}`)}>
+    <button type="button" class="unit-card row-btn" onClick={() => go(`/fabric/${fabric.id}/production`)}>
       <div class="unit-head">
         <div class="min0">
           <div class="row-label strong">{fabric.name}</div>
-          <div class="row-sub">{calc.tpmLines.map((x) => `${x.line.side} ${x.yarn.name}`).join(' · ')}</div>
+          <div class="row-sub">{calc.tpmLines.map((x) => `${x.line.side} ${x.yarn.name}`).join(', ')}</div>
         </div>
         {classBadge(calc.tfoClass)}
       </div>
-      {spins.length ? (
-        <PanBlocks calc={calc} fabric={fabric} unit={unit} idx={idx} showNote={multi} plain />
-      ) : (
-        <div class="row-sub">Add TFO types to this unit to see spindles.</div>
-      )}
+      {spins.length ? <PanBlocks calc={calc} fabric={fabric} unit={unit} idx={idx} plain /> : <div class="row-sub">Add TFO types to this unit to see spindles.</div>}
     </button>
   );
 }
 
-function SpeedSheet({ speed, unit, idx, onClose }) {
+// Add, change or remove one TFO speed. Also opened by the "Set speed" fixes on other screens (fixSheets.jsx).
+export function SpeedSheet({ speed, unit, idx, onClose }) {
   const [s, setS] = useState(speed || {});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -248,10 +258,10 @@ export function UnitEdit({ id, focus }) {
   const existing = id ? getIndex().unitsById[id] : null;
   if (id && !existing) {
     return (
-      <div>
+      <Page cls="k-narrow">
         <NavBar title="Unit" backLabel="Units" backTo="/units" />
         <Empty title={st.status.loading ? 'Loading…' : 'Unit not found'} />
-      </div>
+      </Page>
     );
   }
   return <UnitEditForm key={id || 'new'} id={id} focus={focus} />;
@@ -271,7 +281,7 @@ function UnitEditForm({ id, focus }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (focus !== 'reeds') return;
-    setTimeout(() => { const el = document.getElementById('sec-reed-stock-edit'); if (el) el.scrollIntoView({ block: 'start' }); }, 120);
+    setTimeout(() => { const el = document.getElementById('sec-reed-stock-edit'); scrollToEl(el); }, 120);
   }, []);
   // Cancel, Back or the back gesture asks before throwing away changes
   const startSnap = useRef(null);
@@ -281,10 +291,10 @@ function UnitEditForm({ id, focus }) {
   const up = (k) => (v) => setU((x) => ({ ...x, [k]: v }));
   if (id && !existing) {
     return (
-      <div>
+      <Page cls="k-narrow">
         <NavBar title="Unit" backLabel="Units" backTo="/units" />
         <Empty title="Unit not found" />
-      </div>
+      </Page>
     );
   }
   const setGroup = (i, patch) => setGroups((gs) => gs.map((g, j) => (j === i ? { ...g, ...patch } : g)));
@@ -324,67 +334,71 @@ function UnitEditForm({ id, focus }) {
     setBusy(false);
   }
 
+  const drop = (set, i) => () => set((xs) => xs.filter((_, j) => j !== i));
   return (
-    <div>
+    <Page form cls="k-edit">
       <NavBar
-        title={existing ? 'Edit unit' : 'New unit'}
+        title={existing ? `Edit ${existing.name}` : 'New unit'}
         left={<TextButton onClick={() => back(existing ? `/unit/${id}` : '/units')}>Cancel</TextButton>}
-        right={<TextButton bold onClick={save} disabled={busy} title="Save (Ctrl+S)">{busy ? 'Saving…' : 'Save'}</TextButton>}
+        right={<><HelpButton screen="edit-unit" /><button type="button" class="btn sm" onClick={save} disabled={busy} title="Save (Ctrl+S)">{busy ? 'Saving…' : 'Save'}</button></>}
       />
-      <Section header="Unit" footer="Cost per pick is ₹ per metre per pick of PPI, one constant per unit. Loom efficiency applies to every fabric in the unit.">
-        <Field label="Name" required value={u.name} onInput={up('name')} placeholder="e.g. Unit 2" />
-        <div class="row"><div class="fill"><Segmented label="Loom type" options={['Airjet', 'Waterjet']} value={u.type || 'Airjet'} onChange={up('type')} /></div></div>
-        <NumField label="Cost per pick" prefix="₹" value={u.cost_per_pick} onInput={up('cost_per_pick')} placeholder="0.200" />
-        <NumField label="Loom efficiency" value={u.loom_eff_pct} onInput={up('loom_eff_pct')} suffix="%" placeholder="93" />
-        <Field label="Notes" value={u.notes} onInput={up('notes')} placeholder="e.g. Toyota airjet" />
-      </Section>
+      <section class="section">
+        <h2>Unit</h2>
+        <div class="card pad">
+          <Fd col label="Name"><Box text label="Name" value={u.name} ph="e.g. Unit 2" autofocus={!existing} onInput={up('name')} /></Fd>
+          <Fd col label="Loom type"><Segmented label="Loom type" options={['Airjet', 'Waterjet']} value={u.type || 'Airjet'} onChange={up('type')} /></Fd>
+          <Fd label="Cost per pick" hint="₹ a metre, for each pick"><Box label="Cost per pick" pre="₹" value={u.cost_per_pick} ph="0.200" onInput={up('cost_per_pick')} /></Fd>
+          <Fd label="Loom efficiency" hint="for every fabric in the unit"><Box label="Loom efficiency" post="%" value={u.loom_eff_pct} ph="93" onInput={up('loom_eff_pct')} /></Fd>
+          <Fd col label="Notes" hint="shown under the name"><Box text label="Notes" value={u.notes} ph="e.g. Toyota airjet" onInput={up('notes')} /></Fd>
+        </div>
+      </section>
 
-      <Section header="Loom groups" footer="One group per loom width and shedding (Plain, Cam or Dobby). The Planner offers each group with its loom count.">
-        {groups.map((g, i) => (
-          <div class="line">
-            <div class="line-top">
-              <label class="mini wide2"><span>Make</span><input value={g.make ?? ''} onInput={(e) => setGroup(i, { make: e.currentTarget.value })} aria-label="Make" /></label>
-              <IconButton label="Remove loom group" onClick={() => setGroups((gs) => gs.filter((_, j) => j !== i))}><span class="bad"><Icon.trash size={20} /></span></IconButton>
-            </div>
-            <div class="line-bottom">
-              <label class="mini"><span>Width cm</span><input inputmode="decimal" value={g.reed_width_cm ?? ''} onInput={(e) => setGroup(i, { reed_width_cm: e.currentTarget.value })} aria-label="Reed width in cm" /></label>
-              <label class="mini"><span>Looms</span><input inputmode="numeric" value={g.looms ?? ''} onInput={(e) => setGroup(i, { looms: e.currentTarget.value })} aria-label="Number of looms" /></label>
-            </div>
-            <div class="line-bottom"><div class="fill"><Segmented small label="Shedding" options={['Plain', 'Cam', 'Dobby']} value={g.shedding || 'Plain'} onChange={(v) => setGroup(i, { shedding: v })} /></div></div>
-          </div>
-        ))}
-        <button type="button" class="add-row" onClick={() => setGroups((gs) => [...gs, { make: '', reed_width_cm: '', shedding: 'Plain', looms: '' }])}><Icon.plus size={20} />Add loom group</button>
-      </Section>
-
-      <ReedStockEdit groups={groups} stock={stock} setStock={setStock} />
-
-      <Section header="TFO" footer={u.has_tfo ? 'Speeds are added on the unit page.' : null} guide={u.has_tfo ? 'units' : undefined}>
-        <Toggle label="TFO division" value={!!u.has_tfo} onChange={up('has_tfo')} />
-        {u.has_tfo ? <NumField label="Default TFO efficiency" hint="for types without their own" value={u.tfo_default_eff} onInput={up('tfo_default_eff')} suffix="%" placeholder="90" /> : null}
-      </Section>
-      {u.has_tfo ? (
-        <Section header="TFO types">
-          {types.map((t, i) => (
-            <div class="line">
-              <div class="line-top">
-                <label class="mini"><span>Name</span><input value={t.name ?? ''} placeholder="M/C 1–12" onInput={(e) => setType(i, { name: e.currentTarget.value })} aria-label="TFO type name" /></label>
-                <IconButton label="Remove TFO type" onClick={() => setTypes((ts) => ts.filter((_, j) => j !== i))}><span class="bad"><Icon.trash size={20} /></span></IconButton>
+      <section class="section">
+        <h2>Loom groups</h2>
+        <div class="list">
+          {groups.map((g, i) => (
+            <div class="gline">
+              <div class="yline top0">
+                <Box label="Reed width in cm" whole value={g.reed_width_cm} post="cm" ph="190" onInput={(v) => setGroup(i, { reed_width_cm: v })} />
+                <Box label="Number of looms" whole value={g.looms} post="looms" ph="0" onInput={(v) => setGroup(i, { looms: v })} />
+                <IconButton label="Remove loom group" onClick={drop(setGroups, i)}><Icon.x size={18} /></IconButton>
               </div>
-              <div class="line-bottom">
-                <label class="mini"><span>Machines</span><input inputmode="numeric" value={t.machines ?? ''} placeholder="12" onInput={(e) => setType(i, { machines: e.currentTarget.value })} aria-label="Number of machines" /></label>
-                <label class="mini"><span>Spindles/side</span><input inputmode="numeric" value={t.spindles_per_side ?? ''} placeholder={String(DEFAULT_SPINDLES_PER_SIDE)} onInput={(e) => setType(i, { spindles_per_side: e.currentTarget.value })} aria-label="Spindles per side" /></label>
-              </div>
-              <div class="line-bottom">
-                <label class="mini"><span>Efficiency %</span><input inputmode="decimal" value={t.efficiency ?? ''} placeholder={u.tfo_default_eff !== '' && u.tfo_default_eff !== undefined ? String(u.tfo_default_eff) : '85'} onInput={(e) => setType(i, { efficiency: e.currentTarget.value })} aria-label="TFO type efficiency" /></label>
+              <div class="yline">
+                <Segmented label="Shedding" options={['Plain', 'Cam', 'Dobby']} value={g.shedding || 'Plain'} onChange={(v) => setGroup(i, { shedding: v })} />
+                <Box text label="Make" value={g.make} ph="Make" onInput={(v) => setGroup(i, { make: v })} />
               </div>
             </div>
           ))}
-          <button type="button" class="add-row" onClick={() => setTypes((ts) => [...ts, { name: '' }])}><Icon.plus size={20} />Add TFO type</button>
-        </Section>
-      ) : null}
+          <button type="button" class="add-row" onClick={() => setGroups((gs) => [...gs, { make: '', reed_width_cm: '', shedding: 'Plain', looms: '' }])}><Icon.plus size={18} />Add loom group</button>
+        </div>
+        <p class="note">One group for each loom width and shedding. The Planner uses these loom counts.</p>
+      </section>
+
+      <ReedStockEdit groups={groups} stock={stock} setStock={setStock} />
+
+      <section class="section">
+        <h2>TFO</h2>
+        <div class="list">
+          <Toggle label="TFO division" value={!!u.has_tfo} onChange={up('has_tfo')} />
+          {u.has_tfo ? <div class="gline"><Fd label="Default TFO efficiency" hint="for types without their own"><Box label="Default TFO efficiency" value={u.tfo_default_eff} post="%" ph="90" onInput={up('tfo_default_eff')} /></Fd></div> : null}
+          {u.has_tfo ? types.map((t, i) => (
+            <div class="gline">
+              <div class="yline top0">
+                <Box text label="TFO type name" value={t.name} ph="M/C 1–12" onInput={(v) => setType(i, { name: v })} />
+                <IconButton label="Remove TFO type" onClick={drop(setTypes, i)}><Icon.x size={18} /></IconButton>
+              </div>
+              <Fd label="Machines"><Box label="Number of machines" whole value={t.machines} ph="12" onInput={(v) => setType(i, { machines: v })} /></Fd>
+              <Fd label="Spindles a side"><Box label="Spindles per side" whole value={t.spindles_per_side} ph={String(DEFAULT_SPINDLES_PER_SIDE)} onInput={(v) => setType(i, { spindles_per_side: v })} /></Fd>
+              <Fd label="Efficiency"><Box label="TFO type efficiency" value={t.efficiency} post="%" ph={u.tfo_default_eff !== '' && u.tfo_default_eff !== undefined ? String(u.tfo_default_eff) : '85'} onInput={(v) => setType(i, { efficiency: v })} /></Fd>
+            </div>
+          )) : null}
+          {u.has_tfo ? <button type="button" class="add-row" onClick={() => setTypes((ts) => [...ts, { name: '' }])}><Icon.plus size={18} />Add TFO type</button> : null}
+        </div>
+        {u.has_tfo ? <p class="note">Speeds are added on the unit page.</p> : null}
+      </section>
 
       {existing ? (
-        <div class="danger-zone">
+        <div class="actions">
           <Button kind="danger" onClick={async () => {
             if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: 'Its fabric links, loom groups, reed stock, TFO types and speeds go too, for everyone. Fabrics stay.', yes: `Delete ${existing.name}`, danger: true }))) return;
             try {
@@ -397,7 +411,7 @@ function UnitEditForm({ id, focus }) {
           }}><Icon.trash size={20} /> Delete unit</Button>
         </div>
       ) : null}
-    </div>
+    </Page>
   );
 }
 
@@ -408,25 +422,22 @@ function ReedStockEdit({ groups, stock, setStock }) {
   const loomsAt = (w) => groups.filter((g) => num(g.reed_width_cm) === w).reduce((a, g) => a + (num(g.looms) ?? 0), 0);
   const set = (row, patch) => setStock((rs) => rs.map((r) => (r === row ? { ...r, ...patch } : r)));
   return (
-    <Section id="sec-reed-stock-edit" header="Reed stock" footer={widths.length ? 'Count every usable reed the unit owns, on a loom or in the store. One list per loom width.' : 'Add loom groups with a width first.'} guide="units">
-      {widths.map((w) => {
-        const rows = stock.filter((r) => r.width_cm === w);
-        return (
-          <div class="reed-width">
-            <div class="row reed-width-title"><div class="row-main"><div class="row-label">{fmt.int(w)} cm</div><div class="row-sub">{fmt.int(loomsAt(w))} looms</div></div></div>
-            {rows.map((r) => (
-              <div class="line">
-                <div class="line-bottom reed-fields">
-                  <label class="mini"><span>Reed count</span><input inputmode="numeric" value={r.reed_count} placeholder="e.g. 88" aria-label={`Reed count ${w} cm`} onInput={(e) => set(r, { reed_count: e.currentTarget.value })} /></label>
-                  <label class="mini"><span>Reeds</span><input inputmode="numeric" value={r.qty} placeholder="0" aria-label={`Reeds of ${r.reed_count || 'this count'} at ${w} cm`} onInput={(e) => set(r, { qty: e.currentTarget.value })} /></label>
-                  <IconButton label="Remove reed" onClick={() => setStock((rs) => rs.filter((x) => x !== r))}><span class="bad"><Icon.trash size={20} /></span></IconButton>
-                </div>
-              </div>
-            ))}
-            <button type="button" class="add-row" onClick={() => setStock((rs) => [...rs, { id: null, width_cm: w, reed_count: '', qty: '' }])}><Icon.plus size={20} />Add a reed · {fmt.int(w)} cm</button>
-          </div>
-        );
-      })}
-    </Section>
+    <section class="section" id="sec-reed-stock-edit">
+      <h2>Reed stock</h2>
+      {widths.map((w) => (
+        <div class="card pad reed-width">
+          <h3>{fmt.int(w)} cm, {fmt.int(loomsAt(w))} looms</h3>
+          {stock.filter((r) => r.width_cm === w).map((r) => (
+            <div class="yline">
+              <Box label={`Reed count ${w} cm`} whole pre="Reed" value={r.reed_count} ph="e.g. 88" onInput={(v) => set(r, { reed_count: v })} />
+              <Box label={`Reeds of ${r.reed_count || 'this count'} at ${w} cm`} whole value={r.qty} post="reeds" ph="0" onInput={(v) => set(r, { qty: v })} />
+              <IconButton label="Remove reed" onClick={() => setStock((rs) => rs.filter((x) => x !== r))}><Icon.x size={18} /></IconButton>
+            </div>
+          ))}
+          <div class="fd"><Link label={`Add a reed, ${fmt.int(w)} cm`} onClick={() => setStock((rs) => [...rs, { id: null, width_cm: w, reed_count: '', qty: '' }])}>Add a reed</Link></div>
+        </div>
+      ))}
+      <p class="note">{widths.length ? 'Count every usable reed the unit owns, on a loom or in the store.' : 'Add loom groups with a width first.'}</p>
+    </section>
   );
 }

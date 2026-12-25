@@ -1,7 +1,7 @@
 // 1.38.0: temporary yarn rates on the fabric page work like Try a sale rate: ₹ steps, what changed against the
 // master, and Reset to master / Save to master for every temporary yarn rate on the fabric at once.
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
-import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/preact';
+import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/preact';
 import { App } from './app.jsx';
 import { buildIndex, fabricCalc, fmt, rateSources } from './calc.js';
 import { sampleTables } from './sampleData.js';
@@ -28,6 +28,7 @@ beforeEach(async () => {
 
 async function open(hash) {
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
@@ -35,66 +36,71 @@ async function open(hash) {
 
 describe('fabric page: try a yarn rate', () => {
   it('no comparison or buttons until a temporary yarn rate is set', async () => {
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
-    expect(document.body.textContent).not.toMatch(/Raw material cost per greige m/);
-    expect(screen.queryByRole('button', { name: 'Reset to master' })).toBeNull();
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
+    expect(document.querySelector('.dock').textContent).not.toMatch(/Trying/);
+    expect(document.querySelector('.dock .delta')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to master' })).toBeNull();
   });
 
   it('+₹5 starts from the master rate; figures match a calc without temporary rates', async () => {
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
     fireEvent.click(screen.getByRole('button', { name: 'Raise 75D Polyester FDY by 5 rupees per kg' }));
     await waitFor(() => expect(getState().tempRates).toEqual({ y_fdy75: 123 }));
     const t = sampleTables();
     const now = fabricCalc(buildIndex(t).fabricsById.f_crepe, getIndex());
     const m = fabricCalc(buildIndex(t).fabricsById.f_crepe, buildIndex(t));
     expect(now.rmCost).toBeGreaterThan(m.rmCost);
-    const txt = document.body.textContent;
-    expect(txt).toMatch(/Raw material cost per greige m/);
-    expect(txt).toContain(`+${fmt.rs(now.rmCost - m.rmCost)} vs master`);
-    expect(txt).toContain(`−${fmt.pick(m.realisationNetPerPick - now.realisationNetPerPick)} vs master`);
-    expect(screen.getByRole('button', { name: 'Reset to master' })).toBeTruthy();
+    const dock = document.querySelector('.dock').textContent;
+    expect(dock).toContain('Trying 75D Polyester FDY ₹123/kg');
+    expect(dock).toContain(`₹ per pick${fmt.pick(now.realisationNetPerPick)}−${fmt.pick(m.realisationNetPerPick - now.realisationNetPerPick)}`); // the change against master
+    expect(document.querySelector('#sec-costing').textContent).toContain(fmt.rs(now.rmPerSaleM)); // yarn cost at the tried rate
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeTruthy();
     // −₹1 steps from the temporary rate
     fireEvent.click(screen.getByRole('button', { name: 'Lower 75D Polyester FDY by 1 rupees per kg' }));
     await waitFor(() => expect(getState().tempRates).toEqual({ y_fdy75: 122 }));
   });
 
-  it('a temporary sale rate stays in both figures, so only the yarn effect shows', async () => {
+  it('the green bar compares with master: a tried sale rate shows its effect, a yarn rate equal to master adds none', async () => {
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
     setTempPrice('f_crepe', 60);
-    setTempRate('y_fdy75', 118); // same as master: nothing should move
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
-    await waitFor(() => expect(document.body.textContent).toMatch(/Raw material cost per greige m/));
-    const sec = document.querySelector('#sec-rates');
-    expect(sec).toBeTruthy();
-    expect(document.body.textContent.match(/no change/g).length).toBeGreaterThanOrEqual(3);
+    const t = buildIndex(sampleTables()), f = t.fabricsById.f_crepe, m = fabricCalc(f, t);
+    const want = () => { const n = fabricCalc(f, getIndex()); return `₹ per pick${fmt.pick(n.realisationNetPerPick)}+${fmt.pick(n.realisationNetPerPick - m.realisationNetPerPick)}`; };
+    await waitFor(() => expect(document.querySelector('.dock').textContent).toContain(want()));
+    const before = document.querySelector('.dock .dk').textContent;
+    setTempRate('y_fdy75', 118); // same as master: no figure moves
+    await waitFor(() => expect(document.querySelector('.dock').textContent).toMatch(/75D Polyester FDY ₹118\/kg/));
+    expect(document.querySelector('.dock .dk').textContent).toBe(before);
   });
 
-  it('Reset to master clears the base rate and every delta on this fabric', async () => {
+  it('Reset clears the base rate and every delta on this fabric', async () => {
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
     setTempRate('y_fdy75', 130);
     setTempDelta('y_tpm75', 62);
     setTempRate('y_pv30', 200); // another fabric's yarn: kept
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset to master' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
     await waitFor(() => expect(getState().tempDeltas).toEqual({}));
     expect(getState().tempRates).toEqual({ y_pv30: 200 });
   });
 
   it('Save to master saves the base rate dated today and the delta, then drops them', async () => {
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
     setTempRate('y_fdy75', 130);
     setTempDelta('y_tpm75', 62);
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
     const plan = fabricTempYarnPlan(rateSources(fabricCalc(getIndex().fabricsById.f_crepe, getIndex()), getIndex()));
     expect(plan.bases.map((b) => [b.yarn.id, b.rate, b.masterRate])).toEqual([['y_fdy75', 130, 118]]);
     expect(plan.tpms.map((x) => [x.yarn.id, x.newDelta, x.oldDelta])).toEqual([['y_tpm75', 62, 50]]);
     expect(plan.fabrics).toBeGreaterThanOrEqual(1);
-    const btns = screen.getAllByRole('button', { name: 'Save to master' });
-    fireEvent.click(btns[btns.length - 1]);
-    const title = await answer(true);
-    expect(title).toBe('Save 2 yarn rate changes to master?');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to master' }));
+    const pop = await screen.findByRole('dialog', { name: 'Save 2 changes to master?' });
+    expect(pop.textContent).toContain('₹118 to ₹130/kg');
+    expect(pop.textContent).toContain('₹50 to ₹62/kg');
+    fireEvent.click(within(pop).getByRole('button', { name: 'Save to master' }));
     await waitFor(() => expect(getState().tempDeltas).toEqual({}));
     expect(getState().tempRates).toEqual({});
     const idx = getIndex();
@@ -103,13 +109,15 @@ describe('fabric page: try a yarn rate', () => {
     expect(Number(idx.yarnsById.y_tpm75.tpm_delta)).toBe(62);
   });
 
-  it('Cancel on the confirm saves nothing', async () => {
+  it('Not yet saves nothing', async () => {
+    await open('#/fabric/f_crepe/costing');
+    await screen.findByText('Try a yarn rate');
     setTempRate('y_fdy75', 130);
-    await open('#/fabric/f_crepe');
-    await screen.findByText('Finishing · RFD');
-    const btns = screen.getAllByRole('button', { name: 'Save to master' });
-    fireEvent.click(btns[btns.length - 1]);
-    expect(await answer(false)).toBe('Save this yarn rate to master?');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to master' }));
+    await screen.findByRole('dialog', { name: 'Save this change to master?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Not yet' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((getIndex().ratesByYarn.y_fdy75 || []).some((x) => Number(x.rate) === 130)).toBe(false);
     expect(getState().tempRates).toEqual({ y_fdy75: 130 });
   });
 });

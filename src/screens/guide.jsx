@@ -2,19 +2,24 @@
 import { useState } from 'preact/hooks';
 import { back, go } from '../router.js';
 import { local } from '../storage.js';
-import { Empty, Icon, IconButton, NavBar, SearchBox, Section, Sheet } from '../ui.jsx';
-import { SCREEN_TOPIC, TOPICS, WHATS_NEW, WORDS, searchTopics, topicById, wordFor } from '../guide/topics.js';
+import { Button, Empty, Icon, IconButton, NavBar, Page, SearchBox, Section, Sheet } from '../ui.jsx';
+import { HELP } from '../guide/help.js';
+import { TOPICS, WHATS_NEW, WORDS, searchTopics, topicById, wordFor } from '../guide/topics.js';
 import { VIDEO_MINUTES, chapterForTopic, clock } from '../guide/video.js';
 
 const HINT_KEY = 'fm.guideHint.v1';
 
-// "?" in a screen's top bar: opens the Guide at that screen's topic.
+// "?" in a screen's top bar (1.49.0): a short pop-up about this screen, with a button to the full Guide topic.
 export function HelpButton({ screen, topic }) {
-  const id = topic || SCREEN_TOPIC[screen] || '';
+  const [open, setOpen] = useState(false);
+  const [title, lines, id] = HELP[screen] || HELP[topic] || HELP.fabrics;
   return (
-    <IconButton label="Guide" onClick={() => go(id ? `/guide/${id}` : '/guide')}>
-      <Icon.help />
-    </IconButton>
+    <>
+      <IconButton label="Help for this screen" onClick={() => setOpen(true)}><Icon.help /></IconButton>
+      <Sheet open={open} onClose={() => setOpen(false)} title={title} footer={<Button kind="secondary" onClick={() => { setOpen(false); go(`/guide/${id}`); }}>Open the full guide</Button>}>
+        <ul class="help">{lines.map((x) => <li>{x}</li>)}</ul>
+      </Sheet>
+    </>
   );
 }
 
@@ -27,15 +32,9 @@ export function GuideHint() {
     setHidden(true);
   };
   return (
-    <div class="guide-hint" role="note">
-      <button type="button" class="guide-hint-main" onClick={() => { close(); go('/guide/start'); }}>
-        <span class="guide-hint-icon"><Icon.help size={20} /></span>
-        <span>
-          <span class="guide-hint-title">New here? Read Start here</span>
-          <span class="guide-hint-sub">A short guide to every screen</span>
-        </span>
-      </button>
-      <button type="button" class="x-btn" aria-label="Close guide hint" onClick={close}><Icon.close size={12} /></button>
+    <div class="banner guide-hint" role="note">
+      <button type="button" class="guide-hint-main" onClick={() => { close(); go('/guide/start'); }}>New here? Read Start here</button>
+      <button type="button" class="x-btn" aria-label="Close guide hint" onClick={close}><Icon.x size={16} /></button>
     </div>
   );
 }
@@ -72,19 +71,18 @@ export function Guide({ topic }) {
 
   if (topic && !t) {
     return (
-      <div class="guide">
+      <Page cls="guide k-narrow">
         <NavBar title="Guide" backLabel="Guide" onBack={() => back('/guide')} />
         <Empty title="Topic not found" text="Go back to the Guide to see every topic." />
-      </div>
+      </Page>
     );
   }
 
   if (t) {
     return (
-      <div class="guide">
+      <Page cls="guide k-narrow">
         <NavBar title={t.title} backLabel="Guide" onBack={() => back('/guide')} />
         <div class="guide-page">
-          <h1 class="guide-h1">{t.title}</h1>
           <p class="guide-purpose"><Rich text={t.purpose} onWord={setWord} /></p>
           {(() => {
             const c = t.id === 'video' ? null : chapterForTopic(t.id);
@@ -163,17 +161,14 @@ export function Guide({ topic }) {
           ) : null}
         </div>
         {wordSheet}
-      </div>
+      </Page>
     );
   }
 
   const list = searchTopics(q);
   return (
-    <div class="guide">
-      <NavBar large title="Guide" backLabel="Back" onBack={() => back('/fabrics')} />
-      <div class="stack flush top">
-        <SearchBox value={q} onInput={setQ} placeholder="Search the guide" />
-      </div>
+    <Page cls="guide k-narrow">
+      <NavBar title="Guide" backLabel="Back" onBack={() => back('/settings')}><div class="find"><SearchBox value={q} onInput={setQ} placeholder="Search the guide" /></div></NavBar>
       {!q ? (
         <>
           <button type="button" class="guide-start" onClick={() => go('/guide/start')}>
@@ -194,14 +189,14 @@ export function Guide({ topic }) {
                 <div class="row-label">{x.title}</div>
                 <div class="row-sub">{x.purpose}</div>
               </div>
-              <span class="row-chevron"><Icon.chevron size={13} /></span>
+              <span class="row-chevron"><Icon.next size={16} /></span>
             </button>
           ))}
         </Section>
       ) : (
         <Empty title="Nothing found" text="Try another word, like planner, RPM or price." />
       )}
-    </div>
+    </Page>
   );
 }
 

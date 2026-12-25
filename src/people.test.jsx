@@ -32,26 +32,26 @@ beforeEach(() => {
 async function openAs(key, hash) {
   localStorage.setItem('fm.settings.v1', JSON.stringify({ mode: 'sheet', url: 'https://script.google.com/macros/s/x/exec', key }));
   window.location.hash = hash;
+  await new Promise((r) => setTimeout(r, 20)); // jsdom fires hashchange a moment later
   render(<App />);
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
 
 describe('people with access', () => {
   it('fabric page shows who last edited it and who added it', async () => {
-    await openAs(ownerKey, '#/fabric/f_geo');
+    await openAs(ownerKey, '#/fabric/f_geo/construction');
     await screen.findByText('History');
-    // History is folded until tapped (1.26.0, B1 b)
-    fireEvent.click(screen.getByRole('button', { name: 'Show History' }));
-    expect(screen.getByText('Ishaan')).toBeTruthy();
-    expect(screen.getByText('Divyam')).toBeTruthy();
+    const h = document.querySelector('.main').textContent;
+    expect(h).toMatch(/Ishaan/);
+    expect(h).toMatch(/Divyam/);
     expect(screen.getByText('All changes to this fabric')).toBeTruthy();
   });
 
   it('owner sees who has access and can add a person', async () => {
     await openAs(ownerKey, '#/settings');
     await screen.findByText('People with access');
-    await screen.findByText('Divyam (you)');
-    await screen.findByText('Ishaan');
+    expect((await screen.findAllByText('Divyam (you)')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Ishaan')).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText('Give someone access'));
     fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Aman' } });
     fireEvent.click(screen.getByText('Make their key'));
