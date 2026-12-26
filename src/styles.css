@@ -215,6 +215,7 @@ button.row:active, .row-btn:active { background: var(--fill); }
 .pick-btn.add { color: var(--accent); font-weight: 600; background: none; box-shadow: none; justify-content: center; }
 .pick-btn.add > svg { display: none; }
 .pick-search { position: sticky; top: -4px; z-index: 1; background: var(--bg); padding: 4px 0 10px; }
+.pick-search .wrap { margin-top: 8px; }
 .pick-list { background: var(--card); border-radius: 12px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .pick-group { font-size: 13px; font-weight: 600; color: var(--mut); padding: 10px 14px 4px; }
 .pick-opt { display: block; width: 100%; padding: 12px 14px; border-top: 1px solid var(--line); }
@@ -458,7 +459,11 @@ tbody tr + tr, thead + tbody tr:first-child { border-top: 1px solid var(--line);
 .pf small.soft { color: #c5d3bd; }
 .answer .pf > div { justify-content: flex-start; }
 .answer dl.pm { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.2); grid-template-columns: repeat(2, 1fr); }
+.answer .pm > div { justify-content: flex-start; }
 .pm small { color: #ffd58f; }
+.pm small.soft { color: #c5d3bd; }
+/* the Planner keeps the control just used in place by itself (planner.jsx, hold) */
+.planner > .body { overflow-anchor: none; }
 .more { color: var(--lime); font-weight: 600; font-size: 15px; height: 44px; margin: 2px 0 -12px; }
 .ptabs { position: sticky; top: -4px; z-index: 2; background: var(--bg); margin: 12px -16px -14px; padding: 6px 16px; }
 .pgrid > .section:first-child { margin-top: 24px; }
@@ -570,7 +575,8 @@ tbody tr + tr, thead + tbody tr:first-child { border-top: 1px solid var(--line);
 .plan-item { padding: 12px 16px; position: relative; display: flex; flex-direction: column; gap: 8px; }
 .group > * + .plan-item::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--line); }
 .plan-item-top { display: flex; justify-content: space-between; gap: 10px; }
-.plan-item-figs { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-item-top > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.plan-item-figs { flex: none; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .plan-item-btns, .plan-ask { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 15px; }
 @media (prefers-color-scheme: dark) {
   .pbox.edited { background: #33451a; color: #e9f5c9; }
@@ -599,10 +605,11 @@ tbody tr + tr, thead + tbody tr:first-child { border-top: 1px solid var(--line);
 .imp-another-boxes { display: flex; align-items: center; gap: 6px; }
 .imp-another-k { font-size: 13px; color: var(--mut); }
 .imp-another .imp-num { width: 72px; }
-.imp-check input { margin-top: 2px; }
+.imp-check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #2b6a1f; }
 .imp-crop { display: flex; align-items: center; gap: 10px; }
 .crop { display: block; max-width: 100%; margin-top: 4px; clip-path: inset(2px); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; }
-.imp-foot { position: sticky; bottom: -16px; z-index: 1; margin: 16px 0 -16px; padding: 10px 16px calc(12px + var(--safe-bottom)); background: var(--bg); box-shadow: 0 -0.5px 0 var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.imp-foot { position: sticky; bottom: -18px; z-index: 1; margin: 16px -16px -18px; padding: 10px 16px calc(14px + var(--safe-bottom)); background: var(--bg); box-shadow: 0 -0.5px 0 var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.imp-foot .btn { flex: none; }
 .imp-count { font-size: 15px; }
 .imp-count.warn { color: var(--amb); font-weight: 600; }
 .imp-num { width: 96px; flex: none; }
@@ -978,10 +985,11 @@ tbody tr + tr, thead + tbody tr:first-child { border-top: 1px solid var(--line);
 .tq { display: flex; align-items: center; gap: 11px; }
 .tq b, .tq small { display: block; }
 .tq em { font-style: normal; color: var(--amb); }
-.wide .ygrid, .wide .pgrid { columns: 2; column-gap: 20px; }
-.wide .ygrid > *, .wide .pgrid > * { break-inside: avoid; margin-bottom: 14px; margin-top: 0; }
-.wide .pgrid { margin-top: 24px; }
-.wide .pgrid > .section:first-child { margin-top: 0; }
+.wide .ygrid { columns: 2; column-gap: 20px; }
+.wide .ygrid > * { break-inside: avoid; margin-bottom: 14px; margin-top: 0; }
+/* a grid, not text columns: a card keeps its place when a row in another card opens */
+.wide .pgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; align-items: start; margin-top: 24px; }
+.wide .pgrid > *, .wide .pgrid > .section:first-child { margin: 0; }
 .wide .answer dl.pf { grid-template-columns: repeat(4, 1fr); }
 .wide .answer dl.pm { grid-template-columns: repeat(4, 1fr); }
 .wide .answer .pf dd { font-size: 28px; }
@@ -1016,6 +1024,7 @@ tbody tr + tr, thead + tbody tr:first-child { border-top: 1px solid var(--line);
 
 /* ---------- typing on a phone: see keyboard.js ---------- */
 .typing .tabbar, .typing .ftabs, .typing .dock .da { display: none; }
+.typing .ptabs { position: static; }
 .typing .main > .dock { order: 1; animation: drop 0.16s ease-out; }
 .typing .main > .body { order: 2; padding-bottom: calc(var(--kb, 0px) + 24px); }
 @keyframes drop { from { opacity: 0.3; } }

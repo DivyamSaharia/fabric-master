@@ -4,7 +4,7 @@
 // 1.49.0: the plan's figures in one green panel, then four parts: Looms, Reeds, TFO, Yarn. A quality is one line; tap it
 // for its RPM, efficiency and reed. What is missing or short is one amber list, each with a button that goes there.
 // The open plan is a working draft kept on this device; plans are saved by date to the Sheet (TfoBalancePlans/Lines).
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fmt, num } from '../calc.js';
 import { deletePlan, duplicatePlan, getIndex, saveLoomRpmToMaster, savePlan, saveReedsToMaster, saveTfoRpmToMaster, toast, useStore, reviewInfo } from '../store.js';
 import { reedCount, stockByWidth } from '../reeds.js';
@@ -131,6 +131,29 @@ export function Planner() {
     setOpenRow(row);
     setTimeout(() => { const el = document.getElementById(id); if (el) { scrollToEl(el, { gap: 120 }); el.focus(); } }, 80);
   };
+  // go to a card or a row (opened when row is given), just under the part switch, also when its part is already open
+  const show = (v, id, row) => {
+    setStore((x) => ({ ...x, part: v }));
+    if (row) setOpenRow(row);
+    setTimeout(() => scrollToEl(document.getElementById(id), { gap: 64 }), 80);
+  };
+  // A tap or a figure typed in a row can lengthen or shorten what is above it (things to fix, the TPM balance, another
+  // open row). The control just used stays where it was on the screen, so the next tap lands on it. Chrome does part of
+  // this by itself and an iPhone does not, so it is done here for both (overflow-anchor is off on this screen).
+  const held = useRef(null);
+  const hold = (e) => {
+    const row = e.target.closest && e.target.closest('.lr'), el = row && e.target.closest('button, input');
+    // the row stands in when the control goes away with the tap (Reset)
+    const now = el ? [el, row].map((x) => ({ x, top: x.getBoundingClientRect().top })) : null;
+    held.current = now;
+    if (now) setTimeout(() => { if (held.current === now) held.current = null; }, 60);
+  };
+  useLayoutEffect(() => {
+    const box = scroller(), h = (held.current || []).find((k) => k.x.isConnected);
+    if (!h || !box) return;
+    const by = h.x.getBoundingClientRect().top - h.top;
+    if (Math.abs(by) >= 1) box.scrollTop += by;
+  });
 
   useEffect(() => local.set(KEY, store), [store]);
 
@@ -314,7 +337,7 @@ export function Planner() {
   const head = keysShown.slice(0, 4).map((k) => fig[k]), rest = keysShown.slice(4).map((k) => fig[k]);
 
   const review = showMoney ? planReview(model, idx, reviewInfo(idx).now, reviewInfo(idx).days) : [];
-  const fixes = planFixes({ model, reeds, showMoney, unitId, goTo, setPart, saveAllReeds });
+  const fixes = planFixes({ model, reeds, showMoney, unitId, goTo, show, saveAllReeds });
   const partProps = { model, reeds, plan, idx, wide, unitId, showMoney, openRow, setOpenRow, pendingFocus, setSetting, unitName };
   const planText = `${units.length === 1 ? `${unitName}: ` : ''}${planRow ? `${planRow.name || 'Plan'}, ${fmt.date(planRow.plan_date)}` : 'working plan, not saved yet'}`.replace(/^w/, 'W');
 
@@ -353,10 +376,12 @@ export function Planner() {
       <nav class="ptabs" aria-label="Parts of the plan" ref={(e) => { if (e && e.previousElementSibling && e.parentElement) { const b = e.previousElementSibling; e.dataset.y = b.offsetTop + b.offsetHeight - e.parentElement.offsetTop + 4; } }}>
         <Segmented label="Parts of the plan" options={[{ value: 'looms', label: 'Looms' }, { value: 'reeds', label: 'Reeds' }, { value: 'tfo', label: 'TFO' }, { value: 'yarn', label: 'Yarn' }]} value={PARTS.includes(part) ? part : 'looms'} onChange={setPart} />
       </nav>
-      {part === 'reeds' ? <ReedsPart {...partProps} />
-        : part === 'tfo' ? <TfoPart {...partProps} onAdd={addSide} onSides={setSides} onRemove={removeSide} onRpmToMaster={tfoRpmToMaster} onAddReceipt={addReceipt} onReceipt={setReceipt} onRemoveReceipt={removeReceipt} />
-          : part === 'yarn' ? <YarnPart {...partProps} />
-            : <LoomsPart {...partProps} assignedOnly={store.assignedOnly} setAssignedOnly={(v) => setStore((x) => ({ ...x, assignedOnly: v }))} onAdd={addLoom} onLooms={setLooms} onRemove={removeLoom} onSoldAs={setSoldAs} onRpmToMaster={loomRpmToMaster} onReeds={(key) => setReedSheet(key)} onReedMaster={(key, count) => setReedMaster({ key, count })} />}
+      <div onClickCapture={hold} onInputCapture={hold}>
+        {part === 'reeds' ? <ReedsPart {...partProps} />
+          : part === 'tfo' ? <TfoPart {...partProps} onAdd={addSide} onSides={setSides} onRemove={removeSide} onRpmToMaster={tfoRpmToMaster} onAddReceipt={addReceipt} onReceipt={setReceipt} onRemoveReceipt={removeReceipt} />
+            : part === 'yarn' ? <YarnPart {...partProps} />
+              : <LoomsPart {...partProps} assignedOnly={store.assignedOnly} setAssignedOnly={(v) => setStore((x) => ({ ...x, assignedOnly: v }))} onAdd={addLoom} onLooms={setLooms} onRemove={removeLoom} onSoldAs={setSoldAs} onRpmToMaster={loomRpmToMaster} onReeds={(key) => setReedSheet(key)} onReedMaster={(key, count) => setReedMaster({ key, count })} />}
+      </div>
       {review.length ? <p class="note">{planReviewText(review, reviewInfo(idx).days)}. <Link onClick={() => go('/yarns/review')}>Check them</Link></p> : null}
 
       <Sheet open={sheet === 'more'} onClose={() => setSheet(null)} title="This plan">
@@ -411,14 +436,14 @@ function Figures({ head, rest, all, onAll }) {
 }
 
 // What the plan leaves out or is short of, as one list. Worst first; each with a button that goes to it.
-function planFixes({ model, reeds, showMoney, unitId, goTo, setPart, saveAllReeds }) {
+function planFixes({ model, reeds, showMoney, unitId, goTo, show, saveAllReeds }) {
   const n = model.notes, idx = getIndex(), out = [];
   const rowKey = (r) => reedKey(r.fabricId, r.group.id);
   const where = (r) => `${r.q.label} on ${groupLabel(r.group)}`;
-  for (const g of model.groups) if (g.over) out.push({ bad: true, t: `${groupLabel(g.group)}: ${fmt.int(g.used)} looms planned, only ${fmt.int(g.capacity)} there`, a: 'Show', run: () => setPart('looms') });
+  for (const g of model.groups) if (g.over) out.push({ bad: true, t: `${groupLabel(g.group)}: ${fmt.int(g.used)} looms planned, only ${fmt.int(g.capacity)} there`, a: 'Show', run: () => show('looms', domId(`group-${g.group.id}`)) });
   for (const r of n.needRpm) out.push({ t: `${where(r)} has no RPM, so its ${plural(r.looms, 'loom')} ${r.looms === 1 ? 'is' : 'are'} left out`, a: 'Enter RPM', run: () => goTo('looms', rowKey(r), domId(`rpm-${rowKey(r)}`)) });
   for (const r of n.needEff) out.push({ t: `${where(r)} has no loom efficiency, so it is left out`, a: 'Enter it', run: () => goTo('looms', rowKey(r), domId(`eff-${rowKey(r)}`)) });
-  for (const x of model.types) if (x.over) out.push({ bad: true, t: `${x.type.name}: ${fmt.int(x.used)} sides planned, only ${fmt.int(x.avail.value)} there`, a: 'Show', run: () => setPart('tfo') });
+  for (const x of model.types) if (x.over) out.push({ bad: true, t: `${x.type.name}: ${fmt.int(x.used)} sides planned, only ${fmt.int(x.avail.value)} there`, a: 'Show', run: () => show('tfo', domId(`type-${x.type.id}`)) });
   for (const r of n.needTfo) out.push({ t: `${r.yarn.name} on ${r.type.name} has no TFO RPM, so its output is left out`, a: 'Enter RPM', run: () => goTo('tfo', `tfo:${r.yarn.id}:${r.type.id}`, domId(`tfo-${r.yarn.id}-${r.type.id}`)) });
   if (showMoney) {
     const seen = new Set();
@@ -437,11 +462,14 @@ function planFixes({ model, reeds, showMoney, unitId, goTo, setPart, saveAllReed
       if (l.short) out.push({ bad: true, t: `Reed ${l.count}, ${fmt.int(w.width)} cm: ${fmt.int(l.used)} needed, ${fmt.int(l.stock)} in stock`, a: 'Stock', run: stock });
       else if (l.noStock) out.push({ t: `Reed ${l.count}, ${fmt.int(w.width)} cm: no stock entered`, a: 'Stock', run: stock });
     }
-    if (w.noReed) out.push({ t: `${fmt.int(w.width)} cm: ${plural(w.noReed.looms, 'loom')} with no reed (${w.noReed.qualities.join(', ')})`, a: 'Show', run: () => setPart('looms') });
+    if (w.noReed) {
+      const first = model.groups.filter((g) => num(g.group.reed_width_cm) === w.width).flatMap((g) => g.rows).find((r) => r.looms > 0 && (reeds.rows[rowKey(r)] || {}).mode === 'none');
+      out.push({ t: `${fmt.int(w.width)} cm: ${plural(w.noReed.looms, 'loom')} with no reed (${w.noReed.qualities.join(', ')})`, a: 'Show', run: () => (first ? show('looms', domId(`row-${rowKey(first)}`), rowKey(first)) : show('looms', '')) });
+    }
   }
   const m = reeds.notInMaster.length;
   if (m) out.push({ t: `${plural(m, 'reed')} not in master: ${reeds.notInMaster.map((x) => `${x.count} for ${x.q.label}`).join(', ')}`, a: 'Save all', run: saveAllReeds });
-  for (const b of model.balance || []) if (b.balance < -0.05) out.push({ bad: true, t: `${b.yarn.name}: short by ${kg(-b.balance)} a day`, a: 'TFO', run: () => setPart('tfo') });
+  for (const b of model.balance || []) if (b.balance < -0.05) out.push({ bad: true, t: `${b.yarn.name}: short by ${kg(-b.balance)} a day`, a: 'TFO', run: () => show('tfo', domId('balance')) });
   const tp = idx.tempPrices || {};
   const temps = [...new Set(model.groups.flatMap((g) => g.rows).filter((r) => r.looms > 0 && r.record && tp[r.record.id]).map((r) => `${r.record.name} ${fmt.rs(tp[r.record.id])}/m`))];
   if (showMoney && temps.length) out.push({ t: `A tried sale rate is in these figures, on this device only: ${temps.join(', ')}` });
@@ -499,7 +527,7 @@ function LoomsPart({ model, reeds, idx, unitId, showMoney, openRow, setOpenRow, 
           else onAdd(g.id, v);
         };
         return (
-          <section class="section">
+          <section class="section" id={domId(`group-${g.id}`)}>
             <div class="sec-h"><h2>{name}</h2><span class={b.over ? 'dn' : 'mut'}>{fmt.int(b.used)} of {b.capacity === null ? '—' : fmt.int(b.capacity)} looms</span></div>
             <div class="card">
               <Cap used={b.used} total={b.capacity} over={b.over} />
@@ -510,7 +538,7 @@ function LoomsPart({ model, reeds, idx, unitId, showMoney, openRow, setOpenRow, 
                 const reedBad = [shorts.length ? (rr.parts.length > 1 ? `, ${shorts.join(' and ')} short` : ' short') : '', rr && rr.over > 0 ? `, ${reedPlural(rr.over)} too many` : '', rr && rr.mode === 'split' && rr.missing > 0 ? `, ${reedPlural(rr.missing)} without a reed` : ''].join('');
                 const reedAmb = rr && rr.parts.some((x) => !x.inMaster) ? ', not in master' : '';
                 return (
-                  <div class={`lr ${open ? 'open' : ''}`}>
+                  <div class={`lr ${open ? 'open' : ''}`} id={domId(`row-${key}`)}>
                     <div class="l1">
                       <button type="button" class="ln-b" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpenRow(openRow === key ? '' : key)}>
                         <b>{r.q.label}</b>
@@ -767,7 +795,7 @@ function TfoPart({ model, idx, unitId, openRow, setOpenRow, pendingFocus, setSet
   const mx = Math.max(1, ...model.balance.map((b) => Math.abs(b.balance)));
   return (
     <>
-      <section class="section">
+      <section class="section" id={domId('balance')}>
         <h2>TPM yarn, kg a day</h2>
         <div class="card pad">
           {model.balance.map((b) => {
@@ -788,7 +816,7 @@ function TfoPart({ model, idx, unitId, openRow, setOpenRow, pendingFocus, setSet
         {model.types.map((b) => {
           const typeKey = `type:${b.type.id}`, typeOpen = openRow === typeKey || b.eff.missing || b.avail.missing;
           return (
-            <section class="section">
+            <section class="section" id={domId(`type-${b.type.id}`)}>
               <div class="sec-h"><h2>{b.type.name}</h2><span class={b.over ? 'dn' : 'mut'}>{fmt.int(b.used)} of {b.avail.value === null ? '—' : fmt.int(b.avail.value)} sides</span></div>
               <div class="card">
                 <Cap used={b.used} total={b.avail.value} over={b.over} />

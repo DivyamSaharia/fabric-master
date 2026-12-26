@@ -55,6 +55,19 @@ export const PDF_LOOK = {
   ink: [28, 28, 30], grey: [108, 108, 112], green: [43, 106, 31], deep: [0, 42, 0], lime: [166, 206, 56],
   line: [214, 220, 208], tile: [240, 245, 236], tileAccent: [226, 240, 214], stripe: [247, 249, 245], amber: [158, 90, 0],
 };
+// Sets the largest of sizes at which text is one line of width w; at the smallest at most two lines, the rest cut with "…".
+export function fitText(doc, text, w, sizes) {
+  const t = String(text);
+  for (const size of sizes) {
+    doc.setFontSize(size);
+    if (doc.getTextWidth(t) <= w) return [t];
+  }
+  const all = doc.splitTextToSize(t, w);
+  if (all.length < 3) return all;
+  let last = all[1];
+  while (last && doc.getTextWidth(`${last}…`) > w) last = last.slice(0, -1);
+  return [all[0], `${last.trimEnd()}…`];
+}
 export function pdfHeader(doc, { logo, kicker, title, subtitle, right, chip }) {
   const L = PDF_LOOK, PW = 210, M = 14, H = 36;
   doc.setFillColor(...L.deep);
@@ -74,13 +87,14 @@ export function pdfHeader(doc, { logo, kicker, title, subtitle, right, chip }) {
   doc.setFontSize(8);
   doc.setTextColor(...L.lime);
   doc.text(kicker, x0, 12.5);
-  doc.setFontSize(19);
   doc.setTextColor(255, 255, 255);
-  doc.text(title, x0, 21.5, { maxWidth: PW - M - x0 - 34 });
+  // one line of 19 pt, else a smaller one, else two lines with the subtitle moved under them
+  const lines = fitText(doc, title, PW - M - x0 - 34, [19, 17, 15, 13, 11]);
+  doc.text(lines.length > 1 ? lines : lines[0], x0, lines.length > 1 ? 19 : 21.5);
   doc.setFont('DejaVu', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(214, 228, 206);
-  if (subtitle) doc.text(subtitle, x0, 28, { maxWidth: PW - M - x0 });
+  if (subtitle) doc.text(subtitle, x0, lines.length > 1 ? 31 : 28, { maxWidth: PW - M - x0 });
   doc.setFontSize(8.5);
   doc.setTextColor(214, 228, 206);
   if (right) doc.text(right, PW - M, 12.5, { align: 'right' });
