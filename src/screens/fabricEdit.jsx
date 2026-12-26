@@ -22,7 +22,8 @@ export const todayIst = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia
 
 const blankFabric = () => ({ name: '', weave: 'Plain', design_note: '', end_use: '', reed: '', ppi: '', reed_space_in: '', greige_width_in: '', warp_shortage_pct: '', weft_shortage_pct: '', price: '', sale_date: '', vatav_pct: '', finish: 'Greige', rfd_shortage_pct: '', processing_charge: '', brokering_pct: '', transport_charge: '', loom_rpm: '', loom_rpm_dp: '', loom_eff_pct: '', notes: '' });
 
-export function FabricEdit({ id, focus }) {
+// copy: opened by Duplicate, so Save goes on to the copy, not back to the fabric it was made from (1.49.2)
+export function FabricEdit({ id, focus, copy }) {
   const st = useStore();
   const existing = id ? getIndex().fabricsById[id] : null;
   if (id && !existing) {
@@ -33,12 +34,30 @@ export function FabricEdit({ id, focus }) {
       </Page>
     );
   }
-  return <FabricEditForm key={id || 'new'} id={id} focus={focus} />;
+  return <FabricEditForm key={id || 'new'} id={id} focus={focus} copy={copy} />;
+}
+
+// The first box holding something that is not a number of zero or more, by its label on screen, or null. A box left as it
+// opened is not asked about, so an old entry never stops an edit elsewhere.
+export function badBox(f, lines, beams, was = {}) {
+  const bad = (v) => { const t = String(v ?? '').trim().replace(/,/g, '').replace(/\s*%$/, ''); return t !== '' && !/^(\d+\.?\d*|\.\d+)$/.test(t); };
+  const rfd = f.finish === 'RFD';
+  const boxes = [['Pick', 'ppi'], ['Reed space', 'reed_space_in'], ['Warp shortage', 'warp_shortage_pct'], ['Weft shortage', 'weft_shortage_pct'], ['Sale rate', 'price'], ['VATAV', 'vatav_pct'],
+    ...(rfd ? [['RFD shortage', 'rfd_shortage_pct'], ['Processing charge', 'processing_charge'], ['Transportation', 'transport_charge'], ['Brokering', 'brokering_pct']] : []),
+    ['RPM on 190 cm', 'loom_rpm'], ['RPM on 280 cm', 'loom_rpm_dp']];
+  const hit = boxes.find(([, k]) => bad(f[k]) && String(f[k]) !== String((was.f || {})[k] ?? ''));
+  if (hit) return hit[0];
+  const old = (l) => (was.lines || []).find((x) => x.id && x.id === l.id) || {};
+  for (const l of lines.filter((x) => x.yarn_id)) {
+    if (l.side === 'warp' && bad(l.ends) && String(l.ends) !== String(old(l).ends ?? '')) return 'Ends';
+    if (l.side === 'weft' && bad(l.parts) && String(l.parts) !== String(old(l).parts ?? '')) return 'Pick share';
+  }
+  return Object.values(beams).some(bad) ? 'Beam length' : null;
 }
 
 // focus (1.39.0): 'rpm' or 'rpm_dp' from a "Set … RPM" link opens the form on that Loom RPM box.
 export const RPM_FIELD_LABEL = { rpm: 'Loom RPM (single panna)', rpm_dp: 'Loom RPM (double panna)' };
-function FabricEditForm({ id, focus }) {
+function FabricEditForm({ id, focus, copy }) {
   const st = useStore();
   const idx = getIndex();
   const existing = id ? idx.fabricsById[id] : null;
@@ -98,7 +117,7 @@ function FabricEditForm({ id, focus }) {
   const snap = JSON.stringify([f, lines, unitIds, beams, reeds, job]);
   // edits brought back from a refused save count as unsaved changes, so leaving asks first
   if (startSnap.current === null) startSnap.current = draft ? '' : snap;
-  const allowLeave = useLeaveGuard(snap !== startSnap.current);
+  const allowLeave = useLeaveGuard(snap !== startSnap.current, busy, copy && existing ? `The copy itself stays in the list, as ${existing.name}.` : undefined);
 
   if (id && !existing) {
     return (
@@ -119,6 +138,11 @@ function FabricEditForm({ id, focus }) {
       toast('Add a quality name first', 'error');
       return;
     }
+    const wrong = badBox(f, lines, beams, existing ? { f: existing, lines: idx.linesByFabric[id] } : {});
+    if (wrong) {
+      toast(`${wrong} must be a number, zero or more`, 'error');
+      return;
+    }
     setBusy(true);
     try {
       const warpJob = editorJobToSave(wj, jobStart, existing ? id : null, getIndex());
@@ -129,8 +153,8 @@ function FabricEditForm({ id, focus }) {
       const keepAsIs = (unreadReed && !reeds.length) || (untouched && mismatch);
       const reedList = keepAsIs ? undefined : reeds.map((r) => ({ id: r.id || null, reed_count: String(r.reed_count ?? '').trim(), ends_per_dent: String(r.ends_per_dent ?? '').trim(), is_default: !!r.is_default }));
       const fid = await saveFabric({ ...f, name: f.name.trim() }, clean, unitIds, slots.flatMap((slot) => slot.groupIds.map((loom_group_id) => ({ loom_group_id, beam_length_m: slotValue(slot) }))), reedList, { warpJob, draft: { f, lines, unitIds, beams, reeds, job } });
-      allowLeave();
-      if (existing) back(`/fabric/${fid}`);
+      if (!allowLeave()) return;
+      if (existing && !copy) back(`/fabric/${fid}`);
       else replace(`/fabric/${fid}`);
     } catch (e) {
       toast(e.message, 'error');

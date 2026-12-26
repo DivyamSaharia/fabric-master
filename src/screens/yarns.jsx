@@ -1,6 +1,6 @@
 // Yarns (1.49.0): the list shows count and denier first with each TPM yarn under its base yarn; tapping a yarn opens a page
 // to read, and Edit is its own screen.
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { DEFAULT_TPM_DELTA, baseOf, fabricCalc, fmt, isTpm, num, rateReview, reviewText, tempDeltaOf, tempRateOf, tfoEff, tfoOutput, tpmDelta, tpmYarnName, truthy, yarnDenier, yarnRate } from '../calc.js';
 import { SIDES_PER_MACHINE, spindlesPerSide } from '../machines.js';
 import { canChat, canReview, confirmRate, deleteRates, deleteYarn, getIndex, reviewInfo, saveYarn, setRateCheck, toast, useStore, yarnUsage, takeDraft } from '../store.js';
@@ -25,13 +25,26 @@ const spec = (y) => [[y.material, y.form].filter((x) => x && !String(y.name).toL
 const usedText = (n) => (n ? `${n} ${n === 1 ? 'fabric' : 'fabrics'}` : 'not used');
 const daysText = (r) => (!r || r.days === null || r.days === undefined ? '' : r.days === 0 ? 'checked today' : `${r.days} ${r.days === 1 ? 'day' : 'days'} ago`);
 
+// Search words in any order, so "75d 2000" finds 75D Polyester FDY 2000 TPM S/Z.
+const words = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// The search and the kind picked, kept while the app is open so that Back from a yarn's page finds the same list.
+let listNow = { kind: 'all', search: '' };
+export const resetYarnList = () => { listNow = { kind: 'all', search: '' }; };
+
+// Yarns deleted from their Edit screen: their own page is still one step back, and is passed over.
+const deleted = new Set();
+
 // ---------------- list ----------------
 export function YarnList() {
   const st = useStore();
   const idx = getIndex();
   const wide = useWide();
-  const [kind, setKind] = useState('all');
-  const [search, setSearch] = useState('');
+  const [kind, setKindState] = useState(listNow.kind);
+  const [search, setSearchState] = useState(listNow.search);
+  const setKind = (v) => { listNow = { ...listNow, kind: v }; setKindState(v); };
+  const setSearch = (v) => { listNow = { ...listNow, search: v }; setSearchState(v); };
   const info = reviewInfo(idx);
   const all = st.tables.Yarns || [];
   const q = search.trim().toLowerCase();
@@ -39,12 +52,16 @@ export function YarnList() {
     const by = (a, b) => String(a.name).localeCompare(String(b.name), 'en', { numeric: true });
     const kids = {};
     for (const y of all) if (isTpm(y)) (kids[y.base_yarn_id] ||= []).push(y);
-    const hit = (y) => !q || [y.name, y.material, y.form].filter(Boolean).join(' ').toLowerCase().includes(q);
+    const terms = words(q);
+    const hit = (y) => { const t = [y.name, y.material, y.form].filter(Boolean).join(' ').toLowerCase(); return terms.every((w) => t.includes(w)); };
     const out = all.filter((y) => !isTpm(y)).sort(by).map((y) => ({ y, kids: kind === 'base' ? [] : (kids[y.id] || []).slice().sort((a, b) => (num(a.tpm) ?? 0) - (num(b.tpm) ?? 0) || by(a, b)) }));
     // a TPM yarn whose base yarn is gone still shows, on its own
     const lost = kind === 'base' ? [] : all.filter((y) => isTpm(y) && !all.some((b) => b.id === y.base_yarn_id)).sort(by).map((y) => ({ y, kids: [] }));
     return [...out, ...lost].filter((g) => (kind !== 'tpm' || g.kids.length || isTpm(g.y)) && (hit(g.y) || g.kids.some(hit)));
   }, [st.tables, kind, q]);
+  // what the list holds, counted: "11 base yarns, 6 TPM yarns"
+  const nTpm = groups.reduce((n, g) => n + g.kids.length + (isTpm(g.y) ? 1 : 0), 0), nBase = groups.filter((g) => !isTpm(g.y)).length;
+  const counts = [nBase || !nTpm ? plural(nBase, 'base yarn', 'base yarns') : null, nTpm ? plural(nTpm, 'TPM yarn', 'TPM yarns') : null].filter(Boolean).join(', ');
   const used = useMemo(() => {
     const m = {};
     for (const l of idx.tables.FabricYarns || []) if (idx.fabricsById[l.fabric_id]) (m[l.yarn_id] ||= new Set()).add(l.fabric_id);
@@ -73,7 +90,7 @@ export function YarnList() {
       ) : null}
       {groups.length ? (
         <>
-          <div class="lh"><span>{groups.length} base {groups.length === 1 ? 'yarn' : 'yarns'}{kind === 'base' ? '' : ', with TPM yarns below'}</span><span>₹ a kg</span></div>
+          <div class="lh"><span>{counts}</span><span>₹ a kg</span></div>
           <div class="ygrid">
             {groups.map((g) => {
               const { y } = g, r = rateReview(y, idx, info.now, info.days), rate = yarnRate(y, idx);
@@ -122,6 +139,9 @@ export function YarnPage({ id }) {
   const [busy, setBusy] = useState(false);
   const [allUses, setAllUses] = useState(false);
   const y = idx.yarnsById[id];
+  const gone = !y && deleted.has(id);
+  useEffect(() => { if (gone) replace('/yarns'); }, [gone]);
+  if (gone) return <Page><NavBar title="Yarn" backLabel="Yarns" backTo="/yarns" /></Page>;
   if (!y) {
     return (
       <Page>
@@ -175,7 +195,7 @@ export function YarnPage({ id }) {
       {!tpm ? (
         <Section header="Rate history" footer={history.length ? 'The latest rate is the one in use. Delete one from Edit.' : null}>
           {history.map((h, i) => (
-            <Row label={`${fmt.rate(num(h.rate))} / kg`} sub={<>from {fmt.day(h.effective_date) || 'no date'}{h.reviewed_on ? `, checked ${fmt.day(h.reviewed_on)}${h.reviewed_by ? ` by ${h.reviewed_by}` : ''}` : ''}</>} value={i === 0 ? 'in use' : undefined}>
+            <Row label={`${fmt.rate(num(h.rate))} / kg`} sub={<>{fmt.day(h.effective_date) ? `from ${fmt.day(h.effective_date)}` : 'no date'}{h.reviewed_on ? `, checked ${fmt.day(h.reviewed_on)}${h.reviewed_by ? ` by ${h.reviewed_by}` : ''}` : ''}</>} value={i === 0 ? 'in use' : undefined}>
               {h.reviewed_on ? <Link disabled={busy} onClick={async () => {
                 if (!(await askConfirm({ title: 'Remove this check?', text: `The rate counts from ${fmt.date(h.effective_date) || 'no date'} again, so it may need checking at once.`, yes: 'Remove check' }))) return;
                 await run(() => setRateCheck(h.id, ''), 'Check removed')();
@@ -249,7 +269,7 @@ function YarnEditForm({ id, query }) {
   const startSnap = useRef(null);
   const snap = JSON.stringify([y, rate, rateDate]);
   if (startSnap.current === null) startSnap.current = draft ? '' : snap;
-  const allowLeave = useLeaveGuard(snap !== startSnap.current);
+  const allowLeave = useLeaveGuard(snap !== startSnap.current, busy);
   const up = (k) => (v) => setY((x) => ({ ...x, [k]: v }));
   if (id && id !== 'new' && !existing) {
     return (
@@ -272,11 +292,12 @@ function YarnEditForm({ id, query }) {
   const builtName = tpm && num(y.tpm) > 0 ? tpmYarnName(base ? base.name : '', y.tpm, y.twist || 'S/Z') : '';
 
   async function removeRates(rows) {
-    const list = rows.map((r) => `${fmt.rate(num(r.rate))} from ${String(r.effective_date || '').slice(0, 10)}`).join(', ');
+    const named = (r) => `${fmt.rate(num(r.rate))} ${fmt.date(r.effective_date) ? `from ${fmt.date(r.effective_date)}` : 'with no date'}`;
+    const list = rows.map(named).join(', ');
     const left = history.filter((h) => !rows.includes(h));
     const after = rows.includes(history[0])
       ? left.length
-        ? ` ${fmt.rate(num(left[0].rate))} from ${String(left[0].effective_date || '').slice(0, 10)} will apply instead.`
+        ? ` ${named(left[0])} will apply instead.`
         : tpm
           ? ''
           : ' This yarn will have no rate.'
@@ -285,7 +306,12 @@ function YarnEditForm({ id, query }) {
     setBusy(true);
     try {
       await deleteRates(rows.map((r) => r.id));
-      if (!tpm && rows.includes(history[0])) setRate(left.length ? String(num(left[0].rate)) : '');
+      if (!tpm && rows.includes(history[0])) {
+        // the rate box shows the rate now in use; that is saved already, so it is not a change to ask about on leaving
+        const now = left.length ? String(num(left[0].rate)) : '';
+        if (startSnap.current) { const s = JSON.parse(startSnap.current); startSnap.current = JSON.stringify([s[0], now, s[2]]); }
+        setRate(now);
+      }
     } catch (e) {
       toast(e.message, 'error');
     }
@@ -305,15 +331,19 @@ function YarnEditForm({ id, query }) {
       toast('Type the TPM', 'error');
       return;
     }
-    if (!tpm && rate !== '' && num(rate) === null) {
-      toast('Rate must be a number', 'error');
+    if (String(y.count ?? '').trim() !== '' && String(y.count) !== String((existing || {}).count ?? '') && (num(y.count) === null || num(y.count) < 0)) {
+      toast('Count must be a number', 'error');
+      return;
+    }
+    if (rateChanged && !(num(rate) > 0)) {
+      toast('Rate must be a number above zero', 'error');
       return;
     }
     if (!tpm && rateChanged && rateDate > today()) {
       toast("A yarn rate can't be dated after today.", 'error');
       return;
     }
-    if (tpm && String(y.tpm_delta ?? '').trim() !== '' && num(y.tpm_delta) === null) {
+    if (tpm && String(y.tpm_delta ?? '').trim() !== '' && String(y.tpm_delta) !== String((existing || {}).tpm_delta ?? '') && num(y.tpm_delta) === null) {
       toast('Delta must be a number', 'error');
       return;
     }
@@ -329,7 +359,7 @@ function YarnEditForm({ id, query }) {
         row.tpm_delta = delta;
       }
       const yid = await saveYarn(row, rateChanged ? num(rate) : null, rateDate, { draft: { y, rate, rateDate } });
-      allowLeave();
+      if (!allowLeave()) return;
       if (existing) back(`/yarn/${yid}`);
       else replace(`/yarn/${yid}`);
     } catch (e) {
@@ -399,7 +429,7 @@ function YarnEditForm({ id, query }) {
           <h2>{tpm ? 'Old TPM rates (not used)' : 'Rate history'}</h2>
           <List>
             {history.map((r, i) => (
-              <Row label={`${fmt.rate(num(r.rate))} / kg`} sub={`From ${fmt.day(r.effective_date) || 'no date'}${i === 0 && !tpm ? ', in use' : ''}`} value={<IconButton label={`Delete rate from ${String(r.effective_date || '').slice(0, 10)}`} disabled={busy} onClick={() => removeRates([r])}><span class="bad"><Icon.trash size={20} /></span></IconButton>} />
+              <Row label={`${fmt.rate(num(r.rate))} / kg`} sub={`${fmt.day(r.effective_date) ? `From ${fmt.day(r.effective_date)}` : 'No date'}${i === 0 && !tpm ? ', in use' : ''}`} value={<IconButton label={`Delete rate from ${String(r.effective_date || '').slice(0, 10)}`} disabled={busy} onClick={() => removeRates([r])}><span class="bad"><Icon.trash size={20} /></span></IconButton>} />
             ))}
             {history.length > 1 && !tpm ? <button type="button" class="add-row danger" disabled={busy} onClick={() => removeRates(history.slice(1))}><Icon.trash size={18} />Delete older rates</button> : null}
           </List>
@@ -412,8 +442,8 @@ function YarnEditForm({ id, query }) {
             if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: canChat() ? 'Its rate history and TFO speeds go too, for everyone. The owner can restore it from Settings → Chatbot → Recently deleted for 30 days.' : 'Its rate history goes too, for everyone.', yes: `Delete ${existing.name}`, danger: true }))) return;
             try {
               await deleteYarn(existing.id);
-              allowLeave();
-              replace('/yarns');
+              deleted.add(existing.id);
+              if (allowLeave()) back('/yarns');
             } catch (e) {
               toast(e.message, 'error');
             }

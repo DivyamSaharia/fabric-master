@@ -28,14 +28,14 @@ export function PastRateSheet({ fabric, h, inUse, rfd, onClose, onDelete, busy }
   const thenJob = warpJobText(t.warpJob), nowJob = warpJobText(n.warpJob);
   const jobMoved = v.dated && thenJob !== nowJob;
   const lines = [
-    ['Sale rate', fmt.rs(t.price), fmt.rs(n.price), signed(n.price === null || t.price === null ? null : t.price - n.price, fmt.rs)],
-    ['Realisation per pick, with VATAV', fmt.pick(t.realisationNetPerPick), fmt.pick(n.realisationNetPerPick), signed(t.realisationNetPerPick === null || n.realisationNetPerPick === null ? null : t.realisationNetPerPick - n.realisationNetPerPick, fmt.pick)],
-    ['Realisation per pick, without VATAV', fmt.pick(t.realisationPerPick), fmt.pick(n.realisationPerPick), signed(t.realisationPerPick === null || n.realisationPerPick === null ? null : t.realisationPerPick - n.realisationPerPick, fmt.pick)],
-    [`Realisation per ${per}, with VATAV`, fmt.rs(t.realisationNetPerM), fmt.rs(n.realisationNetPerM), signed(t.realisationNetPerM === null || n.realisationNetPerM === null ? null : t.realisationNetPerM - n.realisationNetPerM, fmt.rs)],
-    [`Raw material cost per ${per}`, fmt.rs(t.rmPerSaleM), fmt.rs(n.rmPerSaleM), signed(t.rmPerSaleM === null || n.rmPerSaleM === null ? null : t.rmPerSaleM - n.rmPerSaleM, fmt.rs)],
-    ...(warped ? [[<>Outside warping per {per}<div class="row-sub">{thenJob} then · {nowJob} today</div></>, fmt.rs(t.warpJobPerSaleM), fmt.rs(n.warpJobPerSaleM), signed(t.warpJobPerSaleM === null || n.warpJobPerSaleM === null ? null : t.warpJobPerSaleM - n.warpJobPerSaleM, fmt.rs)]] : []),
-    ...(rfd || warped ? [[`Total cost per ${per} (raw material${warped ? ' + outside warping' : ''}${rfd ? ' + finishing' : ''})`, fmt.rs(t.costPerSaleM), fmt.rs(n.costPerSaleM), signed(t.costPerSaleM === null || n.costPerSaleM === null ? null : t.costPerSaleM - n.costPerSaleM, fmt.rs)]] : []),
-    ...(unit ? [[`Profit per pick at ${unit.name}`, fmt.pick(pt.profitPerPick), fmt.pick(pn.profitPerPick), signed(pt.profitPerPick === null || pn.profitPerPick === null ? null : pt.profitPerPick - pn.profitPerPick, fmt.pick)]] : []),
+    ['Sale rate', fr(t.price), fr(n.price), signed(n.price === null || t.price === null ? null : t.price - n.price, fr)],
+    ['Realisation per pick, with VATAV', fp(t.realisationNetPerPick), fp(n.realisationNetPerPick), signed(t.realisationNetPerPick === null || n.realisationNetPerPick === null ? null : t.realisationNetPerPick - n.realisationNetPerPick, fp)],
+    ['Realisation per pick, without VATAV', fp(t.realisationPerPick), fp(n.realisationPerPick), signed(t.realisationPerPick === null || n.realisationPerPick === null ? null : t.realisationPerPick - n.realisationPerPick, fp)],
+    [`Realisation per ${per}, with VATAV`, fr(t.realisationNetPerM), fr(n.realisationNetPerM), signed(t.realisationNetPerM === null || n.realisationNetPerM === null ? null : t.realisationNetPerM - n.realisationNetPerM, fr)],
+    [`Raw material cost per ${per}`, fr(t.rmPerSaleM), fr(n.rmPerSaleM), signed(t.rmPerSaleM === null || n.rmPerSaleM === null ? null : t.rmPerSaleM - n.rmPerSaleM, fr)],
+    ...(warped ? [[<>Outside warping per {per}<div class="row-sub">{thenJob} then · {nowJob} today</div></>, fr(t.warpJobPerSaleM), fr(n.warpJobPerSaleM), signed(t.warpJobPerSaleM === null || n.warpJobPerSaleM === null ? null : t.warpJobPerSaleM - n.warpJobPerSaleM, fr)]] : []),
+    ...(rfd || warped ? [[`Total cost per ${per} (raw material${warped ? ' + outside warping' : ''}${rfd ? ' + finishing' : ''})`, fr(t.costPerSaleM), fr(n.costPerSaleM), signed(t.costPerSaleM === null || n.costPerSaleM === null ? null : t.costPerSaleM - n.costPerSaleM, fr)]] : []),
+    ...(unit ? [[`Profit per pick at ${unit.name}`, fp(pt.profitPerPick), fp(pn.profitPerPick), signed(pt.profitPerPick === null || pn.profitPerPick === null ? null : pt.profitPerPick - pn.profitPerPick, fp)]] : []),
   ];
   const thenHead = h.date ? fmt.date(h.date) : 'This rate';
   return (
@@ -129,7 +129,7 @@ export function SaleRatesSection({ fabric, hist, rfd }) {
         ? `${fmt.rs(left[0].rate)} from ${when(left[0])} becomes the selling price again.`
         : 'This fabric will have no selling price.'
       : 'It is removed for everyone. The selling price stays as it is.';
-    if (!(await askConfirm({ title: `Delete ${list}?`, text: after, yes: rows.length === 1 ? 'Delete sale rate' : `Delete ${rows.length} sale rates`, danger: true }))) return;
+    if (!(await askConfirm({ title: rows.length === 1 ? `Delete ${list}?` : `Delete ${rows.length} sale rates?`, text: rows.length === 1 ? after : `${list}. ${after.replace(/^It is/, 'They are')}`, yes: rows.length === 1 ? 'Delete sale rate' : `Delete ${rows.length} sale rates`, danger: true }))) return;
     setBusy(true);
     try {
       await deleteSaleRates(fabric.id, rows.map((h) => h.id));

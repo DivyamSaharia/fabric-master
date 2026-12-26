@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
-import { init, setPendingShare, startAutoSync, useStore } from './store.js';
+import { backendMode, init, setPendingShare, startAutoSync, useStore } from './store.js';
 import { shareFile } from './export/exports.js';
 import { go, parse, tab, useRoute } from './router.js';
 import { ConfirmHost, Empty, NavBar, Page, Sidebar, TabBar, setNavStrip, useWide } from './ui.jsx';
 import { FixHost } from './screens/fixSheets.jsx';
 import { scrollTo } from './scroller.js';
-import { FabricDetail, FabricEdit, FabricList } from './screens/fabrics.jsx';
+import { missingPartText, openNewVersion } from './newVersion.js';
+import { FabricDetail, FabricEdit, FabricList, StatusBanner } from './screens/fabrics.jsx';
 import { FABRIC_TABS } from './screens/fabricPage.jsx';
 import { Compare } from './screens/compare.jsx';
 import { YarnEdit, YarnList, YarnPage } from './screens/yarns.jsx';
@@ -67,13 +68,15 @@ function ChatLazy() {
   const [err, setErr] = useState('');
   useEffect(() => {
     if (M) return;
-    import('./screens/chat.jsx').then((m) => { chatModule = m.default; setM(() => m.default); }).catch((e) => setErr(e.message || 'Could not load the chat'));
+    import('./screens/chat.jsx').then((m) => { chatModule = m.default; setM(() => m.default); }).catch(async () => {
+      if (!(await openNewVersion())) setErr(missingPartText());
+    });
   }, []);
   if (M) return <M />;
   return (
     <Page>
       <NavBar large title="Chatbot" />
-      <Empty title={err ? 'Chat had a problem' : 'Loading…'} text={err ? `${err}. Check the connection and open it again.` : ''} />
+      <Empty title={err ? 'The Chatbot could not open' : 'Loading…'} text={err} />
     </Page>
   );
 }
@@ -85,7 +88,7 @@ function resolve({ path, query }) {
       return { tab: 'fabrics', sub: 'calc', modal: true, el: <Calculator key="calc" /> };
     case 'fabric':
       if (b === 'new') return { tab: 'fabrics', modal: true, el: <FabricEdit key="new" /> };
-      if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} focus={query.focus} /> };
+      if (c === 'edit') return { tab: 'fabrics', modal: true, el: <FabricEdit key={`e${b}`} id={b} focus={query.focus} copy={!!query.copy} /> };
       return { tab: 'fabrics', el: <FabricDetail key={b} id={b} query={query} tab={c} /> };
     case 'yarns':
       if (b === 'review') return { tab: 'yarns', sub: 'review', el: <RateReview key={query.fabric || 'all'} query={query} /> };
@@ -203,6 +206,23 @@ function placeOf(route) {
   return null;
 }
 
+// Connected, but nothing from the Sheet has reached this device yet (first open, or its copy was cleared): every screen
+// that reads the master says so. Each used to say its own wrong thing: "Fabric not found. It may have been deleted.",
+// "No yarns yet", "No unit has loom groups yet" (1.49.2). The Fabrics list has its own words for it.
+// An empty Sheet that has answered once is not "nothing yet": a half-filled New unit form was wiped by one missed check.
+const nothingYet = (st) => backendMode() === 'sheet' && !st.status.lastSync && (st.status.loading || !!st.status.error) && !Object.values(st.tables).some((t) => t && t.length);
+const needsMaster = ([a, b]) => ['fabric', 'yarns', 'yarn', 'units', 'unit', 'planner', 'chat'].includes(a) || (a === 'fabrics' && b === 'compare');
+function FirstLoad({ tabId, loading }) {
+  return (
+    <Page>
+      <NavBar large title={(TAB_PLACES.find(([id]) => id === tabId) || TAB_PLACES[0])[1]} />
+      <StatusBanner />
+      {loading ? <Empty title="Loading…" text="Getting your fabrics and yarns from the Google Sheet. The first time takes a few seconds." />
+        : <Empty title="No copy on this device yet" text="Your fabrics and yarns show here once the Google Sheet answers. The app then keeps a copy on this device for times with no connection." />}
+    </Page>
+  );
+}
+
 export function App() {
   const st = useStore();
   const route = useRoute();
@@ -221,7 +241,8 @@ export function App() {
   useEffect(() => {
     if (ready) notePlace(placeOf(route));
   }, [placeKey, ready]);
-  const r = resolve(route);
+  let r = resolve(route);
+  if (needsMaster(route.path) && nothingYet(st)) r = { tab: r.tab, sub: r.sub, el: <FirstLoad key="first" tabId={r.tab} loading={st.status.loading} /> };
   return (
     <div class={`shell ${wide ? 'wide' : ''} ${r.modal ? 'no-tabs' : ''}`}>
       {wide ? <Sidebar active={r.tab} sub={r.sub} settingsOpen={r.tab === 'settings'} search={<SidebarSearch />} /> : null}

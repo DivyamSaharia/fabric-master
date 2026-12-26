@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { back, go } from '../router.js';
 import { local } from '../storage.js';
 import { Button, NavBar, Page, useWide } from '../ui.jsx';
+import { scrollTo } from '../scroller.js';
 import { CHAPTERS, SPEEDS, VIDEO_ID, VIDEO_MINUTES, VIDEO_POSTER, VIDEO_SRC, VIDEO_VTT, chapterAt, clock } from '../guide/video.js';
 
 const PREF_KEY = 'fm.video.v1';
@@ -105,6 +106,7 @@ export function VideoGuide({ query = {} }) {
     if (!v) return;
     v.currentTime = c.t;
     setNow(c.t);
+    if (!wide) scrollTo(0, true); // on a phone the chapters are below the picture: bring it back into view (1.49.2)
     const p = v.play();
     if (p && p.catch) p.catch(() => {});
   };

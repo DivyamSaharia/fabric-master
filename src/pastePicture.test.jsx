@@ -53,6 +53,8 @@ describe('which pastes are a picture', () => {
     await expect(pictureOnClipboard()).rejects.toThrow('No picture is copied');
     clipboard(async () => { throw Object.assign(new Error('x'), { name: 'NotAllowedError' }); });
     await expect(pictureOnClipboard()).rejects.toThrow('not allowed');
+    clipboard(async () => [{ types: [], getType: async () => null }]); // an iPhone, a photo copied in Photos
+    await expect(pictureOnClipboard()).rejects.toThrow('Tap the message box, then hold it and tap Paste');
   });
 });
 
@@ -103,6 +105,15 @@ describe('in the Chatbot', () => {
     clipboard(async () => [{ types: ['text/html', 'image/png'], getType: async () => png('copied.png') }]);
     await openChat();
     fireEvent.click(screen.getByLabelText('Paste a picture'));
+    await screen.findByAltText('The picture you pasted');
+  });
+
+  it('a photo the phone keeps back from the button: the chat says how to paste it, and the phone\'s own Paste works', async () => {
+    clipboard(async () => [{ types: [], getType: async () => null }]);
+    const box = await openChat();
+    fireEvent.click(screen.getByLabelText('Paste a picture'));
+    expect((await screen.findByText(/Tap the message box, then hold it and tap Paste/)).closest('.chat-list')).toBeTruthy(); // it stays, unlike a message at the bottom
+    paste(box, data([png('photo.jpg')]));
     await screen.findByAltText('The picture you pasted');
   });
 

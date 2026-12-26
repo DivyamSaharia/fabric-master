@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { aiMeta, aiStatus, canChat, chatRestoreItem, getIndex, listDeleted, me, people, refresh, resetDemo, retrySaves, reviewDaysNow, reviewInfo, saveSettings, setAiSettings, setReviewDays, testConnection, toast, unsentEdits, useStore } from '../store.js';
+import { aiMeta, aiStatus, canChat, chatRestoreItem, getIndex, getState, listDeleted, me, people, refresh, resetDemo, retrySaves, reviewDaysNow, reviewInfo, saveSettings, setAiSettings, setReviewDays, testConnection, toast, unsentEdits, useStore } from '../store.js';
 import { num } from '../calc.js';
 import { go } from '../router.js';
 import { askConfirm } from '../confirm.js';
@@ -10,7 +10,7 @@ import { computeRows, savedList } from './fabrics.jsx';
 import { openSearch } from '../search.js';
 import { VIDEO_MINUTES, CHAPTERS } from '../guide/video.js';
 
-export const APP_VERSION = '1.49.1';
+export const APP_VERSION = '1.49.2';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {
@@ -238,6 +238,8 @@ function ChatbotSection({ owner, sheet }) {
     }
   }
   useEffect(() => { if (owner && canChat()) load(); }, [st.settings.url, st.settings.key, owner]);
+  // nothing loaded yet (first sync, no signal, a wrong key): the script's version is not known, so it is not called old
+  if (!canChat() && !(st.meta && st.meta.backend) && (st.status.loading || st.status.error)) return <Section header="Chatbot"><Row label={st.status.error ? 'Shown once the Sheet has loaded' : 'Loading…'} /></Section>;
   if (!canChat()) return <Section header="Chatbot"><Row label="Needs backend v17" sub="Update the script in your Google Sheet to use the Chatbot." /></Section>;
   if (!owner) return <Section header="Chatbot" footer="The owner switches the assistant, pictures and deletes through chat on or off."><Row label="Assistant" value={meta.on ? `${meta.left} of ${meta.cap} messages left today` : meta.reason === 'person' ? 'Off for you' : 'Off'} /><Row label="Open the Chatbot" onClick={() => go('/chat')} chevron /></Section>;
   const set = async (patch, done) => {
@@ -275,7 +277,7 @@ function ChatbotSection({ owner, sheet }) {
         </Section>
       ) : null}
       {status ? (
-        <Section header={`Use in ${status.month}`} footer={`$${status.monthUsd.toFixed(2)} of $${s.monthBudget} this month.`}>
+        <Section header={`Use in ${monthName(status.month)}`} footer={`$${status.monthUsd.toFixed(2)} of $${s.monthBudget} this month.`}>
           {Object.keys(status.usage).length ? Object.entries(status.usage).map(([who, u]) => <Row label={(list.find((p) => p.id === who) || {}).name || who} value={`${u.messages} messages`} valueSub={`$${u.usd.toFixed(3)}`} />) : <Row label="No assistant use yet this month" />}
         </Section>
       ) : null}
@@ -300,6 +302,9 @@ function ChatbotSection({ owner, sheet }) {
     </>
   );
 }
+
+// "2026-12" → "December 2026"
+const monthName = (m) => { const d = new Date(`${m}-01T00:00:00`); return Number.isNaN(d.getTime()) ? m : d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }); };
 
 export function Settings() {
   const st = useStore();
@@ -328,11 +333,13 @@ export function Settings() {
     }
     // 1.47.0: edits waiting for this Sheet are never sent to another one
     const waiting = unsentEdits();
-    if (waiting && (mode !== 'sheet' || url.trim() !== st.settings.url) && !(await askConfirm({ title: `${waiting} change${waiting === 1 ? ' is' : 's are'} not saved yet`, text: `They are on this phone, waiting to go to your current Google Sheet. Switching ${mode === 'sheet' ? 'to another Sheet' : 'to demo data'} throws them away.`, yes: 'Throw away and switch', danger: true }))) return;
+    if (waiting && (mode !== 'sheet' || url.trim() !== st.settings.url) && !(await askConfirm({ title: `${waiting} change${waiting === 1 ? ' is' : 's are'} not saved yet`, text: `${waiting === 1 ? 'It is' : 'They are'} on this device, waiting to go to your current Google Sheet. Switching ${mode === 'sheet' ? 'to another Sheet' : 'to demo data'} throws ${waiting === 1 ? 'it' : 'them'} away.`, yes: 'Throw away and switch', danger: true }))) return;
     setBusy('save');
     await saveSettings({ mode, url: url.trim(), key: key.trim() });
     setBusy('');
-    toast(mode === 'sheet' ? 'Using your Google Sheet' : 'Using demo data');
+    const failed = mode === 'sheet' && getState().status.error; // the settings are saved, but the Sheet did not answer
+    if (failed) toast(failed, 'error');
+    else toast(mode === 'sheet' ? 'Using your Google Sheet' : 'Using demo data');
   }
 
   async function exportList() {
@@ -376,15 +383,14 @@ export function Settings() {
         {st.settings.mode === 'sheet' ? (
           <Row
             label="Copy on this device"
-            value={st.copy && st.copy.at ? `Saved ${new Date(st.copy.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not saved yet'}
-            sub={st.copy && st.copy.ok === false ? `Couldn't save the latest copy: ${st.copy.error}` : st.copy && st.copy.at ? 'Shown at once when the app opens, and when there is no signal' : 'Open the app once with a signal to keep a copy'}
+            sub={`${st.copy && st.copy.at ? `Saved ${new Date(st.copy.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not saved yet'}. ${st.copy && st.copy.ok === false ? `Couldn't save the latest copy: ${st.copy.error}` : st.copy && st.copy.at ? 'Shown at once when the app opens, and when there is no signal.' : 'Open the app once with a signal to keep a copy.'}`}
           />
         ) : null}
         {st.settings.mode === 'sheet' && st.save.pending ? (
           <Row label="Not saved yet" value={`${st.save.pending} change${st.save.pending === 1 ? '' : 's'}`} sub={st.save.error ? `${st.save.error} Kept on this device and sent by itself.` : 'Being sent now'} onClick={() => retrySaves()} chevron />
         ) : null}
         {st.status.error ? <Row label="Last error" sub={st.status.error} /> : null}
-        <Row label="Reload from the Sheet" onClick={async () => { setBusy('refresh'); await refresh(); setBusy(''); toast('Reloaded'); }} value={busy === 'refresh' ? <span class="spinner" /> : undefined} chevron />
+        <Row label="Reload from the Sheet" onClick={async () => { setBusy('refresh'); await refresh(); setBusy(''); const failed = getState().status.error; toast(failed || 'Reloaded', failed ? 'error' : 'info'); }} value={busy === 'refresh' ? <span class="spinner" /> : undefined} chevron />
         {st.settings.mode === 'sheet' ? <Row label="Recent changes" sub="Who added, changed or deleted what" onClick={() => go('/changes')} chevron /> : null}
         {/* the Sheet and folders sit in the owner's Drive; other people can't open them */}
         {editor ? null : (

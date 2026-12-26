@@ -1,9 +1,10 @@
-import { toChildArray } from 'preact';
+import { createPortal } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { backendMode, canChat, getIndex, getPhoto, refresh, useStore, reviewInfo } from './store.js';
 import { back, go, tab } from './router.js';
 import { answerConfirm, confirmState, onConfirm } from './confirm.js';
 import { local } from './storage.js';
+import { touch } from './keyboard.js';
 import { setTopOther, sheetClosed, sheetOpened } from './sheetHistory.js';
 
 // Laptop layout from this width up; phones and narrow windows keep the iPhone layout.
@@ -84,14 +85,17 @@ export function Dock({ children }) {
 export const Compose = ({ children }) => <div class="chat-compose">{children}</div>;
 
 // A screen: its top bar, the part that scrolls, then its result bar. Anything that is not a NavBar, Dock or Compose scrolls.
+// Every part keeps its own place in the list, also while the one above it is empty (null): Preact matches parts by place, so
+// closing the gaps would hand a box's contents (and the cursor in it) to its neighbour when a part appears or goes (1.49.2).
 export function Page({ children, cls = '', form }) {
-  const kids = toChildArray(children);
+  const kids = Array.isArray(children) ? children : [children];
   const is = (T) => (k) => !!k && k.type === T;
+  const bar = is(NavBar), foot = (k) => is(Dock)(k) || is(Compose)(k);
   return (
     <main class={`main ${cls} ${form ? 'k-form' : ''}`}>
-      {kids.filter(is(NavBar))}
-      <div class={`body ${form ? 'form' : ''}`}>{kids.filter((k) => !is(NavBar)(k) && !is(Dock)(k) && !is(Compose)(k))}</div>
-      {kids.filter((k) => is(Dock)(k) || is(Compose)(k))}
+      {kids.find(bar) || null}
+      <div class={`body ${form ? 'form' : ''}`}>{kids.map((k) => (bar(k) || foot(k) ? null : k))}</div>
+      {kids.find(foot) || null}
     </main>
   );
 }
@@ -252,6 +256,10 @@ export function SelectField({ label, value, onChange, options, placeholder = 'Ch
 export function SearchPicker({ value, onChange, options, label, placeholder = 'Choose', title, searchHint = 'Search', add, extra }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const box = useRef(null);
+  // ready to type in on a laptop, each time it opens (the autofocus attribute works once per page load); on a phone the
+  // names stay in view until he taps the box
+  useEffect(() => { if (open && box.current && !touch()) box.current.focus(); }, [open]);
   const groups = options.map((o) => (o.group ? o : { group: '', options: [o] }));
   const all = groups.flatMap((g) => g.options);
   const current = all.find((o) => o.value === value);
@@ -277,7 +285,7 @@ export function SearchPicker({ value, onChange, options, label, placeholder = 'C
         <div class="pick-search">
           <label class="search">
             <Icon.search size={16} />
-            <input type="search" value={q} autofocus placeholder={searchHint} aria-label={`Search ${label}`} onInput={(e) => setQ(e.currentTarget.value)} />
+            <input ref={box} type="search" value={q} placeholder={searchHint} aria-label={`Search ${label}`} onInput={(e) => setQ(e.currentTarget.value)} />
           </label>
           {extra ? <div class="wrap">{extra}</div> : null}
         </div>
@@ -358,10 +366,16 @@ export function Sheet({ open, onClose, title, children, footer, history: useHist
   closeRef.current = onClose;
   const sheetRef = useRef(null);
   const backRef = useRef(null);
+  // Drawn beside the page, never inside it: on an iPhone what scrolls is a layer of its own, so a pop-up inside it went under
+  // the title bar and the tabs. Its button sat behind the tabs, and the box being typed in behind the title (1.49.2).
+  const host = useRef(null);
+  if (!open) host.current = null;
+  else if (!host.current) host.current = document.querySelector('.shell') || 'here';
   useEffect(() => {
     if (!open) return undefined;
     const me = { hist: useHistory, close: () => closeRef.current };
     openSheets.push(me);
+    document.documentElement.classList.add('popup'); // a message moves to the top, clear of the pop-up's buttons
     const entry = useHistory ? sheetOpened(() => closeRef.current) : null;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -457,11 +471,12 @@ export function Sheet({ open, onClose, title, children, footer, history: useHist
       const i = openSheets.indexOf(me);
       if (i >= 0) openSheets.splice(i, 1);
       document.body.style.overflow = openSheets.length ? 'hidden' : prev;
+      document.documentElement.classList.toggle('popup', openSheets.length > 0);
       window.removeEventListener('keydown', onKey);
     };
   }, [open]);
   if (!open) return null;
-  return (
+  const layer = (
     <div class="sheet-layer">
       <button type="button" class="sheet-backdrop" aria-label="Close" onClick={onClose} ref={backRef} />
       <div class="sheet" role="dialog" aria-modal="true" aria-label={title} ref={sheetRef}>
@@ -475,6 +490,7 @@ export function Sheet({ open, onClose, title, children, footer, history: useHist
       </div>
     </div>
   );
+  return host.current === 'here' ? layer : createPortal(layer, host.current);
 }
 
 export const Button = ({ onClick, children, kind = 'primary', disabled, busy }) => (

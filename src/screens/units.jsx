@@ -13,6 +13,8 @@ import { PanBlocks, coverOf, speedFix } from './fabrics.jsx';
 import { openFix } from './fixSheets.jsx';
 import { stockByWidth, stockLine, unitWidths } from '../reeds.js';
 
+// Units deleted from their Edit screen: their own page is still one step back, and is passed over.
+const deleted = new Set();
 const sum = (rows, f) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
 
 export function UnitList() {
@@ -59,6 +61,9 @@ export function UnitDetail({ id, query = {} }) {
     const have = (idx.speedsByUnit[id] || []).find((s) => s.yarn_id === query.speedYarn && s.tfo_type_id === query.speedType);
     return have ? { ...have } : { unit_id: id, yarn_id: query.speedYarn, tfo_type_id: query.speedType || '' };
   });
+  const gone = !unit && deleted.has(id);
+  useEffect(() => { if (gone) replace('/units'); }, [gone]);
+  if (gone) return <Page><NavBar title="Unit" backLabel="Units" backTo="/units" /></Page>;
   if (!unit) {
     return (
       <Page>
@@ -107,7 +112,7 @@ export function UnitDetail({ id, query = {} }) {
           <Section header="TFO machines" footer={types.length ? null : 'Add a TFO type from Edit for each set of machines that runs at its own speed, e.g. M/C 1–12 and M/C 13–16.'}>
             {types.map((t) => {
               const cap = typeCapacity(t);
-              return <Row label={t.name} sub={cap.machines === null ? 'number of machines not set' : `${fmt.int(cap.machines)} machines, ${fmt.int(cap.sides)} sides, ${fmt.int(cap.spindles)} spindles`} value={`${tfoEff(null, t, unit) ?? '—'}%`} valueSub={num(t.efficiency) === null ? 'unit default' : 'efficiency'} />;
+              return <Row label={t.name} sub={cap.machines === null ? 'number of machines not set' : `${fmt.int(cap.machines)} machines, ${fmt.int(cap.sides)} sides, ${fmt.int(cap.spindles)} spindles`} value={tfoEff(null, t, unit) === null ? '—' : `${tfoEff(null, t, unit)}%`} valueSub={tfoEff(null, t, unit) === null ? 'efficiency not set' : num(t.efficiency) === null ? 'unit default' : 'efficiency'} />;
             })}
             {!types.length ? <Row label="No TFO types yet" /> : null}
           </Section>
@@ -125,7 +130,7 @@ export function UnitDetail({ id, query = {} }) {
                   return (
                     <Row
                       label={y ? y.name : 'Yarn deleted'}
-                      sub={`${t ? t.name : 'Type deleted'}, ${fmt.int(num(s.rpm))} RPM, ${e ?? '—'}%`}
+                      sub={`${t ? t.name : 'Type deleted'}, ${fmt.int(num(s.rpm))} RPM, ${e === null ? 'efficiency not set' : `${e}%`}`}
                       value={q === null ? '—' : `${fmt.n(q, 3)} kg`}
                       valueSub="a spindle, a day"
                       onClick={() => setSpeed(s)}
@@ -220,10 +225,30 @@ export function SpeedSheet({ speed, unit, idx, onClose }) {
       title={speed.id ? 'Edit speed' : 'Add speed'}
       footer={
         <div class="btn-pair">
-          {speed.id ? <Button kind="danger" busy={busy} onClick={async () => { setBusy(true); try { await deleteSpeed(speed.id); onClose(); } catch (e) { toast(e.message, 'error'); } setBusy(false); }}>Remove</Button> : null}
+          {speed.id ? <Button kind="danger" busy={busy} onClick={async () => {
+            const was = idx.yarnsById[speed.yarn_id], on = types.find((t) => t.id === speed.tfo_type_id);
+            if (!(await askConfirm({ title: 'Remove this speed?', text: `${was ? was.name : 'This yarn'}${on ? ` on ${on.name}` : ''}, ${fmt.int(num(speed.rpm))} RPM. Its output and spindles there stop showing, for everyone, until a speed is added again.`, yes: 'Remove speed', danger: true }))) return;
+            setBusy(true);
+            try { await deleteSpeed(speed.id); onClose(); } catch (e) { toast(e.message, 'error'); }
+            setBusy(false);
+          }}>Remove</Button> : null}
           <Button busy={busy} onClick={async () => {
             if (!s.yarn_id || !s.tfo_type_id || !num(s.rpm)) {
               toast('Choose the TPM yarn and TFO type, and enter the RPM', 'error');
+              return;
+            }
+            if (!(num(s.rpm) > 0)) {
+              toast('RPM must be a number above zero', 'error');
+              return;
+            }
+            if (String(s.efficiency ?? '').trim() !== '' && num(s.efficiency) === null) {
+              toast('Efficiency must be a number', 'error');
+              return;
+            }
+            // one speed for a yarn on a TFO type: adding or moving another onto it would replace the one there without a word
+            // (a speed whose yarn and type stay the same may be changed also where the master already holds the pair twice)
+            if (!(speed.id && s.yarn_id === speed.yarn_id && s.tfo_type_id === speed.tfo_type_id) && (idx.speedsByUnit[unit.id] || []).some((x) => x.id !== speed.id && x.yarn_id === s.yarn_id && x.tfo_type_id === s.tfo_type_id)) {
+              toast(`This yarn already has a speed on ${type ? type.name : 'that TFO type'}. Change that one instead.`, 'error');
               return;
             }
             setBusy(true);
@@ -239,7 +264,7 @@ export function SpeedSheet({ speed, unit, idx, onClose }) {
       }
     >
       <Section header={unit.name} footer={<><strong class="note-strong">Enter RPM already multiplied by 2. The app does not double it.</strong>{y && !num(y.tpm) ? ' This TPM yarn has no TPM value yet. Add it in Yarns.' : ''}</>}>
-        <SelectField label="TPM yarn" required value={s.yarn_id} onChange={up('yarn_id')} options={tpmYarns.map((t) => ({ value: t.id, label: t.name }))} />
+        <div class="sel-full"><SelectField label="TPM yarn" required value={s.yarn_id} onChange={up('yarn_id')} options={tpmYarns.map((t) => ({ value: t.id, label: t.name }))} /></div>
         <SelectField label="TFO type" required value={s.tfo_type_id} onChange={up('tfo_type_id')} options={types.map((t) => ({ value: t.id, label: t.name }))} />
         <NumField label="RPM" hint="already × 2" required value={s.rpm} onInput={up('rpm')} />
         <NumField label="Efficiency" value={s.efficiency} onInput={up('efficiency')} suffix="%" placeholder={typeEff !== null ? String(typeEff) : ''} hint={type ? `blank = ${type.name}'s` : undefined} />
@@ -287,7 +312,7 @@ function UnitEditForm({ id, focus }) {
   const startSnap = useRef(null);
   const snap = JSON.stringify([u, groups, types, stock]);
   if (startSnap.current === null) startSnap.current = draft ? '' : snap;
-  const allowLeave = useLeaveGuard(snap !== startSnap.current);
+  const allowLeave = useLeaveGuard(snap !== startSnap.current, busy);
   const up = (k) => (v) => setU((x) => ({ ...x, [k]: v }));
   if (id && !existing) {
     return (
@@ -309,6 +334,19 @@ function UnitEditForm({ id, focus }) {
       toast('Cost per pick must be a number', 'error');
       return;
     }
+    // a figure that is not a number would be saved as blank, and the profit, metres and spindles that use it would go
+    const bad = [[u.loom_eff_pct, 'Loom efficiency'], ...groups.flatMap((g) => [[g.reed_width_cm, 'Reed width'], [g.looms, 'The number of looms']]),
+      ...(u.has_tfo ? [[u.tfo_default_eff, 'Default TFO efficiency'], ...types.flatMap((t) => [[t.machines, `Machines of ${t.name || 'a TFO type'}`], [t.spindles_per_side, `Spindles a side of ${t.name || 'a TFO type'}`], [t.efficiency, `Efficiency of ${t.name || 'a TFO type'}`]])] : [])]
+      .find(([v]) => String(v ?? '').trim() !== '' && num(v) === null);
+    if (bad) {
+      toast(`${bad[1]} must be a number`, 'error');
+      return;
+    }
+    // a type with no name is not saved, and one already in the master would go with its speeds without a word
+    if (u.has_tfo && types.some((t) => !String(t.name || '').trim() && (t.id || [t.machines, t.spindles_per_side, t.efficiency].some((v) => String(v ?? '').trim() !== '')))) {
+      toast('Name every TFO type, or remove it with ✕', 'error');
+      return;
+    }
     const keptTypes = u.has_tfo ? types : [];
     const dropping = (idx.tfoTypesByUnit[id] || []).filter((t) => !keptTypes.some((x) => x.id === t.id));
     if (dropping.length && !(await askConfirm({ title: `Remove ${dropping.map((t) => t.name).join(', ')}?`, text: 'Its TFO speeds are removed too.', yes: 'Remove and save', danger: true }))) return;
@@ -325,7 +363,7 @@ function UnitEditForm({ id, focus }) {
         stock.filter((r) => String(r.reed_count).trim() !== '' || String(r.qty).trim() !== ''),
         { draft: { u, groups, types, stock } },
       );
-      allowLeave();
+      if (!allowLeave()) return;
       if (existing) back(`/unit/${uid}`);
       else replace(`/unit/${uid}`);
     } catch (e) {
@@ -347,8 +385,8 @@ function UnitEditForm({ id, focus }) {
         <div class="card pad">
           <Fd col label="Name"><Box text label="Name" value={u.name} ph="e.g. Unit 2" autofocus={!existing} onInput={up('name')} /></Fd>
           <Fd col label="Loom type"><Segmented label="Loom type" options={['Airjet', 'Waterjet']} value={u.type || 'Airjet'} onChange={up('type')} /></Fd>
-          <Fd label="Cost per pick" hint="₹ a metre, for each pick"><Box label="Cost per pick" pre="₹" value={u.cost_per_pick} ph="0.200" onInput={up('cost_per_pick')} /></Fd>
-          <Fd label="Loom efficiency" hint="for every fabric in the unit"><Box label="Loom efficiency" post="%" value={u.loom_eff_pct} ph="93" onInput={up('loom_eff_pct')} /></Fd>
+          <Fd label="Cost per pick" hint="₹ a metre, for each pick"><Box label="Cost per pick" pre="₹" value={u.cost_per_pick} ph="e.g. 0.2" onInput={up('cost_per_pick')} /></Fd>
+          <Fd label="Loom efficiency" hint="for every fabric in the unit"><Box label="Loom efficiency" post="%" value={u.loom_eff_pct} ph="e.g. 93" onInput={up('loom_eff_pct')} /></Fd>
           <Fd col label="Notes" hint="shown under the name"><Box text label="Notes" value={u.notes} ph="e.g. Toyota airjet" onInput={up('notes')} /></Fd>
         </div>
       </section>
@@ -359,7 +397,7 @@ function UnitEditForm({ id, focus }) {
           {groups.map((g, i) => (
             <div class="gline">
               <div class="yline top0">
-                <Box label="Reed width in cm" whole value={g.reed_width_cm} post="cm" ph="190" onInput={(v) => setGroup(i, { reed_width_cm: v })} />
+                <Box label="Reed width in cm" whole value={g.reed_width_cm} post="cm" ph="e.g. 190" onInput={(v) => setGroup(i, { reed_width_cm: v })} />
                 <Box label="Number of looms" whole value={g.looms} post="looms" ph="0" onInput={(v) => setGroup(i, { looms: v })} />
                 <IconButton label="Remove loom group" onClick={drop(setGroups, i)}><Icon.x size={18} /></IconButton>
               </div>
@@ -380,16 +418,16 @@ function UnitEditForm({ id, focus }) {
         <h2>TFO</h2>
         <div class="list">
           <Toggle label="TFO division" value={!!u.has_tfo} onChange={up('has_tfo')} />
-          {u.has_tfo ? <div class="gline"><Fd label="Default TFO efficiency" hint="for types without their own"><Box label="Default TFO efficiency" value={u.tfo_default_eff} post="%" ph="90" onInput={up('tfo_default_eff')} /></Fd></div> : null}
+          {u.has_tfo ? <div class="gline"><Fd label="Default TFO efficiency" hint="for types without their own"><Box label="Default TFO efficiency" value={u.tfo_default_eff} post="%" ph="e.g. 90" onInput={up('tfo_default_eff')} /></Fd></div> : null}
           {u.has_tfo ? types.map((t, i) => (
             <div class="gline">
               <div class="yline top0">
-                <Box text label="TFO type name" value={t.name} ph="M/C 1–12" onInput={(v) => setType(i, { name: v })} />
+                <Box text label="TFO type name" value={t.name} ph="e.g. M/C 1–12" onInput={(v) => setType(i, { name: v })} />
                 <IconButton label="Remove TFO type" onClick={drop(setTypes, i)}><Icon.x size={18} /></IconButton>
               </div>
-              <Fd label="Machines"><Box label="Number of machines" whole value={t.machines} ph="12" onInput={(v) => setType(i, { machines: v })} /></Fd>
+              <Fd label="Machines"><Box label="Number of machines" whole value={t.machines} ph="e.g. 12" onInput={(v) => setType(i, { machines: v })} /></Fd>
               <Fd label="Spindles a side"><Box label="Spindles per side" whole value={t.spindles_per_side} ph={String(DEFAULT_SPINDLES_PER_SIDE)} onInput={(v) => setType(i, { spindles_per_side: v })} /></Fd>
-              <Fd label="Efficiency"><Box label="TFO type efficiency" value={t.efficiency} post="%" ph={u.tfo_default_eff !== '' && u.tfo_default_eff !== undefined ? String(u.tfo_default_eff) : '85'} onInput={(v) => setType(i, { efficiency: v })} /></Fd>
+              <Fd label="Efficiency"><Box label="TFO type efficiency" value={t.efficiency} post="%" ph={u.tfo_default_eff !== '' && u.tfo_default_eff !== undefined ? String(u.tfo_default_eff) : 'e.g. 85'} onInput={(v) => setType(i, { efficiency: v })} /></Fd>
             </div>
           )) : null}
           {u.has_tfo ? <button type="button" class="add-row" onClick={() => setTypes((ts) => [...ts, { name: '' }])}><Icon.plus size={18} />Add TFO type</button> : null}
@@ -403,8 +441,8 @@ function UnitEditForm({ id, focus }) {
             if (!(await askConfirm({ title: `Delete ${existing.name}?`, text: 'Its fabric links, loom groups, reed stock, TFO types and speeds go too, for everyone. Fabrics stay.', yes: `Delete ${existing.name}`, danger: true }))) return;
             try {
               await deleteUnit(existing.id);
-              allowLeave();
-              replace('/units');
+              deleted.add(existing.id);
+              if (allowLeave()) back('/units');
             } catch (e) {
               toast(e.message, 'error');
             }

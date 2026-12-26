@@ -11,6 +11,15 @@ import { askConfirm } from '../confirm.js';
 import { Empty, FoldSection, NavBar, Page, Section, Segmented, useWide } from '../ui.jsx';
 import { HelpButton } from './guide.jsx';
 
+// A check or rate the Sheet refused is taken back, so it is no longer done (and there is nothing to undo).
+export function stillDone({ done }, idx) {
+  const row = (idx.ratesByYarn[done.yarnId] || []).find((r) => r.id === done.rowId);
+  if (!row) return false;
+  const checked = String(row.reviewed_on || '').slice(0, 10);
+  if (done.kind === 'same') return checked === done.date;
+  return done.created || num(row.rate) !== num(done.prev.rate) || checked !== done.prev.reviewed_on.slice(0, 10);
+}
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const lower = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
@@ -39,6 +48,8 @@ function rateLine(item) {
   return `${fmt.rate(r)} / kg · ${item.rateFrom ? `from ${fmt.day(item.rateFrom)}` : 'no date'}${checked}`;
 }
 
+const typed = {}; // yarn id → { rate, rateDate }: a new rate typed and not saved is still there when he comes back (1.49.2)
+
 // One yarn in the list, with Same rate, Other date and New rate. Phone rows and laptop rows share it.
 function ReviewRow({ item, days, allowed, onDone, wide }) {
   const idx = getIndex();
@@ -46,10 +57,12 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
   const yarn = item.yarn;
   const temp = tempRateOf(idx, yarn.id);
   const inUse = item.row ? num(item.row.rate) : null;
-  const [mode, setMode] = useState(null); // null | 'other' | 'new'
+  const kept = typed[item.yarn.id];
+  const [mode, setMode] = useState(kept ? 'new' : null); // null | 'other' | 'new'
   const [checkDate, setCheckDate] = useState(now);
-  const [rate, setRate] = useState('');
-  const [rateDate, setRateDate] = useState(now);
+  const [rate, setRate] = useState(kept ? kept.rate : '');
+  const [rateDate, setRateDate] = useState(kept ? kept.rateDate : now);
+  useEffect(() => { if (mode === 'new' && rate.trim()) typed[yarn.id] = { rate, rateDate }; else delete typed[yarn.id]; }, [mode, rate, rateDate]);
   const [busy, setBusy] = useState(false);
   const future = item.status === 'future';
   const minDate = item.rateFrom && item.rateFrom <= now ? item.rateFrom : '';
@@ -117,7 +130,7 @@ function ReviewRow({ item, days, allowed, onDone, wide }) {
   const form = mode === 'new' ? (
     <div class="rv-new">
       <div class="rv-form">
-        <label class="rv-field"><span>₹ per kg</span><input inputmode="decimal" value={rate} placeholder="Type the new rate" onInput={(e) => setRate(e.currentTarget.value)} aria-label="New rate per kg" /></label>
+        <label class="rv-field"><span>₹ per kg</span><input inputmode="decimal" value={rate} placeholder="new rate" onInput={(e) => setRate(e.currentTarget.value)} aria-label="New rate per kg" /></label>
         <label class="rv-field"><span>Rate from</span><input type="date" value={rateDate} min={minDate || undefined} max={now} onInput={(e) => setRateDate(e.currentTarget.value)} aria-label="Rate from" /></label>
       </div>
       <div class="row-sub">{movesLine(item.reach)}</div>
@@ -231,6 +244,7 @@ export function RateReview({ query }) {
     toast(`${entry.yarn.name}: ${lower(entry.text)}`);
   };
   const onUndo = (entry) => setDone((d) => d.filter((x) => x !== entry));
+  const doneNow = done.filter((e) => stillDone(e, idx));
   const rows = (items) => items.map((it) => <ReviewRow key={it.yarn.id} item={it} days={days} allowed={allowed} onDone={onDone} />);
 
   return (
@@ -256,9 +270,9 @@ export function RateReview({ query }) {
       ) : (
         <Empty title={fabric ? `All yarn rates of ${fabric.name} were checked in the last ${days} days.` : `All yarn rates were checked in the last ${days} days.`} />
       )}
-      {done.length ? (
+      {doneNow.length ? (
         <Section header="Done in this visit" footer="Undo works until you leave this screen. After that, use the yarn page.">
-          {done.map((e) => <DoneRow entry={e} onUndo={onUndo} />)}
+          {doneNow.map((e) => <DoneRow key={e.done.rowId + e.done.kind} entry={e} onUndo={onUndo} />)}
         </Section>
       ) : null}
       {list.noRate.length ? (

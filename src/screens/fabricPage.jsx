@@ -61,6 +61,9 @@ export function fabricView(fabric, idx) {
   const mfig = fabricFigures(master, fabric, midx);
   const fig = tried ? fabricFigures(calc, fabric, idx, mfig.main ? mfig.main.unit.id : null) : mfig;
   // the master figure for the same unit and loom width, so a change is measured on like for like
+  // Only the 280 cm RPM is being tried: the loom figure shown is the one that moves
+  const wideOnly = calc.rpmTempDp && !calc.rpmTempSp && fig.main ? fig.main.looms.find((l) => l.value !== null && l.loom && l.loom.rpmField === 'loom_rpm_dp') : null;
+  if (wideOnly) fig.loom = wideOnly;
   const sameLoom = fig.loom ? [...mfig.units, mfig.main].filter((u) => u && u.unit.id === fig.main.unit.id).flatMap((u) => u.looms).find((l) => l.width === fig.loom.width) : null;
   return { fabric, idx, calc, master, sources, tried, ...fig, loomMaster: sameLoom ? sameLoom.value : null, profit: fig.main && !fig.assumed ? fig.main.profit.profitPerPick : null, profitMaster: mfig.main && !mfig.assumed ? mfig.main.profit.profitPerPick : null };
 }
@@ -180,7 +183,8 @@ const unitTag = ({ main, assumed }) => (main && !assumed ? `, ${shortUnit(main.u
 const loomTag = ({ main, assumed, loom }) => (loom ? `, ${fmt.int(loom.width)} cm${assumed ? ` at ${shortUnit(main.unit.name)}` : ''}` : '');
 // The green bar under Costing, Construction and Production (and Overview while something is tried).
 function DockFigures(x) {
-  const { calc, master, main, loom, loomMaster, profit, profitMaster, tried } = x;
+  const { calc, master, loom, loomMaster, profit, profitMaster, tried } = x;
+  const wide280 = loom && calc.rpmTempDp && !calc.rpmTempSp;
   return (
     <>
       {tried ? <p class="what">Trying {triedList(x).map((c) => `${c.label} ${c.to}`).join(', ')}</p> : null}
@@ -188,7 +192,7 @@ function DockFigures(x) {
         <div><small>₹ per pick</small><b>{fp(calc.realisationNetPerPick)}</b>{tried && calc.realisationNetPerPick !== null && master.realisationNetPerPick !== null ? <Delta v={calc.realisationNetPerPick - master.realisationNetPerPick} /> : null}</div>
         <div><small>Sale rate</small><b>{calc.price === null ? '—' : fr(calc.price, calc.price >= 1000 ? 0 : 2)}</b>{calc.priceTemp && calc.masterPrice !== null ? <Delta v={calc.price - calc.masterPrice} f={(v) => signedRs(v, 2)} /> : null}</div>
         <div><small>Profit{unitTag(x)}</small><b>{fmt.signedPick(profit)}</b>{tried && profit !== null && profitMaster !== null ? <Delta v={profit - profitMaster} /> : null}</div>
-        <div><small>Loom a day</small><b>{loom ? fr(loom.value, 0) : '—'}</b>{tried && loom && loomMaster !== null ? <Delta v={Math.round(loom.value - loomMaster)} f={(v) => signedRs(v)} /> : null}</div>
+        <div><small>{wide280 ? `Loom, ${fmt.int(loom.width)} cm` : 'Loom a day'}</small><b>{loom ? fr(loom.value, 0) : '—'}</b>{tried && loom && loomMaster !== null ? <Delta v={Math.round(loom.value - loomMaster)} f={(v) => signedRs(v)} /> : null}</div>
       </div>
       {tried ? <TryButtons {...x} /> : null}
     </>
@@ -299,6 +303,21 @@ function Overview(x) {
   const [sheet, setSheet] = useState(null); // 'rs' | unit id
   const [busy, setBusy] = useState(false);
   const id = fabric.id;
+  // Copying and deleting wait for the Sheet, which can take some seconds: the row says so and a second tap does nothing.
+  // Whoever has moved on to another screen by then stays there.
+  const [doing, setDoing] = useState('');
+  const here = useRef(true);
+  useEffect(() => () => { here.current = false; }, []);
+  const act = async (what, fn) => {
+    if (doing) return;
+    setDoing(what);
+    try {
+      await fn(() => here.current);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+    setDoing('');
+  };
   const settle = async (useSheet) => {
     setBusy(true);
     try {
@@ -343,25 +362,19 @@ function Overview(x) {
       </Section>
       <Section header="More">
         <Row lead={<Icon.share size={20} />} label="Share this fabric" chevron onClick={x.onShare} />
-        <Row lead={<Icon.copy size={20} />} label="Duplicate" sub="as it is" chevron onClick={async () => {
-          try {
-            const nid = await duplicateFabric(id);
-            go(`/fabric/${nid}/edit`);
-          } catch (e) {
-            toast(e.message, 'error');
-          }
-        }} />
+        <Row lead={<Icon.copy size={20} />} label="Duplicate" sub={doing === 'copy' ? 'Copying…' : 'as it is'} value={doing === 'copy' ? <span class="spinner" /> : undefined} chevron={doing !== 'copy'} onClick={() => act('copy', async (still) => {
+          const nid = await duplicateFabric(id);
+          if (still()) go(`/fabric/${nid}/edit?copy=1`);
+        })} />
         <Row lead={<Icon.copy size={20} />} label="Duplicate for new RS" sub="ends and sale rate scale with the reed space" chevron onClick={() => setSheet('rs')} />
-        <button type="button" class="row danger" onClick={async () => {
+        <button type="button" class="row danger" disabled={!!doing} onClick={async () => {
           const ok = await askConfirm({ title: `Delete ${fabric.name}?`, text: canChat() ? 'It goes for everyone, with its yarn lines, unit links, beam lengths, sale rates and photos. The owner can restore it from Settings → Chatbot → Recently deleted for 30 days.' : 'This removes it from the Sheet for everyone, with its yarn lines, unit links, beam lengths and photos.', yes: `Delete ${fabric.name}`, danger: true });
           if (!ok) return;
-          try {
+          act('delete', async (still) => {
             await deleteFabric(id);
-            replace('/fabrics');
-          } catch (e) {
-            toast(e.message, 'error');
-          }
-        }}><Icon.trash size={20} /><span class="row-main">Delete fabric</span></button>
+            if (still() || location.hash.startsWith(`#/fabric/${id}`)) replace('/fabrics'); // also from its Costing, opened meanwhile
+          });
+        }}>{doing === 'delete' ? <span class="spinner" /> : <Icon.trash size={20} />}<span class="row-main">{doing === 'delete' ? 'Deleting…' : 'Delete fabric'}</span></button>
       </Section>
       <RsDuplicate id={id} fabric={fabric} open={sheet === 'rs'} onClose={() => setSheet(null)} />
       <UnitSheet u={units.find((u) => u.unit.id === sheet) || null} {...x} onClose={() => setSheet(null)} />
@@ -554,7 +567,7 @@ function Production(x) {
     <>
       {assumed ? <Fixes items={[{ t: `Not assigned to any unit. These figures are for ${unit.name}.`, a: 'Choose', run: () => openFix({ kind: 'units', id: fabric.id }) }]} /> : null}
       {list.length > 1 ? (
-        <div class="unitseg">{!x.wide && list.map((u) => u.name).join('').length > 24
+        <div class="unitseg">{!namesFit(list.map((u) => u.name), x.wide)
           ? <Pick label="Unit" value={unit.id} options={list.map((u) => ({ value: u.id, label: u.name }))} onChange={setPick} />
           : <Segmented label="Unit" value={unit.id} options={list.map((u) => ({ value: u.id, label: u.name }))} onChange={setPick} />}</div>
       ) : null}
@@ -564,6 +577,12 @@ function Production(x) {
     </>
   );
 }
+
+// Unit names side by side only where each can be read in full; else a drop-down (on a small laptop as on the phone).
+export const namesFit = (names, wide) => {
+  const n = names.join('').length;
+  return wide ? n * 8.5 + names.length * 28 <= window.innerWidth - 700 : n <= 24;
+};
 
 function LoomBlock({ b, fabric, calc }) {
   const { w, r, looms, groups } = b;
@@ -651,7 +670,8 @@ export function RsDuplicate({ id, fabric, open, onClose }) {
   const [rsIn, setRsIn] = useState('');
   const [priceIn, setPriceIn] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setRsIn(''); setPriceIn(''); } }, [open]);
+  const here = useRef(false); // the pop-up closed while the copy was being made: he stays where he is (1.49.2)
+  useEffect(() => { if (open) { setRsIn(''); setPriceIn(''); } here.current = open; return () => { here.current = false; }; }, [open]);
   const oldRs = num(fabric.reed_space_in);
   const newRs = num(rsIn);
   const price = num(priceIn);
@@ -662,8 +682,7 @@ export function RsDuplicate({ id, fabric, open, onClose }) {
     setBusy(true);
     try {
       const nid = await duplicateForRs(id, newRs, price);
-      onClose();
-      go(`/fabric/${nid}`);
+      if (here.current) { onClose(); go(`/fabric/${nid}`); }
     } catch (e) {
       toast(e.message, 'error');
     }

@@ -1,7 +1,7 @@
 // Planning sheet photo → working plan. Opened from the TFO planner. Reads the photo on the phone (no upload),
 // shows every row with what it matched, asks only where unsure, lets you pick the RPM per row
 // (sheet speed, target speed, master or typed) and puts the looms into the working plan.
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fabricLabel, fmt, num } from '../calc.js';
 import { groupLabel, masterLoomRpm, qualityReeds } from '../planner.js';
 import { reedCount, snapReed, stockByWidth } from '../reeds.js';
@@ -438,7 +438,7 @@ function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad,
                   ))}
                 </div>
                 {r.source === 'manual' ? (
-                  <input class={`pbox imp-num ${r.check.error ? 'need' : ''}`} type="text" inputmode="numeric" placeholder="RPM" aria-label={`RPM ${row.r.name}`} value={rpmState.manual ?? ''} onInput={(e) => onRpm({ manual: e.currentTarget.value })} autofocus />
+                  <TypeBox bad={r.check.error} ph="RPM" label={`RPM ${row.r.name}`} value={rpmState.manual ?? ''} onInput={(v) => onRpm({ manual: v })} />
                 ) : null}
                 {r.check.error ? <div class="imp-err">{r.check.error}</div> : null}
                 {r.check.warnings.map((w) => <div class="imp-warn">{w}</div>)}
@@ -463,6 +463,13 @@ function ImportRow({ row, pixels, list, groups, q, skipped, loomsText, loomsBad,
   );
 }
 
+// The box under Type: takes the cursor as it appears. The autofocus attribute works only once per page load.
+function TypeBox({ bad, ph, label, value, onInput }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => { if (ref.current) ref.current.focus(); }, []);
+  return <input ref={ref} class={`pbox imp-num ${bad ? 'need' : ''}`} type="text" inputmode="numeric" placeholder={ph} aria-label={label} value={value} onInput={(e) => onInput(e.currentTarget.value)} />;
+}
+
 // The Reed line of one import row (1.43.0): Sheet / Master / Type, like the RPM.
 function ReedLine({ row, pixels, rd, groups, onReed }) {
   const opts = [
@@ -484,7 +491,7 @@ function ReedLine({ row, pixels, rd, groups, onReed }) {
           ))}
         </div>
         {rd.source === 'manual' ? (
-          <input class={`pbox imp-num ${rd.typedBad ? 'need' : ''}`} type="text" inputmode="numeric" placeholder="Reed count" aria-label={`Reed count ${row.r.name}`} value={rd.typed} onInput={(e) => onReed({ manual: e.currentTarget.value })} autofocus />
+          <TypeBox bad={rd.typedBad} ph="Reed count" label={`Reed count ${row.r.name}`} value={rd.typed} onInput={(v) => onReed({ manual: v })} />
         ) : null}
         {rd.typedBad ? <div class="imp-warn">A reed count is a whole number from 20 to 200. Until then {fallback}.</div> : null}
         {rd.source === 'sheet' && rd.snap && rd.snap.amber ? <div class="imp-warn">{rd.snap.note} <Crop pixels={pixels} rect={row.r.rect.reed} h={22} /></div> : null}

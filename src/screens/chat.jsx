@@ -3,13 +3,13 @@
 // (src/chat/resolver.js) matches, checks and builds the cards; nothing is written without a tap on a card (I1).
 // Loaded only when the page is opened; an error inside it shows "Chat had a problem" and leaves the rest alone (I9).
 import { Component } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { askAi, aiMeta, canAsk, canChat, canWarpJob, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, questionDeleted, questionLog, reviewDaysNow, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { askAi, aiMeta, canAsk, canChat, canWarpJob, chatCommit, chatDeleteItem, chatNamesNow, chatReeds, chatRestoreItem, fabricOps, getIndex, isOwner, listDeleted, loadChatNames, noteChatDraft, questionDeleted, questionLog, reviewDaysNow, saveChatNames, sync, todayIst, toast, useStore, yarnOps, refresh } from '../store.js';
 import { go } from '../router.js';
-import { scroller } from '../scroller.js';
+import { scroller, scrollToEl } from '../scroller.js';
 import { canReadClipboard, pictureInPaste, pictureOnClipboard } from '../pastePicture.js';
 import { askConfirm } from '../confirm.js';
-import { Button, Compose, Icon, IconButton, NavBar, Page, Row, Section, Segmented, TextButton } from '../ui.jsx';
+import { Button, Compose, Empty, Icon, IconButton, NavBar, Page, Row, Section, Segmented, TextButton } from '../ui.jsx';
 import { blobs, local } from '../storage.js';
 import { fmt, isTpm, num, tpmYarnName, warpJobText } from '../calc.js';
 import { today } from '../schema.js';
@@ -22,11 +22,14 @@ import { AnswerCard, QuestionSearch } from '../chat/questions/card.jsx';
 import { APP_VERSION } from './settings.jsx';
 import { readText, WARP_JOB_SAY, warpJobOnly, withWarpJobNote } from '../chat/reader.js';
 import { WEAVES, answerDraft, confirmValue, guardProposal, labelOf, newDraft, ratesCardKey, resolve, savePlan, tidy } from '../chat/resolver.js';
+import { addToChanges, answerInWords, namesAnother } from '../chat/followUp.js';
 import { allAmber, compareReadings, ocrWorker, preparePicture, readTablePicture } from '../chat/picture.js';
 import { HelpButton } from './guide.jsx';
 
 const STATE_KEY = 'chat-state';
-export const DRAFT_FLAG = 'fm.chat.draft.v1';
+// the Chatbot on screen now, null while he is on another page: a save that ends after he left closes its draft in the
+// stored chat instead, so the same card is not there again when he comes back (1.49.2)
+let onScreen = null;
 const MENU = [['Add a fabric', 'add-fabric'], ['Edit a fabric', 'edit-fabric'], ['Add a yarn', 'add-yarn'], ['Change a yarn rate', 'rate']];
 
 // ---------- the page ----------
@@ -57,6 +60,8 @@ export default ChatPage;
 
 const uid = () => `m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+let half = ''; // a message half typed is still there after a look at another tab (1.49.2)
+
 function Chat() {
   const st = useStore();
   const idx = getIndex();
@@ -66,7 +71,8 @@ function Chat() {
   const [qdraft, setQdraft] = useState(null);
   const [queue, setQueue] = useState([]);
   const [picture, setPicture] = useState(null); // { dataUrl, crops }
-  const [text, setText] = useState('');
+  const [text, setText] = useState(half);
+  half = text;
   const [busy, setBusy] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [aliases, setAliases] = useState(chatNamesNow());
@@ -75,6 +81,8 @@ function Chat() {
   const fileRef = useRef(null);
   const inputRef = useRef(null);
   // the text box grows with the message and shrinks back once it is sent
+  const fitText = () => { const t = inputRef.current; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; };
+  useEffect(() => { if (inputRef.current && text) fitText(); }, []);
   useEffect(() => { const t = inputRef.current; if (t && !text) t.style.height = 'auto'; }, [text]);
   const ai = aiMeta();
   const assistant = canChat() && ai.on;
@@ -100,12 +108,40 @@ function Chat() {
   useEffect(() => {
     if (!loaded) return;
     blobs.set(STATE_KEY, { msgs: msgs.slice(-60), draft, qdraft, queue, picture: picture ? { dataUrl: picture.dataUrl } : null });
-    local.set(DRAFT_FLAG, !!draft);
+    noteChatDraft(!!draft);
   }, [msgs, draft, qdraft, queue, picture, loaded]);
+  // The newest message or card stays in view. A new card taller than the space shows its top, with the line above it,
+  // so its title and first box are not scrolled out of sight (1.49.2).
+  const lastShown = useRef([]);
   useEffect(() => {
-    const b = scroller(); // the newest message or card stays in view
-    if (b && (msgs.length || draft || qdraft || busy)) b.scrollTop = b.scrollHeight;
+    const b = scroller();
+    if (!b || !(msgs.length || draft || qdraft || busy)) return;
+    const now = [msgs.length, draft && draft.answers, qdraft && qdraft.answers];
+    const same = now.every((x, i) => x === lastShown.current[i]);
+    const list = b.querySelector('.chat-list');
+    const card = list && list.lastElementChild;
+    if (!(card && card.matches('.chat-busy'))) lastShown.current = now; // the card comes in once the reading is done
+    const fromTop = card ? b.scrollTop + card.getBoundingClientRect().top - b.getBoundingClientRect().top : 0;
+    if (card && card.matches('.chat-card') && b.scrollHeight - fromTop > b.clientHeight) {
+      if (same) return; // only the Save spinner came or went: his place on the card stays
+      const above = card.previousElementSibling;
+      scrollToEl(above && above.offsetHeight < 140 ? above : card);
+    } else b.scrollTop = b.scrollHeight;
   }, [msgs.length, draft && draft.answers, qdraft && qdraft.answers, busy, attached]);
+  // The phone's keyboard (or a longer message box) takes space from the messages: the newest one stays in view, if it was.
+  useEffect(() => {
+    const b = scroller();
+    if (!b || typeof ResizeObserver === 'undefined') return undefined;
+    let height = b.clientHeight;
+    const seen = new ResizeObserver(() => {
+      const less = height - b.clientHeight;
+      height = b.clientHeight;
+      // 140: the tab bar hides first, which pulls the messages down a little, before the keyboard takes its space
+      if (less > 0 && document.activeElement === inputRef.current && b.scrollHeight - b.scrollTop - b.clientHeight - less < 140) b.scrollTop = b.scrollHeight;
+    });
+    seen.observe(b);
+    return () => seen.disconnect();
+  }, []);
 
   const ctx = { idx, aliases, owner: isOwner(), deletesOff: !ai.deletes, now: today(), todayIst, warpJobs: canWarpJob(), lastUnits: local.get('fm.chat.units.v1', []) || [] };
   const add = (m) => setMsgs((list) => [...list, { id: uid(), ...m }]);
@@ -191,7 +227,7 @@ function Chat() {
     try {
       attach(await pictureOnClipboard());
     } catch (e) {
-      toast(e.message, 'error');
+      say(e.message, 'info'); // it says what to do next, so it stays on the screen
     }
   }
   const sendNow = () => send(text, attached && attached.file);
@@ -221,6 +257,8 @@ function Chat() {
 
   async function readMessage(message, pic, { basic = false } = {}) {
     if (!pic && warpJobOnly(message)) { say(WARP_JOB_SAY, 'info'); return; }
+    const answered = pic ? null : answerInWords(draft, message, idx, { basic: basic || !assistant });
+    if (answered) { setDraft(answered); return; }
     setBusy(basic ? 'reading' : 'ai');
     try {
       if (!assistant || basic) {
@@ -308,8 +346,10 @@ function Chat() {
     setQdraft(null);
     if (g.note) say(g.note, 'info');
     // A draft stays open unless he says to drop it: a new request of another kind asks first
-    const startsNew = p.action !== 'draft' && p.action !== 'restore';
-    if (draft && startsNew && !(await askConfirm({ title: 'Drop the open draft?', text: `The draft "${draftLabel(draft)}" is open. Start this instead? Nothing has been written.`, yes: 'Drop it and start this', danger: true }))) { say('Kept the open draft.', 'info'); return; }
+    const startsNew = !!draft && p.action !== 'restore' && (p.action !== 'draft' || namesAnother(draft, p.changes, idx));
+    const waiting = draft && (draft.raw._pickFabric || draft.raw._pickYarn); // the menu's question: nothing to lose yet
+    if (startsNew && !waiting && !(await askConfirm({ title: 'Drop the open draft?', text: `The draft "${draftLabel(draft)}" is open. Start this instead? Nothing has been written.`, yes: 'Drop it and start this', danger: true }))) { say('Kept the open draft.', 'info'); return; }
+    if (startsNew) { setDraft(null); setPicture(null); }
     if (p.say && source === 'ai' && p.action !== 'draft') say(p.say);
     if (p.action === 'fabric' && p.fabrics.length) {
       let amber = {};
@@ -317,9 +357,9 @@ function Chat() {
       startFabric(p.fabrics, source, amber, null, p.unsure);
       return;
     }
-    if (p.action === 'draft' && draft) { applyDraftChange(p); return; }
+    if (p.action === 'draft' && draft && !startsNew) { applyDraftChange(p); return; }
     // v19 end gate: a short what-if ("Poly Crepe 60 at ₹62") read as an edit asks first; nothing is written either way
-    const wi = !draft ? whatIfAsk(p, message || '') : null;
+    const wi = !draft || startsNew ? whatIfAsk(p, message || '') : null;
     if (wi) { add({ role: 'assistant', kind: 'whatif', wi, proposal: p }); return; }
     if (p.action === 'draft' || (p.changes.length && !p.rates.length && !p.changes.every((c) => c.field === 'rate'))) { setDraft(newDraft('changes', { ...p, changes: p.changes })); return; }
     if (p.action === 'rates' || p.rates.length || (p.changes.length && p.changes.every((c) => c.field === 'rate'))) { setDraft(newDraft('rates', p)); return; }
@@ -381,7 +421,8 @@ function Chat() {
 
   // A15: a follow-up in words lands in the same labelled box, through the same checks.
   function applyDraftChange(p) {
-    if (!draft || draft.kind !== 'fabric') { say('There is no open draft to change.', 'info'); return; }
+    if (draft.kind === 'changes' && p.changes.length) { setDraft(addToChanges(draft, p.changes, idx)); return; }
+    if (draft.kind !== 'fabric') { say('Answer on the card below, or discard it first. To change something else, type its name with the change, like "make Poly Crepe 60 pick 74".', 'info'); return; }
     let raw = { ...draft.raw };
     const answers = { ...draft.answers };
     for (const c of p.changes) {
@@ -405,11 +446,24 @@ function Chat() {
   const answerMany = (pairs) => setDraft((d) => (d ? pairs.reduce((x, [k, v]) => answerDraft(x, k, v), d) : d));
 
   // ---------- saving (S1–S8) ----------
+  // A save whose answer never came may still have gone in, and "+2" worked out again on the new figure would be added twice
+  // (1.49.2). t: { in: 'fabricsById' or 'yarnsById', id, was, row }; true when the master now holds what that save changed.
+  const rowWentIn = (t) => {
+    const now = t && t.was && getIndex()[t.in][t.id];
+    if (!now) return false;
+    const same = (a, b) => String(a ?? '') === String(b ?? '') || (num(a) !== null && num(a) === num(b));
+    const of = (r, k) => (k === 'name' ? r.base_name ?? r.name : r[k]); // a fabric's name in the app carries its RS
+    const keys = Object.keys(t.row).filter((k) => !/^(?:updated|created|base_name)/.test(k) && !same(of(t.row, k), of(t.was, k)));
+    return keys.length > 0 && keys.every((k) => same(of(now, k), of(t.row, k)));
+  };
+  const savedRow = (t, next) => { const r = getIndex()[t.in][t.id], fab = t.in === 'fabricsById'; done({ role: 'assistant', kind: 'saved', text: `Saved changes to ${fab ? labelOf(r) : r.name}`, link: `/${fab ? 'fabric' : 'yarn'}/${r.id}`, linkText: 'Open it' }, next); };
   async function saveFabricCard(card) {
     setBusy('save');
+    let sent = null;
     try {
       // S1: the light version check; the draft is resolved again on the fresh master
       await sync();
+      if (rowWentIn(draft._sent)) { savedRow(draft._sent); return; }
       const fresh = { ...ctx, idx: getIndex() };
       const again = safeResolve(draft, fresh);
       if (again.type !== 'review') { setDraft({ ...draft }); say('The master changed since you looked. One more question.', 'info'); return; }
@@ -429,22 +483,32 @@ function Chat() {
       // reed rows (1.43.0) go in the same write, made by fixed code from the reed text
       const f = fabricOps(plan.fabric, plan.lines, plan.unitIds, plan.beams, fresh.idx, chatReeds(plan.fabric, fresh.idx), canWarpJob() ? plan.warpJob : undefined);
       ops.push(...f.ops);
+      if (!plan.isNew) sent = { in: 'fabricsById', id: f.id, was: fresh.idx.fabricsById[f.id], row: plan.fabric };
       await chatCommit(ops, plan.expect);
       local.set('fm.chat.units.v1', plan.unitIds);
       await saveChatNames(plan.learn);
       setAliases(chatNamesNow());
       const label = labelOf(getIndex().fabricsById[f.id] || { base_name: plan.fabric.name, name: plan.fabric.name, reed_space_in: plan.fabric.reed_space_in, finish: plan.fabric.finish });
-      add({ role: 'assistant', kind: 'saved', text: plan.isNew ? `Saved: ${label}` : `Saved changes to ${label}`, link: `/fabric/${f.id}`, linkText: 'Open it' });
-      finishDraft();
+      done({ role: 'assistant', kind: 'saved', text: plan.isNew ? `Saved: ${label}` : `Saved changes to ${label}`, link: `/fabric/${f.id}`, linkText: 'Open it' });
     } catch (e) {
       if (e.code === 'timeout' || /No connection/.test(e.message || '')) {
         // S4, S6: after a timeout the master is reloaded and the draft's fabric looked for
         try { await refresh(); } catch { /* still offline */ }
-        if (getIndex().fabricsById[draft.ids.fabric]) { add({ role: 'assistant', kind: 'saved', text: 'Saved.', link: `/fabric/${draft.ids.fabric}`, linkText: 'Open it' }); finishDraft(); return; }
+        if (getIndex().fabricsById[draft.ids.fabric]) { done({ role: 'assistant', kind: 'saved', text: 'Saved.', link: `/fabric/${draft.ids.fabric}`, linkText: 'Open it' }); return; }
+        if (rowWentIn(sent)) { savedRow(sent); return; }
+        if (sent) setDraft({ ...draft, _sent: sent }); // looked for again at the next Save
         say(`${e.message} The draft is kept: tap Save again when the signal is back.`, 'info');
         return;
       }
-      if (/Changed on another device|already in the master|no longer exists/.test(e.message || '')) { say(`${e.message}`, 'info'); try { await refresh(); } catch { /* offline */ } setDraft({ ...draft, _bump: Date.now() }); return; }
+      if (/Changed on another device|already in the master|no longer exists/.test(e.message || '')) {
+        try { await refresh(); } catch { /* offline */ }
+        // the save had gone in and only its answer was lost (or someone made the same change): nothing is left to save
+        const now = safeResolve(draft, { ...ctx, idx: getIndex() });
+        if (now.type === 'review' && now.card.nothing && now.card.target) { done({ role: 'assistant', kind: 'saved', text: `${labelOf(now.card.target)} has these changes`, link: `/fabric/${now.card.target.id}`, linkText: 'Open it' }); return; }
+        say(`${e.message}`, 'info');
+        setDraft({ ...draft, _bump: Date.now() });
+        return;
+      }
       toast(e.message, 'error');
     } finally {
       setBusy('');
@@ -453,13 +517,17 @@ function Chat() {
 
   async function saveRatesCard(card) {
     setBusy('save');
+    const rows = card.rows.filter((r) => r.yarn && r.ticked);
+    const saved = (list = rows) => done({ role: 'assistant', kind: 'saved', text: list.length === 1 ? `Saved: ${list[0].yarn.name} ${fmt.rate(list[0].to)} from ${fmt.date(list[0].date)}` : `Saved ${list.length} yarn rates`, link: list.length === 1 ? `/yarn/${list[0].yarn.id}` : '/yarns', linkText: 'Open' });
+    // these rates are in the Sheet: a save went in and only its answer was lost, so another Save would add a "+5" twice
+    const wentIn = (list) => { const now = getIndex().ratesByYarn; return list.every((r) => (now[r.yarn.id] || []).some((x) => String(x.effective_date || '').slice(0, 10) === r.date && Math.abs(num(x.rate) - r.to) < 0.005)); };
     try {
       await sync();
+      if (draft._sent && wentIn(draft._sent)) { saved(draft._sent); return; }
       const fresh = getIndex();
       // S1: the card is worked out again on the fresh master; if anything it showed would differ, it is shown again
       const again = safeResolve(draft, { ...ctx, idx: fresh });
       if (again.type !== 'review' || ratesCardKey(again.card) !== ratesCardKey(card)) { say('The master changed meanwhile. Look at the card again.', 'info'); setDraft({ ...draft, _bump: Date.now() }); return; }
-      const rows = card.rows.filter((r) => r.yarn && r.ticked);
       const ops = [];
       for (const r of rows) {
         const existing = (fresh.ratesByYarn[r.yarn.id] || []).find((x) => String(x.effective_date || '').slice(0, 10) === r.date);
@@ -467,9 +535,22 @@ function Chat() {
       }
       // S10: the yarn's last-edited time as the card saw it
       await chatCommit(ops, rows.map((r) => ({ table: 'Yarns', id: r.yarn.id, updated_at: r.updatedAt || '' })));
-      add({ role: 'assistant', kind: 'saved', text: rows.length === 1 ? `Saved: ${rows[0].yarn.name} ${fmt.rate(rows[0].to)} from ${fmt.date(rows[0].date)}` : `Saved ${rows.length} yarn rates`, link: rows.length === 1 ? `/yarn/${rows[0].yarn.id}` : '/yarns', linkText: 'Open' });
-      finishDraft();
+      saved();
     } catch (e) {
+      if (/Changed on another device/.test(e.message || '')) {
+        try { await refresh(); } catch { /* offline */ }
+        if (wentIn(rows)) { saved(); return; }
+        say(`${e.message}`, 'info');
+        setDraft({ ...draft, _bump: Date.now() });
+        return;
+      }
+      if (e.code === 'timeout' || /No connection/.test(e.message || '')) {
+        try { await refresh(); } catch { /* still offline */ }
+        if (wentIn(rows)) { saved(); return; }
+        setDraft({ ...draft, _sent: rows }); // looked for again at the next Save
+        say(`${e.message} The draft is kept: tap Save again when the signal is back.`, 'info');
+        return;
+      }
       toast(e.message, 'error');
     } finally {
       setBusy('');
@@ -478,8 +559,10 @@ function Chat() {
 
   async function saveYarnCard(card) {
     setBusy('save');
+    let sent = null;
     try {
       await sync();
+      if (rowWentIn(draft._sent)) { savedRow(draft._sent, card.ratesDraft); return; }
       const fresh = getIndex();
       const ops = [];
       let expect = [];
@@ -496,16 +579,30 @@ function Chat() {
       } else {
         const y = { ...fresh.yarnsById[card.yarn.id] };
         for (const r of card.rows) if (r.ticked) y[r.col] = r.to;
+        sent = { in: 'yarnsById', id: y.id, was: fresh.yarnsById[y.id], row: y };
         ops.push({ op: 'upsert', table: 'Yarns', rows: [y] });
         id = y.id;
         expect = card.expect;
       }
       await chatCommit(ops, expect);
       const name = (getIndex().yarnsById[id] || {}).name || card.yarn.name;
-      add({ role: 'assistant', kind: 'saved', text: card.kind === 'yarn-new' ? `Saved: ${name}` : `Saved changes to ${name}`, link: `/yarn/${id}`, linkText: 'Open it' });
-      if (card.ratesDraft) setDraft(card.ratesDraft);
-      else finishDraft();
+      done({ role: 'assistant', kind: 'saved', text: card.kind === 'yarn-new' ? `Saved: ${name}` : `Saved changes to ${name}`, link: `/yarn/${id}`, linkText: 'Open it' }, card.ratesDraft);
     } catch (e) {
+      if (card.kind === 'yarn-edit' && /Changed on another device/.test(e.message || '')) {
+        try { await refresh(); } catch { /* offline */ }
+        const y = getIndex().yarnsById[card.yarn.id];
+        if (y && card.rows.filter((r) => r.ticked).every((r) => String(y[r.col] ?? '') === String(r.to ?? ''))) { done({ role: 'assistant', kind: 'saved', text: `${y.name} has these changes`, link: `/yarn/${y.id}`, linkText: 'Open it' }, card.ratesDraft); return; }
+        say(`${e.message}`, 'info');
+        setDraft({ ...draft, _bump: Date.now() });
+        return;
+      }
+      if (sent && (e.code === 'timeout' || /No connection/.test(e.message || ''))) {
+        try { await refresh(); } catch { /* still offline */ }
+        if (rowWentIn(sent)) { savedRow(sent, card.ratesDraft); return; }
+        setDraft({ ...draft, _sent: sent });
+        say(`${e.message} The draft is kept: tap Save again when the signal is back.`, 'info');
+        return;
+      }
       toast(e.message, 'error');
     } finally {
       setBusy('');
@@ -516,8 +613,7 @@ function Chat() {
     setBusy('save');
     try {
       const r = await chatDeleteItem({ kind: card.what, id: card.item.id, name: typed, updatedAt: card.updatedAt, deleteId: card.deleteId });
-      add({ role: 'assistant', kind: 'deleted', text: `Deleted ${r.label || card.label}.`, deleteId: card.deleteId });
-      finishDraft();
+      done({ role: 'assistant', kind: 'deleted', text: `Deleted ${r.label || card.label}.`, deleteId: card.deleteId });
     } catch (e) {
       if (/changed since you looked/.test(e.message || '')) { say(e.message, 'info'); try { await refresh(); } catch { /* offline */ } setDraft({ ...draft, _bump: Date.now() }); return; }
       toast(e.message, 'error');
@@ -568,14 +664,32 @@ function Chat() {
     }
   }
 
-  function finishDraft() {
+  function finishDraft(next) {
+    const s = nextDraft({ draft, queue }, next);
     setPicture(null);
-    if (queue.length) {
-      const [next, ...rest] = queue;
-      setQueue(rest);
-      setDraft(newDraft('fabric', next.raw, { source: next.source, amberFields: {}, index: (draft && draft.index ? draft.index : 1) + 1, total: draft && draft.total ? draft.total : rest.length + 1 }));
-    } else setDraft(null);
+    setQueue(s.queue);
+    setDraft(s.draft);
   }
+
+  // A save went in: its message, and its card closes. After he left the page this lands in the chat on screen now (he
+  // came back meanwhile), or in the stored one.
+  async function done(message, next) {
+    const m = { id: uid(), ...message };
+    if (onScreen === here || (!onScreen && !loaded)) { setMsgs((list) => [...list, m]); finishDraft(next); return; }
+    if (onScreen) { onScreen.current(draft.id, m, next); return; }
+    const s = await blobs.get(STATE_KEY);
+    if (!s || typeof s !== 'object') return;
+    const closed = s.draft && s.draft.id === draft.id ? { ...nextDraft(s, next), picture: null } : {};
+    await blobs.set(STATE_KEY, { ...s, msgs: [...(s.msgs || []), m].slice(-60), ...closed });
+    if ('draft' in closed) noteChatDraft(!!closed.draft);
+  }
+  const here = useRef(null);
+  here.current = (id, m, next) => { setMsgs((list) => [...list, m]); if (draft && draft.id === id) finishDraft(next); };
+  useLayoutEffect(() => { // not useEffect: its clean-up runs a moment after the page has gone
+    if (!loaded) return undefined;
+    onScreen = here;
+    return () => { if (onScreen === here) onScreen = null; };
+  }, [loaded]);
 
   async function startOver() {
     if (!draft && !qdraft && !msgs.length) return;
@@ -588,11 +702,11 @@ function Chat() {
     setMsgs([]);
     setFailed(null);
     await blobs.remove(STATE_KEY);
-    local.set(DRAFT_FLAG, false);
+    noteChatDraft(false);
   }
 
   function openEditor() {
-    if (draft && draft.kind === 'fabric' && step && step.type === 'review' && step.card.mode === 'edit') go(`/fabric/${step.card.target.id}/edit`);
+    if (draft && step && step.type === 'review' && step.card.mode === 'edit') go(`/fabric/${step.card.target.id}/edit`);
     else if (draft && draft.kind === 'fabric' && step && step.type === 'review') { local.set('fm.chat.prefill.v1', prefillFor(step.card)); go('/fabric/new'); }
     else go('/fabric/new');
   }
@@ -604,6 +718,15 @@ function Chat() {
     if (id === 'rate') add({ role: 'assistant', kind: 'pick', title: 'Which yarn?', kinds: ['yarn'] });
   };
 
+  // nothing loaded yet and no copy on this device: the script's version is not known, so it is not called old (1.49.2)
+  if (!canChat() && !(st.meta && st.meta.backend) && (st.status.loading || st.status.error)) {
+    return (
+      <Page>
+        <NavBar large title="Chatbot" />
+        <Empty title={st.status.error ? 'The Chatbot could not open' : 'Loading…'} text={st.status.error || ''} />
+      </Page>
+    );
+  }
   if (!canChat()) {
     return (
       <Page>
@@ -630,7 +753,7 @@ function Chat() {
             <p class="chat-hint">“Poly Crepe 60, warp 75D polyester fdy 6000 ends, RS 60, weft 30s viscose, pick 72” · “make Poly Crepe 60 pick 74” · “30s viscose is 190 from 5 Dec” · “delete Test yarn”{canAsk() ? ' · “realisation of Poly Crepe 60”' : ''}</p>
           </div>
         ) : null}
-        {msgs.map((m) => <Bubble m={m} ctx={ctx} onAsk={askDirect} onWhatIf={(choice) => whatIfPick(m, choice)} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [{ yarn: x.item.name, rate: '', date: '' }], changes: [] })); }} />)}
+        {msgs.map((m) => <Bubble m={m} ctx={ctx} onAsk={askDirect} onWhatIf={(choice) => whatIfPick(m, choice)} onUndo={() => undoDelete(m)} onRestore={(d) => restoreOne(m, d)} onMenu={menu} onPick={(x) => { if (x.kind === 'fabric') setDraft(newDraft('changes', { changes: [], _pickFabric: x.item.id })); else setDraft(newDraft('rates', { rates: [], changes: [], _pickYarn: x.item.id })); }} />)}
         {failed ? (
           <div class="chat-card">
             <div class="chat-card-title">The assistant could not read that</div>
@@ -643,7 +766,7 @@ function Chat() {
           </div>
         ) : null}
         {qdraft && qstep && qstep.type === 'question' ? <Question q={qstep} draft={qdraft} ctx={{ ...ctx, idx: qctx.mi }} busy={busy} onAnswer={(id, v) => setQdraft((d) => (d ? answerQ(d, id, v) : d))} onAnswerMany={(pairs) => setQdraft((d) => (d ? pairs.reduce((x, [k, v]) => answerQ(x, k, v), d) : d))} onDiscard={() => setQdraft(null)} onConfirm={() => {}} onTick={() => {}} onDraft={() => {}} /> : null}
-        {draft && step ? <StepCard step={step} draft={draft} ctx={ctx} picture={picture} busy={busy} onAnswer={answer} onAnswerMany={answerMany} onTick={(key, v) => setDraft({ ...draft, ticks: { ...(draft.ticks || {}), [key]: v } })} onConfirm={(key) => setDraft(confirmValue(draft, key))} onSave={(card) => (card.kind === 'rates' ? saveRatesCard(card) : card.kind === 'yarn-new' || card.kind === 'yarn-edit' ? saveYarnCard(card) : saveFabricCard(card))} onDelete={doDelete} onDiscard={finishDraft} onEditor={openEditor} onDraft={setDraft} /> : null}
+        {draft && step ? <StepCard step={step} draft={draft} ctx={ctx} picture={picture} busy={busy} onAnswer={answer} onAnswerMany={answerMany} onTick={(key, v) => setDraft({ ...draft, ticks: { ...(draft.ticks || {}), [key]: v } })} onConfirm={(key) => setDraft(confirmValue(draft, key))} onSave={(card) => (card.kind === 'rates' ? saveRatesCard(card) : card.kind === 'yarn-new' || card.kind === 'yarn-edit' ? saveYarnCard(card) : saveFabricCard(card))} onDelete={doDelete} onDiscard={() => finishDraft()} onEditor={openEditor} onDraft={setDraft} /> : null}
         {busy && busy !== 'save' ? <div class="chat-busy"><span class="spinner" aria-hidden="true" /> {busy === 'ai' ? 'Reading…' : busy === 'ai2' ? 'Second reading…' : busy === 'ocr' ? 'Reading the table…' : busy === 'picture' ? 'Preparing the picture…' : busy === 'log' ? 'Reading the change log…' : 'Reading…'}</div> : null}
       </div>
       <Compose>
@@ -657,7 +780,7 @@ function Chat() {
         <input ref={fileRef} type="file" accept="image/*" style="display:none" onChange={(e) => { const f = e.currentTarget.files && e.currentTarget.files[0]; e.currentTarget.value = ''; if (f) send(text, f); }} />
         <IconButton label="Send a picture" onClick={() => { if (!picturesOff() && fileRef.current) fileRef.current.click(); }} disabled={!!busy}><Icon.camera /></IconButton>
         {canReadClipboard() ? <IconButton label="Paste a picture" onClick={pasteButton} disabled={!!busy}><Icon.paste /></IconButton> : null}
-        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft || (qstep && qstep.type === 'question') ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendNow(); } }} />
+        <textarea ref={inputRef} class="chat-input" rows={1} value={text} placeholder={draft || (qstep && qstep.type === 'question') ? 'Answer here' : 'Type here'} aria-label="Message" onInput={(e) => { setText(e.currentTarget.value); fitText(); }} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendNow(); } }} />
         <Button onClick={sendNow} disabled={!!busy || (!text.trim() && !attached)}>Send</Button>
       </Compose>
     </Page>
@@ -680,10 +803,23 @@ function safeResolve(draft, ctx) {
       if (!f) return { type: 'done' };
       return { type: 'question', id: 'fields', kind: 'info', title: `What to change on ${labelOf(f)}?`, text: 'Type it, e.g. "pick 74" or "weft 30s viscose".', link: `/fabric/${f.id}/edit`, linkText: 'Open the editor' };
     }
+    if (draft.kind === 'rates' && draft.raw._pickYarn) {
+      const y = ctx.idx.yarnsById[draft.raw._pickYarn];
+      if (!y) return { type: 'done' };
+      const now = (ctx.idx.ratesByYarn[y.id] || [])[0];
+      return { type: 'question', id: 'rate', kind: 'info', title: `New rate for ${y.name}?`, text: `${now ? `It is ${fmt.rate(num(now.rate))} now. ` : ''}Type it, e.g. "190" or "190 from 5 Dec".`, link: `/yarn/${y.id}`, linkText: 'Open the yarn page' };
+    }
     return resolve(draft, ctx);
   } catch (e) {
     return { type: 'question', id: 'broken', kind: 'info', title: 'Chat had a problem with this draft.', text: String(e && e.message), broken: true };
   }
+}
+
+// The draft after this one: one it leads to (a new yarn's rates), else the next quality of the same message, else none.
+function nextDraft({ draft, queue = [] }, lead) {
+  if (lead || !queue.length) return { draft: lead || null, queue };
+  const [next, ...rest] = queue;
+  return { queue: rest, draft: newDraft('fabric', next.raw, { source: next.source, amberFields: {}, index: (draft && draft.index ? draft.index : 1) + 1, total: draft && draft.total ? draft.total : rest.length + 1 }) };
 }
 
 // A2: the draft the AI may see, cut to its fields (the backend cuts it again).
@@ -728,7 +864,7 @@ function Bubble({ m, onUndo, onRestore, onMenu, onPick, onAsk, onWhatIf, ctx }) 
     return (
       <div class="chat-card">
         <div class="chat-card-title">Recently deleted</div>
-        {m.items.map((d) => <Row label={d.name} sub={`${d.kind} · ${d.when.slice(0, 10)} · ${d.who}`} value={m.done === d.deleteId ? 'Restored' : undefined} onClick={m.done ? undefined : () => onRestore(d)} chevron={!m.done} />)}
+        {m.items.map((d) => <Row label={d.name} sub={`${d.kind} · ${fmt.date(d.when)} · ${d.who}`} value={m.done === d.deleteId ? 'Restored' : undefined} onClick={m.done ? undefined : () => onRestore(d)} chevron={!m.done} />)}
       </div>
     );
   }
@@ -1030,7 +1166,7 @@ function ReviewCard(props) {
             <label class="row field"><span class="row-label">Type the name</span><span class="field-input"><input value={typed} placeholder={card.label} aria-label="Type the name to delete" onInput={(e) => setTyped(e.currentTarget.value)} /></span></label>
             <div class="chat-btns">
               <Button kind="danger-fill" disabled={!ok || !!busy} busy={busy === 'save'} onClick={() => onDelete(card, typed)}>Delete {card.label}</Button>
-              <Button kind="secondary" onClick={onDiscard}>Cancel</Button>
+              <Button kind="secondary" onClick={onDiscard} disabled={busy === 'save'}>Cancel</Button>
             </div>
           </>
         )}
@@ -1049,7 +1185,7 @@ function ReviewCard(props) {
         {card.nothing ? <p class="chat-text">Nothing to change.</p> : null}
         <div class="chat-btns">
           <Button onClick={() => onSave(card)} disabled={!card.canSave || !!busy} busy={busy === 'save'}>Save</Button>
-          <Button kind="secondary" onClick={onDiscard}>Discard</Button>
+          <Button kind="secondary" onClick={onDiscard} disabled={busy === 'save'}>Discard</Button>
         </div>
       </div>
     );
@@ -1074,7 +1210,7 @@ function ReviewCard(props) {
         <div class="chat-btns">
           <Button onClick={() => onSave(card)} disabled={!card.canSave || !!busy} busy={busy === 'save'}>Save</Button>
           <Button kind="secondary" onClick={() => go(card.kind === 'yarn-edit' ? `/yarn/${y.id}` : '/yarn/new')}>Open the yarn page</Button>
-          <Button kind="secondary" onClick={onDiscard}>Discard</Button>
+          <Button kind="secondary" onClick={onDiscard} disabled={busy === 'save'}>Discard</Button>
         </div>
       </div>
     );
@@ -1121,18 +1257,18 @@ function ReviewCard(props) {
           <Row label="Units" value={unitNames || 'none'} />
         </div>
       )}
-      <div class="group flush-card">
+      {card.warp.length + card.weft.length ? <div class="group flush-card">
         {card.warp.map((l, i) => <><Row label={`Warp: ${l.name}`} sub={l.text && tidy(l.text) !== tidy(l.name) ? `written "${l.text}"` : undefined} value={l.ends !== null && l.ends !== undefined ? `${l.ends} ends` : ''} valueSub={l.isNew ? 'new' : undefined} />{amberOf(l.key)}{amberOf(`${l.key}:ends`)}{crop(`warp:${i}`)}{i === 0 ? amberOf('ends') : null}</>)}
         {card.weft.map((l, i) => <><Row label={`Weft: ${l.name}`} sub={l.text && tidy(l.text) !== tidy(l.name) ? `written "${l.text}"` : undefined} value={l.share !== null && l.share !== undefined ? `${card.weftMode === 'percent' ? `${l.share}%` : card.weftMode === 'picks' ? `${l.share} picks` : `share ${l.share}`}` : ''} valueSub={l.isNew ? 'new' : undefined} />{amberOf(l.key)}{amberOf(`${l.key}:number`)}{crop(`weft:${i}`)}</>)}
-      </div>
+      </div> : null}
       {amberKeys.filter((k) => !shown.has(k)).length ? <div class="group flush-card">{amberKeys.filter((k) => !shown.has(k)).map((k) => <><Row label={amberLabel(k)} value={k === 'warp_job' ? warpJobText(f.warp_job) : String(k in f ? (f[k] ?? '') : '')} />{amberOf(k)}</>)}</div> : null}
       {card.sanity ? <p class="chat-text">{card.sanity}</p> : null}
       {card.notes.map((n) => <p class="chat-text">{n}</p>)}
       {card.notStored.length ? <p class="chat-text">Not stored: {card.notStored.join(' · ')}</p> : null}
       <div class="chat-btns">
         <Button onClick={() => onSave(card)} disabled={!card.canSave || !!busy} busy={busy === 'save'}>Save</Button>
-        <Button kind="secondary" onClick={onEditor}>Open in the full editor</Button>
-        <Button kind="secondary" onClick={onDiscard}>Discard</Button>
+        <Button kind="secondary" onClick={onEditor} disabled={busy === 'save'}>Open in the full editor</Button>
+        <Button kind="secondary" onClick={onDiscard} disabled={busy === 'save'}>Discard</Button>
       </div>
     </div>
   );

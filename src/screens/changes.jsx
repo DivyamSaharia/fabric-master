@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fetchLog, getIndex, useStore } from '../store.js';
 import { go } from '../router.js';
+import { fmt } from '../calc.js';
+import { Pick } from '../parts.jsx';
 import { Empty, Icon, IconButton, NavBar, Page, Row, Section, Segmented, dayText, parseWhen, timeText } from '../ui.jsx';
 
 // "Ishaan changed Natural Crape 67", "Divyam gave access to Ishaan"
@@ -13,6 +15,9 @@ export function entryTitle(e) {
   if (e.type === 'TFO plan') return `${e.who} ${e.action} plan ${e.item}`;
   return `${e.who} ${e.action} ${e.item}`;
 }
+
+// "new rate ₹132 from 2026-10-01" → "new rate ₹132 from 1 Oct 2026"
+export const withDates = (text) => String(text || '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => fmt.date(d) || d);
 
 const PATH = { Fabric: (id) => `/fabric/${id}`, Yarn: (id) => `/yarn/${id}`, Unit: (id) => `/unit/${id}` };
 
@@ -47,6 +52,7 @@ export function Changes({ query = {} }) {
 
   const list = (entries || []).filter((e) => (!ref || e.ref === ref) && (who === 'all' || e.who === who));
   const names = [...new Set((entries || []).map((e) => e.who).filter(Boolean))];
+  const people = [{ value: 'all', label: 'Everyone' }, ...names.map((n) => ({ value: n, label: n }))];
   const days = [];
   for (const e of list) {
     const d = parseWhen(e.when);
@@ -74,7 +80,10 @@ export function Changes({ query = {} }) {
           {names.length > 1 && !ref ? (
             <div class="row clear">
               <div class="fill">
-                <Segmented small label="Show changes by" options={[{ value: 'all', label: 'Everyone' }, ...names.map((n) => ({ value: n, label: n }))]} value={who} onChange={setWho} />
+                {/* names that would be cut to a letter or two on buttons go in a drop-down (1.49.2) */}
+                {names.join('').length > 16
+                  ? <Pick label="Show changes by" lead="By" value={who} options={people} onChange={setWho} />
+                  : <Segmented small label="Show changes by" options={people} value={who} onChange={setWho} />}
               </div>
             </div>
           ) : null}
@@ -90,7 +99,7 @@ export function Changes({ query = {} }) {
                 {g.items.map(({ e, d }) => (
                   <Row
                     label={entryTitle(e)}
-                    sub={e.details || undefined}
+                    sub={withDates(e.details) || undefined}
                     value={d ? timeText(d) : e.when}
                     valueSub={e.type}
                     onClick={openable(e, idx) || undefined}

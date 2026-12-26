@@ -55,7 +55,8 @@ let state = {
   // refused: saves the Sheet refused, newest first: [{ id, at, label, error, reopen }]
   save: { phase: 'idle', pending: 0, error: '', refused: [] },
 };
-let backend = demoBackend();
+// 1.49.2: the real one from the start, not the demo's until init(): a page refreshed on Recent changes asks at once
+let backend = makeBackend(state.settings);
 // Bumped before and after every write, so a reload that started before a save
 // can't put back the old rows when it lands after the save.
 let mutationSeq = 0;
@@ -1779,6 +1780,14 @@ export const questionLog = () => backend.log(500, 'question');
 export const questionDeleted = () => (canChat() ? backend.chatDeleted('question') : Promise.resolve([]));
 
 // Learned names (section 14): read when the chat opens; written after a save (S8). Shared by everyone with a key.
+// An open Chatbot draft shows a mark on its tab, which draws again only when the store changes (1.49.2).
+const CHAT_DRAFT_FLAG = 'fm.chat.draft.v1';
+export function noteChatDraft(open) {
+  if (!!local.get(CHAT_DRAFT_FLAG, false) === open) return;
+  local.set(CHAT_DRAFT_FLAG, open);
+  set({});
+}
+
 const CHAT_NAMES_CACHE = 'fm.chatNames.cache.v1';
 let chatNamesList = null;
 export async function loadChatNames() {

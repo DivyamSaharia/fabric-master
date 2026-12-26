@@ -479,6 +479,7 @@ describe('the screens', () => {
     await answer(true);
     await waitFor(() => expect(getIndex().fabricsById.f_moss).toBeUndefined());
     expect(getIndex().reedsByFabric.f_moss).toBeUndefined();
+    await waitFor(() => expect(window.location.hash).toBe('#/fabrics')); // the page of the deleted fabric closes by itself
     cleanup();
     await open('#/settings');
     await waitFor(() => expect(screen.getAllByText('Moss Crepe 60').length).toBeGreaterThan(0), { timeout: 3000 });

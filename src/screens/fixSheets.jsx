@@ -131,7 +131,7 @@ function UnitsFix({ id, idx }) {
     <Sheet open onClose={close} title={`Units running ${f.name}`} footer={<Button busy={busy === 'save'} onClick={run('save', () => setAssignments(id, [...sel]))}>Save</Button>}>
       <List>
         {units.map((u) => (
-          <div class="row"><label class="pickrow"><input type="checkbox" checked={sel.has(u.id)} onChange={() => tick(u.id)} /><span><b>{u.name}</b><small>cost {fp(num(u.cost_per_pick))} a pick</small></span></label></div>
+          <div class="row"><label class="pickrow"><input type="checkbox" checked={sel.has(u.id)} onChange={() => tick(u.id)} /><span><b>{u.name}</b><small>{num(u.cost_per_pick) === null ? 'no cost per pick yet' : `cost ${fp(num(u.cost_per_pick))} a pick`}</small></span></label></div>
         ))}
         {!units.length ? <div class="row"><span class="row-main">No units yet<span class="row-sub">Add units in the Units tab.</span></span></div> : null}
       </List>

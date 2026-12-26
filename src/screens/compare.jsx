@@ -62,7 +62,7 @@ export function Compare({ query }) {
   const wide = useWide();
   const s = useMemo(() => compareState(query, idx), [query, idx]);
   const [looms, setLooms] = useState(String(s.looms));
-  useEffect(() => { setLooms(String(s.looms)); }, [s.looms]);
+  useEffect(() => { setLooms((t) => (t.trim() === '' && s.looms === 1 ? t : String(s.looms))); }, [s.looms]); // an emptied box counts as one loom and stays empty to type in
   const set = (patch) => {
     const next = { f: s.ids.join(','), unit: s.unit ? s.unit.id : '', width: s.width ? s.width.key : '', type: s.type ? s.type.id : '', looms: s.looms, wt: s.warpTypes, ft: s.weftTypes, ...patch };
     replace(comparePath(next));
@@ -160,7 +160,7 @@ export function Compare({ query }) {
           <Pick label="Unit" value={s.unit.id} options={s.units.map((u) => ({ value: u.id, label: u.name }))} onChange={(v) => set({ unit: v, width: '', type: '', wt: '', ft: '' })} />
           <Pick label="Loom width" value={s.width ? s.width.key : ''} options={s.widths.length ? s.widths.map((w) => ({ value: w.key, label: widthLabel(w) })) : [{ value: '', label: 'No loom groups' }]} onChange={(v) => v && set({ width: v })} />
           <Pick label="TFO type" lead="TFO" value={s.type ? s.type.id : ''} options={s.types.map((t) => ({ value: t.id, label: t.name }))} onChange={(v) => set({ type: v })} />
-          <Box label="Looms" whole post="looms" value={looms} ph="1" onInput={(v) => { setLooms(v); const n = Math.floor(num(v) ?? 0); if (n >= 1) set({ looms: n }); }} />
+          <Box label="Looms" whole post="looms" value={looms} ph="1" bad={String(looms).trim() !== '' && !(Math.floor(num(looms) ?? 0) >= 1)} onInput={(v) => { setLooms(v); const n = String(v).trim() === '' ? 1 : Math.floor(num(v) ?? 0); if (n >= 1) set({ looms: n }); }} />
         </div>,
       )}
       <div class="cmp-add">

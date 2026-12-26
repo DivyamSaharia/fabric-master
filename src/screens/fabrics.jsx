@@ -1,11 +1,12 @@
 // Fabrics (1.49.0): the list and the Rank view, with one search, filters and sort. The fabric page is fabricPage.jsx,
 // adding and editing is fabricEdit.jsx; both are re-exported here.
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fabricCalc, fmt, loomPerDay, loomRealisationForUnit, num, spindleProfit, spindlesForUnit, truthy, unitHasTfo, unitProfit, TFO_CLASSES } from '../calc.js';
 import { unitsOf, yarnOptions } from '../describe.js';
 import { fabricFigures, shortUnit } from '../figures.js';
 import { backendMode, getIndex, retry, reviewInfo, savedFilters, toast, useStore } from '../store.js';
 import { go, replace } from '../router.js';
+import { scrollTo } from '../scroller.js';
 import { loadListState, saveListState } from '../listState.js';
 import { Button, Chip, Empty, Icon, IconButton, Link, NavBar, Page, SearchBox, Segmented, Sheet, useWide } from '../ui.jsx';
 import { Box, Fd, List, Pick, Swatch, fp, fr } from '../parts.jsx';
@@ -54,16 +55,16 @@ const inRange = (v, min, max) => {
 
 // review: Set of fabric ids that use a yarn rate to review (1.36.0); marks rows and drives the "Old yarn rates" filter.
 export function computeRows(idx, { search = '', unitId = 'all', filters = defaultFilters(), review = null } = {}) {
-  const q = search.trim().toLowerCase();
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean); // in any order: "moss 60" finds Moss Crepe 60
   const unit = unitId !== 'all' ? idx.unitsById[unitId] : null;
   const rows = [];
   for (const f of Object.values(idx.fabricsById)) {
     const units = unitsOf(f.id, idx);
     if (unit && !units.some((u) => u.id === unit.id)) continue;
     const calc = fabricCalc(f, idx);
-    if (q) {
+    if (terms.length) {
       const hay = [f.name, f.end_use, f.design_note, ...calc.warp.map((x) => x.yarn && x.yarn.name), ...calc.weft.map((x) => x.yarn && x.yarn.name)].filter(Boolean).join(' ').toLowerCase();
-      if (!hay.includes(q)) continue;
+      if (!terms.every((t) => hay.includes(t))) continue;
     }
     if (filters.weaves.length && !filters.weaves.includes(f.weave)) continue;
     if (filters.classes.length && !filters.classes.includes(calc.tfoClass)) continue;
@@ -160,9 +161,17 @@ const TABLE_COLS = [
 const SPINDLE_COL = { key: 'sr', label: 'Profit/spindle', title: 'Profit per pick at this unit ÷ spindles per loom per day (single panna, old TFO machines). TPM fabrics only; sorting by it hides the rest.', tpmOnly: true, profit: true, get: (r) => (r.spin ? r.spin.value : null), show: (r) => (r.spin ? fmt.spin(r.spin.value) : '—') };
 const loomCol = (w) => ({ key: `lr:${w}`, label: `Loom ₹/day, ${fmt.int(w)} cm`, title: `₹ per pick with VATAV × metres a loom makes a day × pick, on ${fmt.int(w)} cm looms at this unit.`, get: (r) => { const e = loomOf(r, w); return e ? e.value : null; }, show: (r) => { const e = loomOf(r, w); return e && e.value !== null ? fr(e.value, 0) : '—'; } });
 
-export function FabricTable({ rows, idx, unit }) {
-  const [sort, setSort] = useState(null);
-  const cols = unit ? [...TABLE_COLS, SPINDLE_COL, ...loomWidths(unit, idx).map(loomCol)] : TABLE_COLS;
+const colsFor = (unit, idx) => (unit ? [...TABLE_COLS, SPINDLE_COL, ...loomWidths(unit, idx).map(loomCol)] : TABLE_COLS);
+// "GSM, highest first": the order a heading gives, as the Sort box names it.
+const headText = (head, unit, idx) => {
+  const c = head && colsFor(unit, idx).find((x) => x.key === head.key);
+  return c ? `${c.label}, ${c.text ? (head.dir === 'asc' ? 'A to Z' : 'Z to A') : head.dir === 'asc' ? 'lowest first' : 'highest first'}` : null;
+};
+
+// sort: the heading clicked, { key, dir }, or null for the list's own order. The screen keeps it, so the Sort box can say
+// it and replace it, and Back brings the table back in the order it was left in.
+export function FabricTable({ rows, idx, unit, sort, setSort }) {
+  const cols = colsFor(unit, idx);
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const col = cols.find((c) => c.key === sort.key);
@@ -177,11 +186,11 @@ export function FabricTable({ rows, idx, unit }) {
     });
   }, [rows, sort, unit]);
   // first click: A–Z for text, highest first for numbers; second click flips; third goes back to the list order
-  const clickHead = (c) => setSort((s) => {
+  const clickHead = (c) => {
     const first = c.text ? 'asc' : 'desc';
-    if (!s || s.key !== c.key) return { key: c.key, dir: first };
-    return s.dir === first ? { key: c.key, dir: first === 'asc' ? 'desc' : 'asc' } : null;
-  });
+    if (!sort || sort.key !== c.key) setSort({ key: c.key, dir: first });
+    else setSort(sort.dir === first ? { key: c.key, dir: first === 'asc' ? 'desc' : 'asc' } : null);
+  };
   return (
     <div class="table-wrap">
       <table class="ftable">
@@ -234,17 +243,19 @@ export function gapText(v, top, i) {
 function RankList({ rows, unit }) {
   const hi = rows[0].v, lo = rows[rows.length - 1].v, pos = (v) => ((v - lo) / (hi - lo || 1)) * 100;
   const zero = unit && lo < 0 && hi > 0;
+  // the words beside the bars get one width, the longest of them, so every bar has the same length and the dots compare
+  const wide = Math.max(...rows.map((r, i) => gapText(r.v, hi, i).length));
   return (
     <div class="rankv">
       <div class="lh"><span>{rows.length} {rows.length === 1 ? 'fabric' : 'fabrics'}, best first</span><span>{unit ? 'Profit/pick, sale rate' : '₹/pick, sale rate'}</span></div>
-      <ol class="list rank">
+      <ol class="list rank" style={{ '--gap': `${(wide * 0.54).toFixed(2)}em` }}>
         {rows.map((r, i) => (
           <li>
             <button type="button" class="row" onClick={() => go(`/fabric/${r.fabric.id}`)}>
               <span class="no">{i + 1}</span>
               <span class="row-main">
                 <span class="row-label f-name">{r.oldRates ? <OldDot /> : null}{r.fabric.name}</span>
-                <span class="track" aria-hidden="true"><i style={{ left: `${pos(r.v)}%` }} class={unit && r.v < 0 ? 'minus' : ''} />{zero ? <u style={{ left: `${pos(0)}%` }} /> : null}</span><span class="gap">{gapText(r.v, hi, i)}</span>
+                <span class="trackrow"><span class="track" aria-hidden="true"><i style={{ left: `${pos(r.v)}%` }} class={unit && r.v < 0 ? 'minus' : ''} />{zero ? <u style={{ left: `${pos(0)}%` }} /> : null}</span><span class="gap">{gapText(r.v, hi, i)}</span></span>
               </span>
               <span class="row-value"><span class={`f-val ${unit ? tone(r.v) : ''}`}>{unit ? fmt.signedPick(r.v) : fp(r.v)}</span><SaleRate calc={r.calc} /></span>
             </button>
@@ -286,7 +297,15 @@ export function FabricList({ query }) {
   const [filters, setFilters] = useState(saved.filters);
   const [view, setView] = useState(query.view || (query.unit ? 'list' : saved.view) || 'list');
   const [rankBy, setRankBy] = useState(saved.rankBy || 'all');
-  useEffect(() => { saveListState({ search, unitId, filters, view, rankBy }); }, [search, unitId, filters, view, rankBy]);
+  const [head, setHead] = useState(saved.head || null); // the table heading clicked (laptop), kept while the app is open
+  useEffect(() => { saveListState({ search, unitId, filters, view, rankBy, head }); }, [search, unitId, filters, view, rankBy, head]);
+  // Another search, unit, filter, order or view is another list, so it is read from its top. Not on the first draw:
+  // Back returns to the place the list was left at.
+  const drawn = useRef(false);
+  useLayoutEffect(() => { if (drawn.current) scrollTo(0); drawn.current = true; }, [search, unitId, filters, view, rankBy, head]);
+  // a new choice in Sort, there or in Filters, replaces the heading's order
+  const sorted = useRef(filters.sort);
+  useEffect(() => { if (sorted.current !== filters.sort) { sorted.current = filters.sort; setHead(null); } }, [filters.sort]);
   // the old Ranking address opens the Rank view here (1.49.0)
   useEffect(() => { if (query.view) { setView(query.view); replace('/fabrics'); } }, [query.view]);
   const [sheet, setSheet] = useState(false);
@@ -312,6 +331,7 @@ export function FabricList({ query }) {
     const ok = unitId === 'all' ? SORTS.some((o) => o.value === filters.sort) : !unit || sortOptions(unit, idx).some((o) => o.value === filters.sort);
     if (!ok) setFilters((f) => ({ ...f, sort: 'realisation' }));
   }, [unit, unitId, filters.sort, idx]);
+  const byHead = wide ? headText(head, unit, idx) : null;
   const nActive = activeFilterCount(filters);
   const up = (patch) => setFilters({ ...filters, ...patch });
   const clearAll = () => { setSearch(''); setUnitId('all'); setFilters({ ...defaultFilters(), sort: filters.sort }); };
@@ -365,7 +385,7 @@ export function FabricList({ query }) {
           ) : (
             <>
               <Pick label="Unit" value={unitId} options={[{ value: 'all', label: 'All units' }, ...units.map((u) => ({ value: u.id, label: u.name }))]} onChange={setUnitId} />
-              <Pick label="Sort by" lead={wide ? 'Sort' : '↓'} value={filters.sort} options={sortOptions(unit, idx)} onChange={(sort) => up({ sort })} />
+              <Pick label="Sort by" lead={wide ? 'Sort' : '↓'} value={byHead ? 'head' : filters.sort} options={[...(byHead ? [{ value: 'head', label: byHead }] : []), ...sortOptions(unit, idx)]} onChange={(sort) => { if (sort !== 'head') { setHead(null); up({ sort }); } }} />
             </>
           )}
           <Chip on={nActive > 0} onClick={() => setSheet(true)}><Icon.filter size={18} />{nActive ? `Filters ${nActive}` : 'Filters'}</Chip>
@@ -381,7 +401,7 @@ export function FabricList({ query }) {
           {nActive ? <p class="only">Only {filterText(filters, idx)} <Link onClick={() => setFilters({ ...defaultFilters(), sort: filters.sort })}>Clear</Link></p> : null}
           {rank ? <RankList rows={rows} unit={rankUnit} /> : wide ? (
             <>
-              <div class="mt8"><FabricTable rows={rows} idx={idx} unit={unit} /></div>
+              <div class="mt8"><FabricTable rows={rows} idx={idx} unit={unit} sort={head} setSort={setHead} /></div>
               <p class="note keys-hint">Click a heading to sort. Press / or Ctrl K to search, 1–5 for tabs, Ctrl+S to save a form.</p>
             </>
           ) : (

@@ -109,11 +109,14 @@ export function Stepper({ label, names, value, base, big, small, dp = 2, min, er
   const from = t.tried ? value : base;
   const off = from === null || from === undefined;
   const move = (d) => { t.reset(); onSet(Math.max(min, round2(from + d))); };
+  const ph = off ? '—' : Number(base ?? from).toFixed(dp ? dp : base % 1 ? 2 : 0);
+  // the box grows with the figure: ₹1,000.00 and more was cut (1.49.2)
+  const chars = Math.max(String(t.shown || ph).length, 5);
   const btn = (d, i) => <button type="button" disabled={off} aria-label={names[i]} onClick={() => move(d)}>{d < 0 ? '−' : '+'}{Math.abs(d)}</button>;
   return (
     <div class={`stepper ${t.tried ? 'tried' : ''}`} role="group">
       {btn(-big, 0)}{btn(-small, 1)}
-      <label><span>₹</span><input inputmode="decimal" aria-label={label} value={t.shown} placeholder={off ? '—' : Number(base ?? from).toFixed(dp ? dp : base % 1 ? 2 : 0)} onInput={(e) => t.onInput(e.currentTarget.value)} onBlur={t.onBlur} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+      <label><span>₹</span><input inputmode="decimal" aria-label={label} class={chars > 7 ? 'long' : undefined} style={chars > 5 ? { width: `${chars + 0.6}ch` } : undefined} value={t.shown} placeholder={ph} onInput={(e) => t.onInput(e.currentTarget.value)} onBlur={t.onBlur} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
       {btn(small, 2)}{btn(big, 3)}
     </div>
   );
@@ -134,14 +137,17 @@ export function Count({ label, value, onChange, inputRef }) {
 }
 
 // The one amber list of what is missing, each with the button that fixes it: [{ t, a, run, bad, more: [[label, run]] }].
+// fold: it can be folded, and starts folded from 3 up. Once he opens or folds it by hand it stays that way (1.49.2).
 export function Fixes({ items, fold }) {
+  const [chosen, setChosen] = useState(null);
   if (!items.length) return null;
   const head = `${items.length} ${items.length === 1 ? 'thing' : 'things'} to fix`;
   const rows = items.map((i) => (
     <div class={i.bad ? 'bad' : ''}><span>{i.t}</span>{i.a ? <button type="button" onClick={i.run}>{i.a}</button> : null}{(i.more || []).map(([l, run]) => <button type="button" onClick={run}>{l}</button>)}</div>
   ));
+  const open = chosen === null ? items.length < 3 : chosen;
   return fold ? (
-    <details class="fixes" open={items.length < 3}><summary><h2>{head}</h2><Icon.down size={18} /></summary>{rows}</details>
+    <details class="fixes" open={open}><summary onClick={(e) => { e.preventDefault(); setChosen(!open); }}><h2>{head}</h2><Icon.down size={18} /></summary>{rows}</details>
   ) : <div class="fixes" role="status"><h2>{head}</h2>{rows}</div>;
 }
 

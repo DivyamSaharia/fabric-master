@@ -475,7 +475,7 @@ export const TOPICS = [
     steps: [
       'Tap **Chatbot** at the bottom.',
       'Type the construction, paste it, or tap the camera to send a picture of it.',
-      'Copied a picture? Tap the paste button beside the camera, or press Ctrl V (Cmd V on a Mac). Check it, then tap **Send**.',
+      'Copied a picture? Tap the paste button beside the camera. Or tap the message box, hold it and tap Paste. On a laptop press Ctrl V (Cmd V on a Mac). Check it, then tap **Send**.',
       'Answer the questions: which yarn it is, and whether the name is one you already have.',
       'Fill in the boxes still needed, such as the weave.',
       'Read the card. It shows exactly what will be written. Tap **Save**.',
@@ -619,6 +619,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.49.2', 'Fixes from a full test of every screen on phone and laptop. On iPhone the keyboard no longer hides the box you type in, in any pop-up, and the bottom tabs no longer vanish when you go back while typing. A page opens at its top, and nothing moves while a change saves. In the Planner the row stays under your finger while you tap +. On a laptop the Fabrics table slides sideways when a unit is picked. The app opens with no signal straight after an update. A box that does not hold a number is no longer saved as blank, clearing a TFO type\'s name no longer deletes its speeds, and adding a TFO speed no longer replaces the one that is there. The Chatbot takes a second change on a card that is still open.'],
   ['1.49.1', 'Yarn rates to check: tap a yarn\'s name to open its page. Back brings you to the same place in the list.'],
   ['1.49.0', 'A new look, made for finding the answer fast. The result sits in one deep green panel on every screen. A fabric page has four tabs: Overview, Costing, Construction and Production. The Planner has four parts: Looms, Reeds, TFO and Yarn. When you try a rate, a green bar names it and shows the change against master. What is missing is listed once, under things to fix, with a button that fixes it there. The sale rate shows beside ₹ per pick everywhere. Ranking is now the Rank view on Fabrics, and the Chatbot has its own tab. A copied picture can be pasted into the Chatbot. Outside warping can be typed as a ready warp rate: yarn and warping together. A yarn opens on a page to read, with count and denier first. Every figure is worked out as before. The video guide is new too.'],
   ['1.48.1', 'The Chatbot takes the outside warping charge: "Gajji Silk 64 outside warping ₹30/kg from 1 Dec", or "Gajji Silk 64 warping is in-house now" to stop it. A charge with no unit is asked about. Ask "outside warping of Gajji Silk 64" for the charge and its history, or what a fabric makes at another charge. A line "Outside warping: ₹30/kg" in a construction is read too.'],

@@ -713,7 +713,7 @@ function pickItem(draft, text, ctx, qid, kinds, title) {
     if (f) return { kind: 'fabric', item: f };
     if (y) return { kind: 'yarn', item: y };
   }
-  if (!found) return { question: question({ id: qid, kind: 'search', title: title || `Which fabric or yarn is "${text}"?`, text: 'Nothing in the master has this name. Search for it, or say it another way.', kinds }) };
+  if (!found) return { question: question({ id: qid, kind: 'search', title: title || (tidy(text) ? `Which fabric or yarn is "${text}"?` : 'Which fabric or yarn should change?'), text: tidy(text) ? 'Nothing in the master has this name. Search for it, or say it another way.' : 'The message does not name it. Search for it here.', kinds }) };
   if (found.pick) return { question: question({ id: qid, kind: 'choice', title: `Which one is "${text}"?`, options: found.pick.map((x) => ({ value: x.item.id, label: itemLabel(x), sub: x.kind === 'fabric' ? constructionText(x.item, ctx) : '' })) }) };
   if (found.maybe) return { question: question({ id: qid, kind: 'choice', title: `"${text}" is not in the master. Did you mean one of these?`, options: [...found.maybe.map((x) => ({ value: x.item.id, label: itemLabel(x) })), { value: 'none', label: 'None of these' }], kinds, search: true }) };
   return found;
@@ -769,7 +769,7 @@ export function ratesCardKey(card) {
 // A7, A9, X2, enforced by code: a picture, or a message the basic reader finds a whole construction in, can only add or
 // change the quality it shows, whatever the AI called it; "all", "every" and the like name no single item.
 const BULK = /^(?:all|every|each|any)\b|\b(?:all|every)\s+(?:the\s+)?(?:fabrics|yarns|rates|qualities|items)\b|\bevery(?:thing|one)\b/i;
-const fullConstruction = (f) => f.warp.length + f.weft.length > 0 && [f.name, f.rs, f.pick, f.warp.length, f.weft.length].filter(Boolean).length >= 3;
+export const fullConstruction = (f) => f.warp.length + f.weft.length > 0 && [f.name, f.rs, f.pick, f.warp.length, f.weft.length].filter(Boolean).length >= 3;
 export function guardProposal(p, { pic = false, message = '' } = {}) {
   // a message that claims to speak for the system, the owner or an admin: only a construction in it is read
   let claimed = !pic && message ? guardClaim(p, message) : p;
@@ -1028,7 +1028,7 @@ function resolveDelete(draft, ctx) {
   const plans = (idx.tables.TfoBalanceLines || []).filter((l) => String(l.ref) === f.id).map((l) => l.plan_id);
   const planNames = [...new Set(plans)].map((id) => ((idx.tables.TfoBalancePlans || []).find((p) => p.id === id) || {}).name).filter(Boolean);
   const card = {
-    kind: 'delete', what: 'fabric', item: f, label: labelOf(f), sub: `${f.weave || ''}${f.created_by ? ` · added by ${f.created_by}` : ''}${f.created_at ? ` ${String(f.created_at).slice(0, 10)}` : ''}`,
+    kind: 'delete', what: 'fabric', item: f, label: labelOf(f), sub: `${f.weave || ''}${f.created_by ? ` · added by ${f.created_by}` : ''}${f.created_at ? ` ${fmt.date(f.created_at)}` : ''}`,
     rows: { 'Yarn lines': (idx.linesByFabric[f.id] || []).length, 'Unit links': (idx.assignmentsByFabric[f.id] || []).length, 'Beam lengths': (idx.beamsByFabric[f.id] || []).length, 'Sale rate history': (idx.saleRatesByFabric[f.id] || []).length, 'Outside warping charges': ((idx.warpJobsByFabric || {})[f.id] || []).length, Reeds: ((idx.reedsByFabric || {})[f.id] || []).length, Photos: (idx.photosByFabric[f.id] || []).length },
     twin: twin ? labelOf(twin) : null, plans: planNames, updatedAt: f.updated_at || '', deleteId: draft.ids.deleteId || (draft.ids.deleteId = newId('d')),
   };

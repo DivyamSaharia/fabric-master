@@ -1,7 +1,7 @@
 // Planner exports: a PDF and an Excel workbook of the plan on screen (saved or not).
 import { fmt } from '../calc.js';
 import { groupLabel, reedKey } from '../planner.js';
-import { deliver, preloadExports, sheetFromRows, slug, tempRatesText, writeBook } from './exports.js';
+import { deliver, fitText, preloadExports, sheetFromRows, slug, tempRatesText, writeBook } from './exports.js';
 import { getIndex, reviewInfo } from '../store.js';
 import { planReview, planReviewText } from '../rateReview.js';
 import { today } from '../schema.js';
@@ -97,9 +97,10 @@ export async function exportPlanPdf(model, metaIn, { money = true, reeds = null 
   doc.setTextColor(...grey);
   doc.text(`${model.unit ? model.unit.name : ''} · printed ${fmt.date(today())}${meta.unsaved ? ' · includes unsaved changes' : ''}`, M, 11);
   doc.setFont('DejaVu', 'bold');
-  doc.setFontSize(18);
   doc.setTextColor(...ink);
-  doc.text(`Plan · ${meta.name} · ${fmt.date(meta.date)}${meta.unit ? ` · ${meta.unit}` : ''}`, M, 20);
+  // a long plan name: smaller, then two lines
+  const title = fitText(doc, `Plan · ${meta.name} · ${fmt.date(meta.date)}${meta.unit ? ` · ${meta.unit}` : ''}`, W, [18, 16, 14, 12]);
+  doc.text(title.length > 1 ? title : title[0], M, title.length > 1 ? 17.5 : 20);
 
   // tiles
   const tiles = [

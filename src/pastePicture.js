@@ -1,5 +1,5 @@
-// A picture from the clipboard for the Chatbot (1.49.0): Ctrl V on a laptop, or the paste button, which a phone needs
-// because it offers no "Paste" for a picture in a text box.
+// A picture from the clipboard for the Chatbot (1.49.0): Ctrl V on a laptop, the phone's own Paste in the message box, or
+// the paste button.
 
 const PICTURE_NAME = /^[^\n]+\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i;
 
@@ -29,5 +29,8 @@ export async function pictureOnClipboard() {
     const type = it.types.find((t) => /^image\//.test(t));
     if (type) return it.getType(type);
   }
+  // An iPhone lists a photo copied in Photos (a JPEG) here as an item with no types. Its own Paste does bring the photo, once the
+  // keyboard is open.
+  if (items.some((it) => !it.types.length)) throw new Error('The phone did not give the photo to this button. Tap the message box, then hold it and tap Paste, or use the camera button.');
   throw new Error('No picture is copied. Copy the picture first, or use the camera button.');
 }
