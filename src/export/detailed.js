@@ -549,7 +549,7 @@ export async function buildDetailedPdf(fabric, calc, idx, money) {
 
 export async function exportFabricPdfDetailed(fabric, calc, idx, opts = {}) {
   const blob = await buildDetailedPdf(fabric, calc, idx, opts.money);
-  await deliver(blob, fileName(fabric.name, 'detailed', 'pdf'), `${fabric.name} detailed report`, opts);
+  await deliver(blob, fileName(fabric.name, 'detailed', 'pdf'), opts);
 }
 
 // ---------- Excel: one sheet, the same sections top to bottom ----------
@@ -656,5 +656,5 @@ export async function buildDetailedXlsx(fabric, calc, idx, money) {
 
 export async function exportFabricXlsxDetailed(fabric, calc, idx, opts = {}) {
   const blob = await buildDetailedXlsx(fabric, calc, idx, opts.money);
-  await deliver(blob, fileName(fabric.name, 'detailed', 'xlsx'), `${fabric.name} detailed report`, opts);
+  await deliver(blob, fileName(fabric.name, 'detailed', 'xlsx'), opts);
 }

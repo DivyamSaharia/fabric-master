@@ -198,7 +198,7 @@ export async function exportPlanPdf(model, metaIn, { money = true, reeds = null 
   const foot = 'Metres per loom per day = RPM × 1440 × efficiency / (PPI × 39.37) × panna.' + (model.hasTfo ? ' TFO kg per side per day = RPM / TPM × 60 × denier / 9000 × efficiency × 24 × spindles / 1000 (RPM as stored, already × 2).' : '') + (money ? " Loom realisation = realisation per pick with VATAV × metres × PPI. Profit = (realisation per pick − the unit's cost per pick) × metres × PPI." : '') + (money && tempRatesText(getIndex()) ? ` ${tempRatesText(getIndex())}` : '');
   if (y > PH - 14) doc.addPage();
   doc.text(doc.splitTextToSize(foot, W), M, PH - 9);
-  await deliver(doc.output('blob'), planFileName(meta, 'pdf', money), `Plan ${meta.name}`);
+  await deliver(doc.output('blob'), planFileName(meta, 'pdf', money));
 }
 
 export function planWorkbookRows(model, meta, { money = true, reeds = null } = {}) {
@@ -263,5 +263,5 @@ export async function exportPlanXlsx(model, metaIn, { money = true, reeds = null
   const sheets = planWorkbookRows(model, meta, { money, reeds });
   const empty = { Looms: { Note: 'No looms entered' }, Production: { Note: 'No looms entered' }, TFO: { Note: 'No TFO sides entered' }, Received: { Note: 'Nothing received from outside' }, 'Yarn consumption': { Note: 'No consumption' }, 'TPM balance': { Note: 'No TPM yarn' } };
   for (const [name, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, rows.length ? rows : [empty[name] || {}]), name);
-  await deliver(writeBook(XLSX, wb), planFileName(meta, 'xlsx', money), `Plan ${meta.name}`);
+  await deliver(writeBook(XLSX, wb), planFileName(meta, 'xlsx', money));
 }

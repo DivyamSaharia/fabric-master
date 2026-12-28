@@ -246,16 +246,18 @@ function download(file) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-export async function shareFile(file, title) {
+// Only the file goes to the share sheet. iOS hands a title over as a second item beside the file, and WhatsApp then
+// sent the file twice (1.49.5). The receiver sees the file name, so nothing is lost.
+export async function shareFile(file) {
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title });
+      await navigator.share({ files: [file] });
       return true;
     } catch (e) {
       if (e && e.name === 'AbortError') return true;
       if (e && e.name === 'NotAllowedError') {
         // The file took too long to make for iOS to keep the tap; ask for one more tap.
-        setPendingShare({ file, title });
+        setPendingShare({ file });
         return false;
       }
       throw e;
@@ -265,7 +267,7 @@ export async function shareFile(file, title) {
   return true;
 }
 
-export async function deliver(blob, name, title, { toDrive } = {}) {
+export async function deliver(blob, name, { toDrive } = {}) {
   const file = new File([blob], name, { type: blob.type });
   if (toDrive) {
     try {
@@ -275,7 +277,7 @@ export async function deliver(blob, name, title, { toDrive } = {}) {
       toast(`Drive copy failed: ${e.message}`, 'error');
     }
   }
-  await shareFile(file, title);
+  await shareFile(file);
 }
 
 // ---------- PDF ----------
@@ -427,7 +429,7 @@ export async function exportFabricPdf(fabric, calc, idx, opts = {}) {
   }
   pdfFooter(doc, `${fabric.name || 'Fabric'} · fabric spec sheet · ${fmt.date(today()) || today()} · Hanuman Group`);
   const blob = doc.output('blob');
-  await deliver(blob, fileName(fabric.name, 'spec', 'pdf'), `${fabric.name} spec sheet`, opts);
+  await deliver(blob, fileName(fabric.name, 'spec', 'pdf'), opts);
 }
 
 // ---------- Excel ----------
@@ -530,7 +532,7 @@ export async function exportFabricXlsx(fabric, calc, idx, opts = {}) {
     ...(m.yarn ? { '₹/m': r2(x.costPerM) } : {}),
   }));
   XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, yarnRows), 'Warp and weft');
-  await deliver(writeBook(XLSX, wb), fileName(fabric.name, 'spec', 'xlsx'), `${fabric.name} spec sheet`, opts);
+  await deliver(writeBook(XLSX, wb), fileName(fabric.name, 'spec', 'xlsx'), opts);
 }
 
 export async function exportListXlsx(rows, idx, unit) {
@@ -542,5 +544,5 @@ export async function exportListXlsx(rows, idx, unit) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, rows.map((r) => fabricRow(r.fabric, r.calc, idx, unit, undefined, false, rows.some((x) => x.calc.warpJob)))), 'Fabrics');
   if (tempRatesText(idx)) XLSX.utils.book_append_sheet(wb, sheetFromRows(XLSX, [{ Note: tempRatesText(idx) }]), 'Note');
-  await deliver(writeBook(XLSX, wb), fileName(unit ? `${unit.name} fabrics` : 'all fabrics', '', 'xlsx'), unit ? `${unit.name} fabrics` : 'All fabrics');
+  await deliver(writeBook(XLSX, wb), fileName(unit ? `${unit.name} fabrics` : 'all fabrics', '', 'xlsx'));
 }

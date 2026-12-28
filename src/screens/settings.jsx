@@ -10,7 +10,7 @@ import { computeRows, savedList } from './fabrics.jsx';
 import { openSearch } from '../search.js';
 import { VIDEO_MINUTES, CHAPTERS } from '../guide/video.js';
 
-export const APP_VERSION = '1.49.4';
+export const APP_VERSION = '1.49.5';
 
 // What to send someone so they can open the app on their own phone or laptop.
 export function inviteText(person, url, appUrl) {

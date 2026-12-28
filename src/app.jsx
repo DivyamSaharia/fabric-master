@@ -261,7 +261,7 @@ export function App() {
             const p = st.pendingShare;
             setPendingShare(null);
             try {
-              await shareFile(p.file, p.title);
+              await shareFile(p.file);
             } catch {
               /* user can retry from the export sheet */
             }

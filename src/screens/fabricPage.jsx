@@ -776,6 +776,7 @@ function ExportSheet({ open, onClose, fabric, calc, idx }) {
   const text = whatsappText(fabric, calc, idx, detailed ? sw : NO_MONEY);
   const priced = detailed && sw.sale && calc.price !== null;
   const run = async (kind, fn) => {
+    if (busy) return; // a second tap while the file is being made would share it again
     setBusy(kind);
     try {
       await fn();
