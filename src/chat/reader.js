@@ -1,6 +1,7 @@
 // The basic reader (design section 7): construction texts and typed tables by fixed rules, used when the AI is not
 // available. It returns the same fixed form as the AI (A3, via checkProposal), so the resolver takes one shape.
 import { WARP_JOB_CHAT, checkProposal, readWarpJob } from './keys.js';
+import { isRateLine } from './defaults.js';
 
 // T1: keys accepted at the start of a line, longest first, any case.
 const KEYS = [
@@ -71,6 +72,8 @@ export function readText(text) {
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) { blankBefore = true; lastSide = null; continue; }
+    // "VATAV 3%", "Weft shortage 12%": a rate of the fabric, never a yarn (the resolver reads it)
+    if (cur && isRateLine(line)) { cur.unplaced.push(line); blankBefore = false; lastSide = null; continue; }
     const kv = splitLine(line);
     if (kv) {
       // a second Quality key, or a blank line followed by a key, starts the next quality (T6)

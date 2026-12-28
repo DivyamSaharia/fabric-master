@@ -488,6 +488,8 @@ export const TOPICS = [
     ],
     tips: [
       'Nothing is written until you tap Save on a card. The assistant only reads; the app checks and writes.',
+      'On a new fabric, shortage starts at 15% on a side with a TPM yarn, else 10%. VATAV starts at 5% when warp and weft both have viscose.',
+      'For another figure, write it with the construction, like "VATAV 3%". Or change it in **Open in the full editor**.',
       'A yarn is never created until you have seen the similar yarns. You say it is none of them.',
       'A name that sounds like one you have is asked about, so you get no doubles.',
       'Amber values from a picture must be tapped before Save. Zoom the picture to check them.',
@@ -619,6 +621,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.49.3', 'The Chatbot fills in new fabrics by their yarns. Shortage starts at 15% on a side with a TPM yarn and 10% on any other side. VATAV starts at 5% when both warp and weft have viscose. A shortage or VATAV you write yourself is used instead. A warp or weft yarn picked in the Still needed boxes is no longer asked for again.'],
   ['1.49.2', 'Fixes from a full test of every screen on phone and laptop. On iPhone the keyboard no longer hides the box you type in, in any pop-up, and the bottom tabs no longer vanish when you go back while typing. A page opens at its top, and nothing moves while a change saves. In the Planner the row stays under your finger while you tap +. On a laptop the Fabrics table slides sideways when a unit is picked. The app opens with no signal straight after an update. A box that does not hold a number is no longer saved as blank, clearing a TFO type\'s name no longer deletes its speeds, and adding a TFO speed no longer replaces the one that is there. The Chatbot takes a second change on a card that is still open.'],
   ['1.49.1', 'Yarn rates to check: tap a yarn\'s name to open its page. Back brings you to the same place in the list.'],
   ['1.49.0', 'A new look, made for finding the answer fast. The result sits in one deep green panel on every screen. A fabric page has four tabs: Overview, Costing, Construction and Production. The Planner has four parts: Looms, Reeds, TFO and Yarn. When you try a rate, a green bar names it and shows the change against master. What is missing is listed once, under things to fix, with a button that fixes it there. The sale rate shows beside ₹ per pick everywhere. Ranking is now the Rank view on Fabrics, and the Chatbot has its own tab. A copied picture can be pasted into the Chatbot. Outside warping can be typed as a ready warp rate: yarn and warping together. A yarn opens on a page to read, with count and denier first. Every figure is worked out as before. The video guide is new too.'],

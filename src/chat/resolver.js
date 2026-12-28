@@ -11,6 +11,7 @@ import { parseNumber, readText, rsFrom, weftMode, weightKgPer100 } from './reade
 import { DEFAULT_TPM_DELTA, NE_TO_DENIER, fabricLabel, fmt, isTpm, num, rsText, stripRfd, warpJobOf, warpJobText, yarnDenier } from '../calc.js';
 import { FUTURE_WARP_JOB, OLD_SCRIPT_WARP_JOB, copyWarpJob, sameJob, warpJobHistory } from '../warpJobs.js';
 import { newId, today } from '../schema.js';
+import { defaultsFor, sideTraits, writtenRates } from './defaults.js';
 
 export const WEAVES = ['Plain', 'Cam', 'Dobby'];
 // F3: head group names from the settled list (the typed name, upper case, with its RS → the master name and RS).
@@ -328,6 +329,21 @@ function resolveFabric(draft, ctx) {
   }
   // --- gaps (G1–G4) ---
   const g = a.gaps || {};
+  // a yarn picked in the form counts before the gaps are listed, or the form would ask for it again for ever
+  if (g.yarn_warp) lines.warp.push({ side: 'warp', i: lines.warp.length, text: '', ends: String(g['ends:warp:new'] || ''), yarnId: g.yarn_warp, how: 'picked', master: ctx.idx.yarnsById[g.yarn_warp], key: 'warp:new' });
+  if (g.yarn_weft) lines.weft.push({ side: 'weft', i: lines.weft.length, text: '', number: String(g['share:weft:new'] || ''), yarnId: g.yarn_weft, how: 'picked', master: ctx.idx.yarnsById[g.yarn_weft], key: 'weft:new' });
+  // shortage and VATAV of a new fabric: the box in the form, else as written, else the default for its yarns
+  const traits = sideTraits(lines, ctx.idx);
+  const auto = defaultsFor(traits);
+  let written = {};
+  if (mode !== 'edit') {
+    const w = writtenRates(st.notes.unplaced);
+    written = w.values;
+    st.notes.unplaced = w.rest;
+    // an RFD copy keeps its greige fabric's VATAV
+    if (mode === 'copy-finish') auto.vatav = num(st.copyOf.vatav_pct) ?? auto.vatav;
+  }
+  const rate = (key) => num(g[key]) ?? written[key] ?? auto[key];
   const f = {
     name: g.name !== undefined ? cleanName(g.name).name : name,
     rs: g.rs !== undefined ? num(g.rs) : rsValue,
@@ -339,10 +355,10 @@ function resolveFabric(draft, ctx) {
     price: g.price !== undefined ? num(g.price) : parseNumber(raw.price).value,
     loom_rpm: g.loom_rpm !== undefined ? num(g.loom_rpm) : parseNumber(raw.loom_rpm).value,
     loom_rpm_dp: g.loom_rpm_dp !== undefined ? num(g.loom_rpm_dp) : null,
-    vatav: g.vatav !== undefined ? num(g.vatav) : null,
+    vatav: mode === 'edit' ? num(g.vatav) : rate('vatav'),
     design_note: g.design_note !== undefined ? String(g.design_note) : '',
     units: g.units || (ctx.lastUnits || []),
-    warp_shortage: 10, weft_shortage: 10,
+    warp_shortage: rate('warp_shortage'), weft_shortage: rate('weft_shortage'),
   };
   // --- outside warping charge (1.48.0): as written with its unit; a missing unit is asked, an unreadable one is not stored ---
   const wj = resolveJob(raw, a, target, ctx);
@@ -365,15 +381,16 @@ function resolveFabric(draft, ctx) {
     if (!realWeft.length) missing.push({ key: 'weft', label: 'Weft yarn', type: 'yarn', side: 'weft', required: true });
     if (realWeft.length > 1) for (const l of realWeft) if (parseNumber(String(l.number || '').replace(/%$/, '')).value === null) missing.push({ key: `share:${l.key}`, label: `Pick share of ${l.master ? l.master.name : l.text}`, type: 'number', required: true });
   }
-  if (missing.length && !a.gaps) {
-    return question({ id: 'gaps', kind: 'form', title: 'Still needed', text: 'Fill these in to go on. Shortage is 10% warp and weft, finish Greige unless you change them under Add more.', fields: missing, more: moreFields(f), prefilled: { finish: f.finish, warp_shortage: 10, weft_shortage: 10, units: f.units } });
+  if (missing.length) {
+    const more = moreFields(f);
+    // which boxes follow the yarns picked in the form: not those with a figure written in the message
+    const follow = { sides: traits, keys: ['warp_shortage', 'weft_shortage', 'vatav'].filter((k) => written[k] === undefined && !(k === 'vatav' && mode === 'copy-finish')) };
+    const form = { id: 'gaps', kind: 'form', title: 'Still needed', fields: missing, more, follow };
+    if (a.gaps) return question({ ...form, text: 'Some boxes are still empty.', values: g });
+    const shortage = traits.warp.known && traits.weft.known ? `Shortage is ${f.warp_shortage}% warp and ${f.weft_shortage}% weft` : 'Shortage is 15% on a side with a TPM yarn, else 10%';
+    return question({ ...form, text: `Fill these in to go on. ${shortage}, ${f.vatav !== null ? `VATAV ${f.vatav}%, ` : ''}finish ${f.finish} unless you change them under Add more.` });
   }
-  if (missing.length) return question({ id: 'gaps', kind: 'form', title: 'Still needed', text: 'Some boxes are still empty.', fields: missing, more: moreFields(f), prefilled: { finish: f.finish, warp_shortage: 10, weft_shortage: 10, units: f.units }, values: g });
   if (g.finish) f.finish = g.finish === 'RFD' ? 'RFD' : 'Greige';
-  if (g.warp_shortage !== undefined && num(g.warp_shortage) !== null) f.warp_shortage = num(g.warp_shortage);
-  if (g.weft_shortage !== undefined && num(g.weft_shortage) !== null) f.weft_shortage = num(g.weft_shortage);
-  if (g.yarn_warp) lines.warp.push({ side: 'warp', i: lines.warp.length, text: '', ends: String(g['ends:warp:new'] || ''), yarnId: g.yarn_warp, how: 'picked', master: ctx.idx.yarnsById[g.yarn_warp], key: 'warp:new' });
-  if (g.yarn_weft) lines.weft.push({ side: 'weft', i: lines.weft.length, text: '', number: String(g['share:weft:new'] || ''), yarnId: g.yarn_weft, how: 'picked', master: ctx.idx.yarnsById[g.yarn_weft], key: 'weft:new' });
   // --- the review card (section 11), checks (K1–K7), amber (P4) ---
   return { type: 'review', card: buildCard(draft, ctx, { f, lines, wm, mode, target, st, raw, finish: f.finish }) };
 }
@@ -416,8 +433,8 @@ function moreFields(f) {
   return [
     { key: 'finish', label: 'Finish', type: 'finish', value: f.finish },
     { key: 'reed', label: 'Reed', type: 'text', value: f.reed },
-    { key: 'warp_shortage', label: 'Warp shortage', type: 'number', suffix: '%', value: 10 },
-    { key: 'weft_shortage', label: 'Weft shortage', type: 'number', suffix: '%', value: 10 },
+    { key: 'warp_shortage', label: 'Warp shortage', type: 'number', suffix: '%', value: f.warp_shortage },
+    { key: 'weft_shortage', label: 'Weft shortage', type: 'number', suffix: '%', value: f.weft_shortage },
     { key: 'loom_rpm', label: 'Loom RPM (single panna)', type: 'number', value: f.loom_rpm },
     { key: 'loom_rpm_dp', label: 'Loom RPM (double panna)', type: 'number', value: f.loom_rpm_dp },
     { key: 'price', label: 'Selling price', type: 'number', prefix: '₹', value: f.price },

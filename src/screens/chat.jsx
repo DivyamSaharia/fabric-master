@@ -21,6 +21,7 @@ import { masterIndex } from '../chat/questions/index.js';
 import { AnswerCard, QuestionSearch } from '../chat/questions/card.jsx';
 import { APP_VERSION } from './settings.jsx';
 import { readText, WARP_JOB_SAY, warpJobOnly, withWarpJobNote } from '../chat/reader.js';
+import { defaultsFor, yarnTraits } from '../chat/defaults.js';
 import { WEAVES, answerDraft, confirmValue, guardProposal, labelOf, newDraft, ratesCardKey, resolve, savePlan, tidy } from '../chat/resolver.js';
 import { addToChanges, answerInWords, namesAnother } from '../chat/followUp.js';
 import { allAmber, compareReadings, ocrWorker, preparePicture, readTablePicture } from '../chat/picture.js';
@@ -987,6 +988,12 @@ function Question({ q, draft, ctx, onAnswer, onAnswerMany, onDiscard, onConfirm,
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
     const val = (k) => (form[k] !== undefined ? form[k] : '');
     const missingRequired = q.fields.filter((f) => f.required && (val(f.key) === '' || val(f.key) === undefined)).length;
+    // shortage and VATAV follow a yarn picked in this form
+    const picked = (side) => { const y = ctx.idx.yarnsById[val(`yarn_${side}`)]; return y ? { known: true, ...yarnTraits(y, ctx.idx) } : q.follow.sides[side]; };
+    const auto = q.follow ? defaultsFor({ warp: picked('warp'), weft: picked('weft') }) : {};
+    const preset = (f) => (q.follow && q.follow.keys.includes(f.key) ? auto[f.key] : f.value) ?? '';
+    // a box he empties stays empty while he types; left empty, the greyed default is used
+    const hint = (f) => (['warp_shortage', 'weft_shortage', 'vatav'].includes(f.key) && preset(f) !== '' ? String(preset(f)) : 'optional');
     const box = (f) => {
       if (f.type === 'weave') return <div class="row"><div class="fill"><div class="row-label">{f.label}<span class="req"> *</span></div><Segmented label="Weave" options={WEAVES} value={val(f.key)} onChange={(v) => set(f.key, v)} /></div></div>;
       if (f.type === 'finish') return <div class="row"><div class="fill"><div class="row-label">{f.label}</div><Segmented label="Finish" options={['Greige', 'RFD']} value={val(f.key) || f.value || 'Greige'} onChange={(v) => set(f.key, v)} /></div></div>;
@@ -997,7 +1004,7 @@ function Question({ q, draft, ctx, onAnswer, onAnswerMany, onDiscard, onConfirm,
           <span class="row-label">{f.label}{f.required ? <span class="req"> *</span> : null}</span>
           <span class={`field-input${f.type === 'number' ? ' compact' : ''}`}>
             {f.prefix ? <span class="affix">{f.prefix}</span> : null}
-            <input inputmode={f.type === 'number' ? 'decimal' : undefined} value={val(f.key) !== '' ? val(f.key) : f.value ?? ''} placeholder={f.required ? '' : 'optional'} aria-label={f.label} onInput={(e) => set(f.key, e.currentTarget.value)} />
+            <input inputmode={f.type === 'number' ? 'decimal' : undefined} value={form[f.key] !== undefined ? form[f.key] : preset(f)} placeholder={f.required ? '' : hint(f)} aria-label={f.label} onInput={(e) => set(f.key, e.currentTarget.value)} />
             {f.suffix ? <span class="affix">{f.suffix}</span> : null}
           </span>
         </label>
