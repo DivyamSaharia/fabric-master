@@ -1,6 +1,6 @@
 // Offline app shell: pages and assets come from cache when there is no signal.
 // Calls to the Google Sheet (script.google.com) always go to the network.
-const CACHE = 'fabric-master-v58';
+const CACHE = 'fabric-master-v59';
 const SHELL = ['./manifest.webmanifest', './apple-touch-icon.png', './logo.svg'];
 
 // 1.49.2: a version is stored whole (the page with the script, styles and fonts it names) before it takes over, so the

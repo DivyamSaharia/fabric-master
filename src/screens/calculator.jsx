@@ -3,7 +3,7 @@
 // 1.49.0: yarns, then size, then the sale rate; the result stays in the green bar, which says what is still needed.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { fmt, num, warpJobText, yarnRate } from '../calc.js';
-import { CALC_KEY, blankLine, calcJob, calcLoom, calcResult, defaultCalcState, fabricBaseName, lineGaps, priceForTarget, pushChecks, pushPlan, titleCase } from '../calcTool.js';
+import { CALC_KEY, blankLine, calcJob, calcLoom, calcResult, defaultCalcState, fabricBaseName, followYarns, lineGaps, priceForTarget, pushChecks, pushPlan, setBox, titleCase } from '../calcTool.js';
 import { askConfirm } from '../confirm.js';
 import { yarnOptions } from '../describe.js';
 import { readyCharge, warpYarnRate } from '../figures.js';
@@ -88,9 +88,9 @@ export function Calculator() {
   const per = rfd ? 'RFD m' : 'm';
   // any change other than the target box clears the target, so the two never disagree on screen
   const edit = (f) => { setTarget(''); setS(f); };
-  const set = (k) => (v) => edit((x) => ({ ...x, [k]: v }));
-  const setLine = (i, patch) => edit((x) => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
-  const removeLine = (i) => edit((x) => ({ ...x, lines: x.lines.filter((_, j) => j !== i) }));
+  const set = (k) => (v) => edit((x) => setBox(x, k, v));
+  const setLine = (i, patch) => edit((x) => followYarns(x, { ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }, idx));
+  const removeLine = (i) => edit((x) => followYarns(x, { ...x, lines: x.lines.filter((_, j) => j !== i) }, idx));
   const addLine = (side) => edit((x) => ({ ...x, lines: [...x.lines, blankLine(side)] }));
   function onTarget(v) {
     setTarget(v);

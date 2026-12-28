@@ -280,7 +280,8 @@ export const TOPICS = [
     ],
     tips: [
       'A typed yarn count can be in denier (D) or in Ne.',
-      'Shortage starts at 10% and VATAV at 3%.',
+      'Shortage starts at 10%, or 15% on a side with a TPM yarn. VATAV starts at 3%, or 5% when warp and weft both have viscose.',
+      'A shortage or VATAV you type stays when you change the yarns.',
       'Outside warping is under the warp yarns, also as a ready warp rate.',
       'Tap **RFD** under the sale rate for finishing charges.',
       'Nothing goes to the master until you tap **Add to master**.',
@@ -621,6 +622,7 @@ export const TOPICS = [
 
 // One plain line per version. Add a line with every release.
 export const WHATS_NEW = [
+  ['1.49.4', 'The Quick calculator starts shortage and VATAV from the yarns you choose, like the Chatbot: 15% shortage on a side with a TPM yarn, else 10%. VATAV is 5% when warp and weft both have viscose, else 3%. A figure you type stays.'],
   ['1.49.3', 'The Chatbot fills in new fabrics by their yarns. Shortage starts at 15% on a side with a TPM yarn and 10% on any other side. VATAV starts at 5% when both warp and weft have viscose. A shortage or VATAV you write yourself is used instead. A warp or weft yarn picked in the Still needed boxes is no longer asked for again.'],
   ['1.49.2', 'Fixes from a full test of every screen on phone and laptop. On iPhone the keyboard no longer hides the box you type in, in any pop-up, and the bottom tabs no longer vanish when you go back while typing. A page opens at its top, and nothing moves while a change saves. In the Planner the row stays under your finger while you tap +. On a laptop the Fabrics table slides sideways when a unit is picked. The app opens with no signal straight after an update. A box that does not hold a number is no longer saved as blank, clearing a TFO type\'s name no longer deletes its speeds, and adding a TFO speed no longer replaces the one that is there. The Chatbot takes a second change on a card that is still open.'],
   ['1.49.1', 'Yarn rates to check: tap a yarn\'s name to open its page. Back brings you to the same place in the list.'],

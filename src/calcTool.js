@@ -3,11 +3,12 @@
 // Pure functions over the index; the screen is screens/calculator.jsx.
 import { fabricCalc, isTpm, num, priceForPick, stripRs, yarnDenier } from './calc.js';
 import { constructionLike, constructionOf, matchYarn, nameHits } from './chat/match.js';
+import { SHORTAGE_OTHER, defaultsFor, sideTraits } from './chat/defaults.js';
 import { typedRate } from './warpJobs.js';
 
 export const CALC_KEY = 'fm.calc.v1';
 export const CALC_ID = 'calc';
-export const SHORTAGE_DEFAULT = '10';
+export const SHORTAGE_DEFAULT = String(SHORTAGE_OTHER);
 export const VATAV_DEFAULT = '3';
 
 // A yarn line: a master yarn (mode 'master', yarnId) or a typed one (mode 'typed', name, count, unit D/Ne, rate ₹/kg).
@@ -35,6 +36,25 @@ export function defaultUnitId(idx) {
 
 // The typed outside warping charge, or null (blank or not a number above zero = warped in-house).
 export const calcJob = (s) => { const { rate } = typedRate(s.warpJob); return rate !== null ? { basis: s.warpJobBasis === 'metre' ? 'metre' : 'kg', rate } : null; };
+
+// 1.49.4: shortage and VATAV start from the yarns, by the Chatbot's rules (chat/defaults.js); 3% VATAV otherwise, as before.
+export function calcDefaults(s, idx) {
+  const line = (l) => ({ master: l.mode === 'typed' ? { kind: 'base', name: l.name } : idx.yarnsById[l.yarnId] || null });
+  const of = (side) => s.lines.filter((l) => l.side === side).map(line);
+  const d = defaultsFor(sideTraits({ warp: of('warp'), weft: of('weft') }, idx));
+  return { sw: String(d.warp_shortage), sf: String(d.weft_shortage), vatav: d.vatav === null ? VATAV_DEFAULT : String(d.vatav) };
+}
+
+const RATE_BOXES = ['sw', 'sf', 'vatav'];
+// A change of the yarns moves the boxes that still hold the default of the yarns before; a figure he typed stays.
+export function followYarns(before, after, idx) {
+  const was = calcDefaults(before, idx), now = calcDefaults(after, idx);
+  const out = { ...after };
+  for (const k of RATE_BOXES) if (!(after.own || []).includes(k) && String(before[k]) === was[k]) out[k] = now[k];
+  return out;
+}
+// He typed in one of the boxes: it no longer follows the yarns.
+export const setBox = (s, k, v) => ({ ...s, [k]: v, ...(RATE_BOXES.includes(k) ? { own: [...new Set([...(s.own || []), k])] } : {}) });
 
 const typedId = (i) => `calc_y${i}`;
 
